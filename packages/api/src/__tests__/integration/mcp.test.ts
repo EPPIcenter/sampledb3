@@ -346,7 +346,10 @@ describe('MCP endpoint', () => {
 
       // Viewer: writing tool is NOT listed and calling it fails without invoking handler
       const viewerTools = await viewerConn.client.listTools()
-      expect(viewerTools.tools.map((t) => t.name)).toEqual(['whoami'])
+      const viewerToolNames = viewerTools.tools.map((t) => t.name)
+      expect(viewerToolNames).toContain('whoami')
+      expect(viewerToolNames).not.toContain('test_record_note')
+      expect(viewerTools.tools.every((t) => t.annotations?.readOnlyHint === true)).toBe(true)
 
       const callsBeforeViewer = writeSpy.mock.calls.length
       let viewerCallFailed = false
