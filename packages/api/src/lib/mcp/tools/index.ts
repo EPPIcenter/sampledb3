@@ -1,6 +1,7 @@
 import type { CallToolResult, McpServer, ToolAnnotations } from '@modelcontextprotocol/server'
 import { UnknownNameError } from '../name-resolvers'
 import type { McpConnectionContext, McpToolDefinition } from '../types'
+import { describeImportFormatTool } from './describe-import-format'
 import { findCollectionsTool } from './find-collections'
 import { listLocationsTool } from './list-locations'
 import { listReferenceDataTool } from './list-reference-data'
@@ -20,6 +21,7 @@ export function getDefaultMcpTools(): readonly McpToolDefinition[] {
     listLocationsTool,
     findCollectionsTool,
     searchTool,
+    describeImportFormatTool,
   ]
 }
 
