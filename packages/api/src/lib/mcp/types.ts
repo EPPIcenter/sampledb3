@@ -43,6 +43,8 @@ export interface McpConnectionContext {
   maxUploadBytes: number
   /** Current clock (injectable for deterministic expiry tests). */
   now: () => Date
+  /** Request ID from the enclosing HTTP request (for error references and structured logs). */
+  requestId: string
 }
 
 export interface McpToolDefinition<

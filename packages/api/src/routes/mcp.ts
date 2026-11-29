@@ -24,12 +24,14 @@ import {
 } from '../lib/mcp/origin'
 import { getDefaultMcpTools, registerMcpToolsForConnection } from '../lib/mcp/tools'
 import type { McpConnectionContext, McpToolDefinition } from '../lib/mcp/types'
+import { generateRequestId } from '../lib/observability'
 import { isConnectedAppsEnabled } from '../lib/settings'
 import {
   createMaxUploadBytesResolver,
   resolveTransferStagingDir,
 } from '../lib/transfers/transfer-service'
 import { rateLimit } from '../middleware/rate-limit'
+import { getRequestId } from '../middleware/request-context'
 
 const API_VERSION = '1.1.0'
 const DEFAULT_MCP_RATE_LIMIT = { maxRequests: 120, windowMs: 60 * 1000 }
@@ -167,6 +169,7 @@ export function createMcpRoutes(database: Database, options: CreateMcpRoutesOpti
         stagingDir,
         maxUploadBytes: getMaxUploadBytes(),
         now: getNow,
+        requestId: getRequestId(c) ?? generateRequestId(),
       }
 
       const server = new McpServer(

@@ -3,7 +3,8 @@ import { eq } from 'drizzle-orm'
 import { Hono } from 'hono'
 import { cors } from 'hono/cors'
 import { z } from 'zod'
-import { users, connectedApps } from '../../db/schema'
+import { users, connectedApps, errorLogs } from '../../db/schema'
+import { ExpectedNotFoundError, NotFoundError } from '../../lib/error-handler'
 import { MCP_SERVER_INSTRUCTIONS } from '../../lib/mcp/instructions'
 import { isMcpEndpointPath } from '../../lib/mcp/origin'
 import { defineMcpTool } from '../../lib/mcp/types'
@@ -694,6 +695,91 @@ describe('MCP endpoint', () => {
       })
       expect(third.status).toBe(200)
       expect(await readLastUsed()).toBe('2026-11-25 10:01:01')
+    })
+
+    it('catches unexpected tool errors, returns a generic reference message, and saves an error_logs row (A4)', async () => {
+      const boomTool = defineMcpTool({
+        name: 'test_boom',
+        description: 'Throws a simulated SQLite failure',
+        access: 'read',
+        inputSchema: z.object({ secretArg: z.string().optional() }),
+        handler: async () => {
+          throw new Error('SQLITE_BUSY: database is locked at /srv/data/sampledb.sqlite')
+        },
+      })
+      const notFoundTool = defineMcpTool({
+        name: 'test_not_found',
+        description: 'Throws a typed NotFoundError',
+        access: 'read',
+        handler: async () => {
+          throw new NotFoundError('Specimen', 42)
+        },
+      })
+      const expectedNotFoundTool = defineMcpTool({
+        name: 'test_expected_not_found',
+        description: 'Throws a typed ExpectedNotFoundError',
+        access: 'read',
+        handler: async () => {
+          throw new ExpectedNotFoundError('Transfer link has expired')
+        },
+      })
+
+      ctx = await setupMcpTest({
+        mcpOptions: {
+          extraTools: [boomTool, notFoundTool, expectedNotFoundTool],
+        },
+      })
+
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+      try {
+        const boomResult = await ctx.client.callTool({
+          name: 'test_boom',
+          arguments: { secretArg: 'DO_NOT_LEAK_THIS_ARG' },
+        })
+        expect(boomResult.isError).toBe(true)
+        const text = (boomResult.content as Array<{ type: string; text?: string }>)[0]?.text ?? ''
+        const match = text.match(
+          /^Something went wrong running test_boom\. Reference: (req_[^\s.]+)\.$/,
+        )
+        expect(match).not.toBeNull()
+        const requestId = match![1]
+        expect(text).not.toContain('SQLITE_BUSY')
+        expect(text).not.toContain('/srv/data')
+        expect(text).not.toContain('DO_NOT_LEAK_THIS_ARG')
+
+        // Saved to error_logs at level 'error' with tool name, userId, connectedAppId, requestId
+        const rows = await ctx.db.select().from(errorLogs).all()
+        expect(rows).toHaveLength(1)
+        expect(rows[0].level).toBe('error')
+        expect(rows[0].source).toBe('backend')
+        expect(rows[0].userId).toBe(ctx.user.id)
+        const logCtx = rows[0].context as Record<string, unknown> | null
+        expect(logCtx?.tool).toBe('test_boom')
+        expect(logCtx?.connectedAppId).toBe(ctx.connection.connectionId)
+        expect(logCtx?.requestId).toBe(requestId)
+        expect(JSON.stringify(rows[0])).not.toContain('DO_NOT_LEAK_THIS_ARG')
+
+        // Typed 4xx errors keep their clean message and do not add an error-level row
+        const nfResult = await ctx.client.callTool({ name: 'test_not_found', arguments: {} })
+        expect(nfResult.isError).toBe(true)
+        expect((nfResult.content as Array<{ text?: string }>)[0]?.text).toBe(
+          'Specimen with id 42 not found',
+        )
+
+        const enfResult = await ctx.client.callTool({
+          name: 'test_expected_not_found',
+          arguments: {},
+        })
+        expect(enfResult.isError).toBe(true)
+        expect((enfResult.content as Array<{ text?: string }>)[0]?.text).toBe(
+          'Transfer link has expired',
+        )
+
+        const rowsAfter = await ctx.db.select().from(errorLogs).all()
+        expect(rowsAfter).toHaveLength(1)
+      } finally {
+        errSpy.mockRestore()
+      }
     })
   })
 })

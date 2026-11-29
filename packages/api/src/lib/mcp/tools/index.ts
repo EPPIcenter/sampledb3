@@ -1,5 +1,16 @@
 import type { CallToolResult, McpServer, ToolAnnotations } from '@modelcontextprotocol/server'
-import { ConflictError, ValidationError } from '../../error-handler'
+import {
+  CollectionDeleteBlockedError,
+  ConflictError,
+  ExpectedNotFoundError,
+  NotFoundError,
+  PayloadTooLargeError,
+  RouteError,
+  UnauthorizedError,
+  ValidationError,
+} from '../../error-handler'
+import { logBackendError } from '../../error-logger'
+import { logError as logObservabilityError } from '../../observability'
 import { UnknownNameError } from '../name-resolvers'
 import type { McpConnectionContext, McpToolDefinition } from '../types'
 import { countContainersTool } from './count-containers'
@@ -47,6 +58,19 @@ export function getDefaultMcpTools(): readonly McpToolDefinition[] {
   ]
 }
 
+function isClientFacingToolError(error: unknown): error is Error {
+  return (
+    error instanceof ValidationError ||
+    error instanceof ConflictError ||
+    error instanceof NotFoundError ||
+    error instanceof ExpectedNotFoundError ||
+    error instanceof PayloadTooLargeError ||
+    error instanceof CollectionDeleteBlockedError ||
+    error instanceof UnauthorizedError ||
+    (error instanceof RouteError && error.status < 500)
+  )
+}
+
 async function runToolHandler(
   tool: McpToolDefinition,
   args: unknown,
@@ -64,13 +88,40 @@ async function runToolHandler(
     if (error instanceof UnknownNameError) {
       return error.toToolResult()
     }
-    if (error instanceof ValidationError || error instanceof ConflictError) {
+    if (isClientFacingToolError(error)) {
       return {
         isError: true,
         content: [{ type: 'text', text: error.message }],
       }
     }
-    throw error
+
+    const underlying =
+      error instanceof RouteError && error.cause !== undefined ? error.cause : error
+    const errObj = underlying instanceof Error ? underlying : new Error(String(underlying))
+    logObservabilityError('MCP tool failed', errObj, {
+      tool: tool.name,
+      userId: ctx.user.id,
+      connectedAppId: ctx.connection.id,
+      requestId: ctx.requestId,
+    })
+    await logBackendError(ctx.db, errObj, {
+      userId: ctx.user.id,
+      requestId: ctx.requestId,
+      url: '/api/mcp',
+      additionalContext: {
+        tool: tool.name,
+        connectedAppId: ctx.connection.id,
+      },
+    })
+    return {
+      isError: true,
+      content: [
+        {
+          type: 'text',
+          text: `Something went wrong running ${tool.name}. Reference: ${ctx.requestId}.`,
+        },
+      ],
+    }
   }
 }
 
