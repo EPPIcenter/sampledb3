@@ -1,18 +1,22 @@
 import { createHash, randomBytes } from 'node:crypto'
-import { mkdir, readdir, readFile, stat, unlink, writeFile } from 'node:fs/promises'
+import { mkdir, readdir, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
-import { and, eq, inArray, lte } from 'drizzle-orm'
+import { and, eq, gt, inArray, isNull, lte } from 'drizzle-orm'
 import type { Database } from '../../db/client'
 import { getMonorepoRoot, resolveOperationalDatabasePath } from '../../db/open'
 import { connectedApps, transfers, users } from '../../db/schema'
 import { toStoredTimestamp } from '../datetime'
+import { ValidationError } from '../error-handler'
 
 /** Download transfer links live 10 minutes. */
 export const DOWNLOAD_TRANSFER_TTL_SECONDS = 10 * 60
 
 /** Upload transfer links live 30 minutes (used by #154 and #156). */
 export const UPLOAD_TRANSFER_TTL_SECONDS = 30 * 60
+
+/** Default maximum size for a single uploaded transfer file (10 MiB). */
+export const DEFAULT_TRANSFER_MAX_UPLOAD_BYTES = 10 * 1024 * 1024
 
 /** Periodic sweep interval for expired transfer links and staged files (5 minutes). */
 export const TRANSFER_CLEANUP_INTERVAL_MS = 5 * 60 * 1000
@@ -74,6 +78,65 @@ export interface IssuedDownloadTransfer {
   contentSha256: string
   expiresAt: string
   expiresInSeconds: number
+}
+
+export interface CreateUploadTransferInput {
+  publicOrigin: string
+  userId: number
+  connectedAppId: string
+  purpose: TransferPurpose
+  fileName?: string
+  contentType?: string
+  metadata?: Record<string, unknown>
+  ttlSeconds?: number
+  now?: Date
+}
+
+export interface IssuedUploadTransfer {
+  id: string
+  token: string
+  url: string
+  purpose: TransferPurpose
+  fileName: string
+  contentType: string
+  expiresAt: string
+  expiresInSeconds: number
+}
+
+export interface SaveUploadedTransferFileInput {
+  transfer: TransferRecord
+  stagingDir: string
+  content: Buffer | Uint8Array
+  now?: Date
+}
+
+export interface SavedUploadedTransferFile {
+  transferId: string
+  sizeBytes: number
+  contentSha256: string
+  uploadedAt: string
+  expiresAt: string
+}
+
+/**
+ * Resolve the configured maximum upload size in bytes for transfer links.
+ * Reads `TRANSFER_MAX_UPLOAD_BYTES` when set to a positive integer, otherwise defaults to 10 MiB.
+ */
+export function resolveTransferMaxUploadBytes(explicit?: number): number {
+  if (explicit !== undefined) {
+    if (!Number.isInteger(explicit) || explicit <= 0) {
+      throw new ValidationError('maxUploadBytes must be a positive integer')
+    }
+    return explicit
+  }
+  const configured = process.env.TRANSFER_MAX_UPLOAD_BYTES?.trim()
+  if (configured && /^\d+$/.test(configured)) {
+    const parsed = Number.parseInt(configured, 10)
+    if (Number.isSafeInteger(parsed) && parsed > 0) {
+      return parsed
+    }
+  }
+  return DEFAULT_TRANSFER_MAX_UPLOAD_BYTES
 }
 
 /** SHA-256 hex digest of a raw transfer link token. Raw tokens are never stored in SQLite. */
@@ -208,6 +271,124 @@ export async function createDownloadTransfer(
   }
 }
 
+/**
+ * Record a short-lived (30-minute) upload transfer link bound to `userId`, `connectedAppId`,
+ * and one staged file slot. Uploading bytes happens separately via `PUT /api/transfers/:id/:token`.
+ */
+export async function createUploadTransfer(
+  database: Database,
+  input: CreateUploadTransferInput,
+): Promise<IssuedUploadTransfer> {
+  const now = input.now ?? new Date()
+  const ttlSeconds = input.ttlSeconds ?? UPLOAD_TRANSFER_TTL_SECONDS
+  const nowSeconds = Math.floor(now.getTime() / 1000)
+  const expiresAtUnix = nowSeconds + ttlSeconds
+
+  const id = `xfer_${randomBytes(16).toString('base64url')}`
+  const token = randomBytes(TRANSFER_TOKEN_BYTES).toString('base64url')
+  const tokenHash = hashTransferToken(token)
+  const storageKey = `${id}.bin`
+  const fileName = sanitizeDownloadFileName(input.fileName ?? 'upload.csv')
+  const contentType = input.contentType ?? 'text/csv; charset=utf-8'
+
+  await database.insert(transfers).values({
+    id,
+    tokenHash,
+    direction: 'upload',
+    purpose: input.purpose,
+    userId: input.userId,
+    connectedAppId: input.connectedAppId,
+    fileName,
+    contentType,
+    storageKey,
+    sizeBytes: null,
+    contentSha256: null,
+    validatedContentSha256: null,
+    metadata: input.metadata ?? null,
+    expiresAt: expiresAtUnix,
+    uploadedAt: null,
+    consumedAt: null,
+    createdAt: toStoredTimestamp(now),
+  })
+
+  return {
+    id,
+    token,
+    url: buildTransferUrl(input.publicOrigin, id, token),
+    purpose: input.purpose,
+    fileName,
+    contentType,
+    expiresAt: new Date(expiresAtUnix * 1000).toISOString(),
+    expiresInSeconds: ttlSeconds,
+  }
+}
+
+/**
+ * Write or atomically replace the staged file for an upload transfer, updating size, SHA-256,
+ * and upload timestamp while clearing any prior `validatedContentSha256`.
+ * Returns null if the transfer expired or was consumed before the write completed.
+ */
+export async function saveUploadedTransferFile(
+  database: Database,
+  input: SaveUploadedTransferFileInput,
+): Promise<SavedUploadedTransferFile | null> {
+  const now = input.now ?? new Date()
+  const nowSeconds = Math.floor(now.getTime() / 1000)
+  const stagedPath = resolveSafeStagedPath(input.stagingDir, input.transfer.storageKey)
+  if (!stagedPath) {
+    return null
+  }
+
+  const buffer = Buffer.from(input.content)
+  const contentSha256 = createHash('sha256').update(buffer).digest('hex')
+  const uploadedAtStored = toStoredTimestamp(now)
+
+  await mkdir(input.stagingDir, { recursive: true })
+  const tmpPath = join(
+    input.stagingDir,
+    `${input.transfer.storageKey}.${randomBytes(8).toString('hex')}.tmp`,
+  )
+  await writeFile(tmpPath, buffer, { mode: 0o600 })
+
+  try {
+    const updated = await database
+      .update(transfers)
+      .set({
+        sizeBytes: buffer.byteLength,
+        contentSha256,
+        validatedContentSha256: null,
+        uploadedAt: uploadedAtStored,
+      })
+      .where(
+        and(
+          eq(transfers.id, input.transfer.id),
+          eq(transfers.direction, 'upload'),
+          isNull(transfers.consumedAt),
+          gt(transfers.expiresAt, nowSeconds),
+        ),
+      )
+      .returning({ id: transfers.id, expiresAt: transfers.expiresAt })
+
+    if (updated.length === 0) {
+      await unlinkIfPresent(tmpPath).catch(() => {})
+      return null
+    }
+
+    await rename(tmpPath, stagedPath)
+
+    return {
+      transferId: input.transfer.id,
+      sizeBytes: buffer.byteLength,
+      contentSha256,
+      uploadedAt: now.toISOString(),
+      expiresAt: new Date(updated[0].expiresAt * 1000).toISOString(),
+    }
+  } catch (error) {
+    await unlinkIfPresent(tmpPath).catch(() => {})
+    throw error
+  }
+}
+
 export interface LookupTransferParams {
   id: string
   token: string
@@ -292,6 +473,153 @@ export async function lookupTransferByIdAndToken(
     consumedAt: row.consumedAt,
     createdAt: row.createdAt,
   }
+}
+
+export interface LookupOwnedUploadTransferParams {
+  id: string
+  userId: number
+  connectedAppId: string
+  purpose?: TransferPurpose
+  /** When provided, an expired transfer owned by this caller is immediately deleted on lookup. */
+  stagingDir?: string
+  now?: Date
+}
+
+export type OwnedUploadTransferLookupResult =
+  | { status: 'ok'; transfer: TransferRecord }
+  | { status: 'not_uploaded'; transfer: TransferRecord }
+  | { status: 'expired' }
+  | { status: 'invalid' }
+
+/**
+ * Look up an upload transfer by its public reference (`id`), verifying ownership by
+ * `(userId, connectedAppId)`, upload direction, optional `purpose`, active connection/user,
+ * expiry, and whether a file has been uploaded. Ownership is checked before expiry so
+ * another user/connection cannot probe or expire someone else's transfer.
+ */
+export async function lookupOwnedUploadTransfer(
+  database: Database,
+  params: LookupOwnedUploadTransferParams,
+): Promise<OwnedUploadTransferLookupResult> {
+  if (!params.id) return { status: 'invalid' }
+
+  const now = params.now ?? new Date()
+  const nowSeconds = Math.floor(now.getTime() / 1000)
+
+  const row = await database
+    .select({
+      id: transfers.id,
+      direction: transfers.direction,
+      purpose: transfers.purpose,
+      userId: transfers.userId,
+      connectedAppId: transfers.connectedAppId,
+      fileName: transfers.fileName,
+      contentType: transfers.contentType,
+      storageKey: transfers.storageKey,
+      sizeBytes: transfers.sizeBytes,
+      contentSha256: transfers.contentSha256,
+      validatedContentSha256: transfers.validatedContentSha256,
+      metadata: transfers.metadata,
+      expiresAt: transfers.expiresAt,
+      uploadedAt: transfers.uploadedAt,
+      consumedAt: transfers.consumedAt,
+      createdAt: transfers.createdAt,
+      connectionRevokedAt: connectedApps.revokedAt,
+      userDeletedAt: users.deletedAt,
+      userApprovedAt: users.approvedAt,
+    })
+    .from(transfers)
+    .innerJoin(connectedApps, eq(transfers.connectedAppId, connectedApps.id))
+    .innerJoin(users, eq(transfers.userId, users.id))
+    .where(eq(transfers.id, params.id))
+    .get()
+
+  if (!row) return { status: 'invalid' }
+
+  // Verify ownership, direction, purpose, and active account/connection before expiry.
+  if (
+    row.userId !== params.userId ||
+    row.connectedAppId !== params.connectedAppId ||
+    row.direction !== 'upload' ||
+    (params.purpose !== undefined && row.purpose !== params.purpose) ||
+    row.connectionRevokedAt !== null ||
+    row.userDeletedAt !== null ||
+    row.userApprovedAt === null
+  ) {
+    return { status: 'invalid' }
+  }
+
+  if (row.expiresAt <= nowSeconds) {
+    if (params.stagingDir) {
+      await expireTransfer(database, row.id, params.stagingDir)
+    }
+    return { status: 'expired' }
+  }
+
+  if (row.consumedAt !== null) {
+    return { status: 'invalid' }
+  }
+
+  const transfer: TransferRecord = {
+    id: row.id,
+    direction: 'upload',
+    purpose: row.purpose,
+    userId: row.userId,
+    connectedAppId: row.connectedAppId,
+    fileName: row.fileName,
+    contentType: row.contentType,
+    storageKey: row.storageKey,
+    sizeBytes: row.sizeBytes,
+    contentSha256: row.contentSha256,
+    validatedContentSha256: row.validatedContentSha256,
+    metadata: row.metadata ?? null,
+    expiresAt: row.expiresAt,
+    uploadedAt: row.uploadedAt,
+    consumedAt: row.consumedAt,
+    createdAt: row.createdAt,
+  }
+
+  if (row.uploadedAt === null) {
+    return { status: 'not_uploaded', transfer }
+  }
+
+  return { status: 'ok', transfer }
+}
+
+/**
+ * Look up an owned upload transfer and read its staged file bytes from `stagingDir`.
+ * Throws `ValidationError` if the reference is invalid, belongs to another user/connection,
+ * has expired, or has not yet received an upload.
+ */
+export async function readOwnedUploadTransfer(
+  database: Database,
+  params: Omit<LookupOwnedUploadTransferParams, 'stagingDir'> & { stagingDir: string },
+): Promise<{ transfer: TransferRecord; content: Buffer }> {
+  const lookup = await lookupOwnedUploadTransfer(database, params)
+  if (lookup.status === 'invalid') {
+    throw new ValidationError(
+      'Uploaded file reference is invalid or does not belong to this connection.',
+    )
+  }
+  if (lookup.status === 'expired') {
+    throw new ValidationError(
+      'Uploaded file reference has expired. Request a new upload link and upload the file again.',
+    )
+  }
+  if (lookup.status === 'not_uploaded') {
+    throw new ValidationError(
+      'No file has been uploaded for this reference yet. Upload the file to the uploadUrl first.',
+    )
+  }
+
+  const content = await readStagedTransferFile(params.stagingDir, lookup.transfer.storageKey)
+  if (!content) {
+    throw new ValidationError(
+      'Uploaded file is no longer available on disk. Request a new upload link and upload the file again.',
+    )
+  }
+
+  return { transfer: lookup.transfer, content }
 }
 
 /** Read a staged transfer file from `stagingDir`, returning null if missing. */

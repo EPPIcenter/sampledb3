@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
@@ -11,12 +11,16 @@ import { setRequestDatabase } from '../../lib/db-context'
 import { handleRouteError } from '../../lib/error-handler'
 import { setConnectedAppsSettings } from '../../lib/settings'
 import {
+  DEFAULT_TRANSFER_MAX_UPLOAD_BYTES,
   DOWNLOAD_TRANSFER_TTL_SECONDS,
+  UPLOAD_TRANSFER_TTL_SECONDS,
   createDownloadTransfer,
+  createUploadTransfer,
   expireTransfer,
   hashTransferToken,
   lookupTransferByIdAndToken,
   pruneExpiredTransfers,
+  resolveTransferMaxUploadBytes,
   resolveTransferStagingDir,
 } from '../../lib/transfers/transfer-service'
 import { omitOnWireMiddleware } from '../../middleware/omit-on-wire'
@@ -48,7 +52,10 @@ describe('Transfer links', () => {
     clearRateLimitStoreForTesting()
   })
 
-  function buildApp(options?: { rateLimit?: { maxRequests: number; windowMs: number } }) {
+  function buildApp(options?: {
+    rateLimit?: { maxRequests: number; windowMs: number }
+    maxUploadBytes?: number
+  }) {
     const app = new Hono()
     app.use('*', async (c, next) => {
       setRequestDatabase(c, db)
@@ -63,6 +70,7 @@ describe('Transfer links', () => {
         stagingDir,
         now: () => now,
         rateLimit: options?.rateLimit,
+        maxUploadBytes: options?.maxUploadBytes,
       }),
     )
     return app
@@ -425,5 +433,278 @@ describe('Transfer links', () => {
     expect(removed).toBe(true)
     expect(existsSync(join(stagingDir, activeRow!.storageKey))).toBe(false)
     expect(await db.select().from(transfers).where(eq(transfers.id, active.id)).get()).toBeUndefined()
+  })
+
+  it('issues a 30-minute upload link and accepts PUT upload without auth headers while refusing GET or download PUT', async () => {
+    const user = await makeUser('upload@test.com', 'viewer')
+    const conn = await createTestConnectedApp(db, { userId: user.id })
+    const app = buildApp()
+
+    const issued = await createUploadTransfer(db, {
+      publicOrigin: 'https://sampledb.lab.org',
+      userId: user.id,
+      connectedAppId: conn.connectionId,
+      purpose: 'export_filter',
+      fileName: 'subjects.csv',
+      now,
+    })
+
+    expect(Buffer.from(issued.token, 'base64url').byteLength).toBeGreaterThanOrEqual(32)
+    expect(issued.url).toBe(`https://sampledb.lab.org/api/transfers/${issued.id}/${issued.token}`)
+    expect(issued.expiresInSeconds).toBe(UPLOAD_TRANSFER_TTL_SECONDS)
+    expect(issued.expiresInSeconds).toBe(1800)
+
+    const initialRow = await db.select().from(transfers).where(eq(transfers.id, issued.id)).get()
+    expect(initialRow).toBeDefined()
+    expect(initialRow!.direction).toBe('upload')
+    expect(initialRow!.tokenHash).toBe(hashTransferToken(issued.token))
+    expect(initialRow!.tokenHash).not.toBe(issued.token)
+    expect(initialRow!.uploadedAt).toBeNull()
+    expect(existsSync(join(stagingDir, initialRow!.storageKey))).toBe(false)
+
+    // GET on an upload link is refused
+    const path = new URL(issued.url).pathname
+    expect((await app.request(path)).status).toBe(404)
+
+    // PUT uploads file bytes without cookie or bearer header
+    const csvBody = 'study_short_code,subject_name\nALPHA,SUB-1\n'
+    const putRes = await app.request(path, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'text/csv; charset=utf-8' },
+      body: csvBody,
+    })
+    expect(putRes.status).toBe(200)
+    expect(putRes.headers.get('cache-control')).toBe('no-store')
+    const putJson = (await putRes.json()) as {
+      transferId: string
+      sizeBytes: number
+      contentSha256: string
+      uploadedAt: string
+      expiresAt: string
+    }
+    expect(putJson.transferId).toBe(issued.id)
+    expect(putJson.sizeBytes).toBe(Buffer.byteLength(csvBody, 'utf8'))
+    expect(putJson.contentSha256).toMatch(/^[0-9a-f]{64}$/)
+    expect(putJson.expiresAt).toBe(issued.expiresAt)
+
+    const updatedRow = await db.select().from(transfers).where(eq(transfers.id, issued.id)).get()
+    expect(updatedRow!.sizeBytes).toBe(Buffer.byteLength(csvBody, 'utf8'))
+    expect(updatedRow!.contentSha256).toBe(putJson.contentSha256)
+    expect(updatedRow!.uploadedAt).not.toBeNull()
+    expect(existsSync(join(stagingDir, updatedRow!.storageKey))).toBe(true)
+
+    // PUT on a download link is refused
+    const download = await createDownloadTransfer(db, {
+      stagingDir,
+      publicOrigin: 'https://sampledb.lab.org',
+      userId: user.id,
+      connectedAppId: conn.connectionId,
+      purpose: 'export_inventory',
+      fileName: 'inv.csv',
+      contentType: 'text/csv; charset=utf-8',
+      content: 'data',
+      now,
+    })
+    expect(
+      (await app.request(new URL(download.url).pathname, { method: 'PUT', body: 'overwrite' })).status,
+    ).toBe(404)
+
+    // PUT with mismatched transfer id / token is refused
+    expect(
+      (await app.request(`/api/transfers/${issued.id}/${download.token}`, { method: 'PUT', body: 'x' })).status,
+    ).toBe(404)
+  })
+
+  it('replaces the staged file and clears validatedContentSha256 when uploaded again', async () => {
+    const user = await makeUser('replace@test.com', 'member')
+    const conn = await createTestConnectedApp(db, { userId: user.id })
+    const app = buildApp()
+
+    const issued = await createUploadTransfer(db, {
+      publicOrigin: 'https://sampledb.lab.org',
+      userId: user.id,
+      connectedAppId: conn.connectionId,
+      purpose: 'bulk_import',
+      now,
+    })
+    const path = new URL(issued.url).pathname
+
+    const firstBody = 'study_short_code,subject_name\nALPHA,SUB-1\n'
+    const res1 = await app.request(path, { method: 'PUT', body: firstBody })
+    expect(res1.status).toBe(200)
+    const json1 = (await res1.json()) as { contentSha256: string; sizeBytes: number }
+
+    // Simulate a passed validation recorded by #156
+    await db
+      .update(transfers)
+      .set({ validatedContentSha256: json1.contentSha256 })
+      .where(eq(transfers.id, issued.id))
+
+    // Advance 5 minutes and upload a replacement file
+    now = new Date(now.getTime() + 5 * 60 * 1000)
+    const secondBody = 'study_short_code,subject_name\nALPHA,SUB-1\nBETA,SUB-2\n'
+    const res2 = await app.request(path, { method: 'PUT', body: secondBody })
+    expect(res2.status).toBe(200)
+    const json2 = (await res2.json()) as {
+      contentSha256: string
+      sizeBytes: number
+      expiresAt: string
+    }
+
+    expect(json2.contentSha256).not.toBe(json1.contentSha256)
+    expect(json2.sizeBytes).toBe(Buffer.byteLength(secondBody, 'utf8'))
+    // Expiry stays anchored to the original 30-minute link lifetime
+    expect(json2.expiresAt).toBe(issued.expiresAt)
+
+    const row = await db.select().from(transfers).where(eq(transfers.id, issued.id)).get()
+    expect(row!.contentSha256).toBe(json2.contentSha256)
+    expect(row!.validatedContentSha256).toBeNull()
+    expect(readFileSync(join(stagingDir, row!.storageKey), 'utf8')).toBe(secondBody)
+  })
+
+  it('enforces the configured upload size limit via option and TRANSFER_MAX_UPLOAD_BYTES', async () => {
+    const originalEnv = process.env.TRANSFER_MAX_UPLOAD_BYTES
+    try {
+      delete process.env.TRANSFER_MAX_UPLOAD_BYTES
+      expect(resolveTransferMaxUploadBytes()).toBe(DEFAULT_TRANSFER_MAX_UPLOAD_BYTES)
+
+      process.env.TRANSFER_MAX_UPLOAD_BYTES = '4096'
+      expect(resolveTransferMaxUploadBytes()).toBe(4096)
+
+      // Invalid env value falls back safely to default
+      process.env.TRANSFER_MAX_UPLOAD_BYTES = 'not-a-number'
+      expect(resolveTransferMaxUploadBytes()).toBe(DEFAULT_TRANSFER_MAX_UPLOAD_BYTES)
+
+      process.env.TRANSFER_MAX_UPLOAD_BYTES = '32'
+      const user = await makeUser('sizelimit@test.com', 'viewer')
+      const conn = await createTestConnectedApp(db, { userId: user.id })
+      const app = buildApp()
+
+      const issued = await createUploadTransfer(db, {
+        publicOrigin: 'https://sampledb.lab.org',
+        userId: user.id,
+        connectedAppId: conn.connectionId,
+        purpose: 'export_filter',
+        now,
+      })
+      const path = new URL(issued.url).pathname
+
+      // Exactly at the limit (32 bytes) succeeds
+      const exactBody = 'a'.repeat(32)
+      const okRes = await app.request(path, { method: 'PUT', body: exactBody })
+      expect(okRes.status).toBe(200)
+
+      // Over the limit with Content-Length header is refused with 413
+      const overRes = await app.request(path, {
+        method: 'PUT',
+        headers: { 'Content-Length': '33' },
+        body: 'b'.repeat(33),
+      })
+      expect(overRes.status).toBe(413)
+      const overJson = (await overRes.json()) as { errorCode: string }
+      expect(overJson.errorCode).toBe('PAYLOAD_TOO_LARGE')
+
+      // Over the limit via chunked stream without Content-Length is also refused with 413
+      const stream = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode('c'.repeat(20)))
+          controller.enqueue(new TextEncoder().encode('c'.repeat(20)))
+          controller.close()
+        },
+      })
+      const streamRes = await app.request(
+        new Request(`http://localhost${path}`, { method: 'PUT', body: stream }),
+      )
+      expect(streamRes.status).toBe(413)
+
+      // Previous valid upload remains untouched after refused over-limit attempts
+      const row = await db.select().from(transfers).where(eq(transfers.id, issued.id)).get()
+      expect(row!.sizeBytes).toBe(32)
+      expect(readFileSync(join(stagingDir, row!.storageKey), 'utf8')).toBe(exactBody)
+    } finally {
+      if (originalEnv !== undefined) process.env.TRANSFER_MAX_UPLOAD_BYTES = originalEnv
+      else delete process.env.TRANSFER_MAX_UPLOAD_BYTES
+    }
+  })
+
+  it('expires upload links after 30 minutes, deletes the staged file, and redacts PUT tokens in logs', async () => {
+    const originalLogFormat = process.env.LOG_FORMAT
+    process.env.LOG_FORMAT = 'json'
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {})
+    try {
+      const user = await makeUser('upload-expiry@test.com', 'viewer')
+      const conn = await createTestConnectedApp(db, { userId: user.id })
+      const app = buildApp()
+
+      const issued = await createUploadTransfer(db, {
+        publicOrigin: 'https://sampledb.lab.org',
+        userId: user.id,
+        connectedAppId: conn.connectionId,
+        purpose: 'export_filter',
+        now,
+      })
+      const path = new URL(issued.url).pathname
+      const row = await db.select().from(transfers).where(eq(transfers.id, issued.id)).get()
+      const stagedPath = join(stagingDir, row!.storageKey)
+
+      // At 29m59s upload still works
+      now = new Date(now.getTime() + (UPLOAD_TRANSFER_TTL_SECONDS - 1) * 1000)
+      const okRes = await app.request(path, { method: 'PUT', body: 'barcode\nMTX-1\n' })
+      expect(okRes.status).toBe(200)
+      expect(existsSync(stagedPath)).toBe(true)
+
+      const loggedLines = logSpy.mock.calls.map((args) => String(args[0]))
+      const requestLine = loggedLines.find((line) => line.includes('"HTTP request"'))
+      expect(requestLine).toBeDefined()
+      expect(requestLine).not.toContain(issued.token)
+      const parsed = JSON.parse(requestLine!)
+      expect(parsed.context?.path).toBe(`/api/transfers/${issued.id}/[redacted]`)
+      expect(parsed.context?.connectedAppId).toBe(conn.connectionId)
+
+      // At 30m00s it is expired, refused, and the staged file and row are removed
+      now = new Date(now.getTime() + 1000)
+      expect((await app.request(path, { method: 'PUT', body: 'barcode\nMTX-2\n' })).status).toBe(404)
+      expect(existsSync(stagedPath)).toBe(false)
+      expect(await db.select().from(transfers).where(eq(transfers.id, issued.id)).get()).toBeUndefined()
+    } finally {
+      logSpy.mockRestore()
+      if (originalLogFormat !== undefined) process.env.LOG_FORMAT = originalLogFormat
+      else delete process.env.LOG_FORMAT
+    }
+  })
+
+  it('refuses PUT uploads when Connected apps is off, connection is revoked, or user is soft-deleted', async () => {
+    const user = await makeUser('upload-revoked@test.com', 'viewer')
+    const conn = await createTestConnectedApp(db, { userId: user.id })
+    const app = buildApp()
+
+    const issued = await createUploadTransfer(db, {
+      publicOrigin: 'https://sampledb.lab.org',
+      userId: user.id,
+      connectedAppId: conn.connectionId,
+      purpose: 'export_filter',
+      now,
+    })
+    const path = new URL(issued.url).pathname
+
+    await setConnectedAppsSettings(db, { enabled: false })
+    expect((await app.request(path, { method: 'PUT', body: 'barcode\n1\n' })).status).toBe(404)
+
+    await setConnectedAppsSettings(db, { enabled: true })
+    await db
+      .update(connectedApps)
+      .set({ revokedAt: '2026-11-28 12:01:00' })
+      .where(eq(connectedApps.id, conn.connectionId))
+    expect((await app.request(path, { method: 'PUT', body: 'barcode\n1\n' })).status).toBe(404)
+
+    await db
+      .update(connectedApps)
+      .set({ revokedAt: null })
+      .where(eq(connectedApps.id, conn.connectionId))
+    await db
+      .update(users)
+      .set({ deletedAt: '2026-11-28 12:02:00' })
+      .where(eq(users.id, user.id))
+    expect((await app.request(path, { method: 'PUT', body: 'barcode\n1\n' })).status).toBe(404)
   })
 })

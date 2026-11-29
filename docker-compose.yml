@@ -11,6 +11,8 @@ services:
       DATABASE_PATH: ${DATABASE_PATH:-/data/sampledb.sqlite}
       ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-http://localhost:3000}
       PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:-}
+      TRANSFER_STAGING_DIR: ${TRANSFER_STAGING_DIR:-}
+      TRANSFER_MAX_UPLOAD_BYTES: ${TRANSFER_MAX_UPLOAD_BYTES:-}
       # Port is bound to 127.0.0.1, so only the reverse proxy (Caddy) can reach the app.
       TRUST_PROXY: ${TRUST_PROXY:-true}
       ERROR_LOG_ENABLED: ${ERROR_LOG_ENABLED:-true}
