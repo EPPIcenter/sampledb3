@@ -5,6 +5,8 @@ import { defineMcpTool, jsonToolResult } from '../types'
 const DEFAULT_SEARCH_LIMIT = 25
 const MAX_SEARCH_LIMIT = 50
 
+const COLLECTION_SUBTYPES = new Set<string>(['micronix_plate', 'cryovial_box', 'box', 'bag'])
+
 const SEARCH_TYPES = [
   'all',
   'specimen',
@@ -72,7 +74,10 @@ export const searchTool = defineMcpTool({
     const type = args.type
     const limit = Math.min(Math.max(1, args.limit), MAX_SEARCH_LIMIT)
     const response = await searchUnified(ctx.db, args.query, type)
-    const sliced = response.results.slice(0, limit)
+    const filteredResults = COLLECTION_SUBTYPES.has(type)
+      ? response.results.filter((r) => r.type === type)
+      : response.results
+    const sliced = filteredResults.slice(0, limit)
 
     const payload: z.infer<typeof searchOutputSchema> = {
       query: response.query,
@@ -87,8 +92,8 @@ export const searchTool = defineMcpTool({
         ...(r.locationPath ? { locationPath: r.locationPath } : {}),
       })),
       count: sliced.length,
-      total: response.count,
-      truncated: sliced.length < response.count,
+      total: filteredResults.length,
+      truncated: sliced.length < filteredResults.length,
     }
 
     return jsonToolResult(payload)

@@ -11,7 +11,7 @@ const listStudiesInputSchema = z.object({
     .string()
     .optional()
     .describe('Optional case-insensitive search across Study short code, title, lead person, or description.'),
-  shortCode: z
+  studyShortCode: z
     .string()
     .optional()
     .describe('Optional exact Study short code to resolve; fails with closest matches if unknown.'),
@@ -67,7 +67,7 @@ export const listStudiesTool = defineMcpTool({
   name: 'list_studies',
   title: 'List Studies',
   description:
-    'List SampleDB Studies with their short codes and titles. Supports substring search, pagination, or resolving one Study by exact shortCode (failing with closest matches if unknown).',
+    'List SampleDB Studies with their short codes and titles. Supports substring search, pagination, or resolving one Study by exact studyShortCode (failing with closest matches if unknown).',
   access: 'read',
   inputSchema: listStudiesInputSchema,
   outputSchema: listStudiesOutputSchema,
@@ -79,8 +79,8 @@ export const listStudiesTool = defineMcpTool({
     const page = args.page
     const limit = Math.min(Math.max(1, args.limit), MAX_PAGE_LIMIT)
 
-    if (args.shortCode !== undefined) {
-      const resolved = await resolveStudyByShortCode(ctx.db, args.shortCode)
+    if (args.studyShortCode !== undefined) {
+      const resolved = await resolveStudyByShortCode(ctx.db, args.studyShortCode)
       const exactRow = await getStudyById(ctx.db, resolved.id)
       const studies = exactRow ? [mapStudyItem(exactRow)] : []
       const total = studies.length

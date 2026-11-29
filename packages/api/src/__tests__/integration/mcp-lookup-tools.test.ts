@@ -101,7 +101,7 @@ describe('MCP lookup tools', () => {
       expect(searchPayload.pagination).toMatchObject({ total: 2, hasMore: false })
     })
 
-    it('resolves exact shortCode and fails with closest matches when shortCode is unknown', async () => {
+    it('resolves exact studyShortCode and fails with closest matches when studyShortCode is unknown', async () => {
       ctx = await setupMcpTest({
         seed: async ({ db }) => {
           await createTestStudy(db, { shortCode: 'MAL01', title: 'Malaria Cohort 2026' })
@@ -111,7 +111,7 @@ describe('MCP lookup tools', () => {
 
       const exactRes = await ctx.client.callTool({
         name: 'list_studies',
-        arguments: { shortCode: 'mal01' },
+        arguments: { studyShortCode: 'mal01' },
       })
       expect(exactRes.isError).not.toBe(true)
       const exactPayload = parseToolTextJson(exactRes) as {
@@ -125,7 +125,7 @@ describe('MCP lookup tools', () => {
 
       const unknownRes = await ctx.client.callTool({
         name: 'list_studies',
-        arguments: { shortCode: 'MAL-01' },
+        arguments: { studyShortCode: 'MAL-01' },
       })
       expect(unknownRes.isError).toBe(true)
       const errorPayload = parseToolTextJson(unknownRes)
@@ -137,7 +137,7 @@ describe('MCP lookup tools', () => {
       })
     })
 
-    it('returns exact study fields when more than 50 other studies match shortCode as a substring', async () => {
+    it('returns exact study fields when more than 50 other studies match studyShortCode as a substring', async () => {
       ctx = await setupMcpTest({
         seed: async ({ db }) => {
           for (let i = 1; i <= 55; i += 1) {
@@ -160,7 +160,7 @@ describe('MCP lookup tools', () => {
 
       const res = await ctx.client.callTool({
         name: 'list_studies',
-        arguments: { shortCode: 'st' },
+        arguments: { studyShortCode: 'st' },
       })
       expect(res.isError).not.toBe(true)
       const payload = parseToolTextJson(res) as {
@@ -806,6 +806,61 @@ describe('MCP lookup tools', () => {
       expect(cappedPayload.count).toBe(2)
       expect(cappedPayload.total).toBeGreaterThanOrEqual(4)
       expect(cappedPayload.truncated).toBe(true)
+    })
+
+    it('narrows MCP search to only the requested Collection subtype (micronix_plate, cryovial_box, box, bag) (A6)', async () => {
+      ctx = await setupMcpTest({
+        seed: async ({ db }) => {
+          const st = await createTestStorageType(db, { name: 'Freezer' })
+          const loc = await createTestLocation(db, {
+            name: 'Freezer 1',
+            storageTypeId: String(st.id),
+            canContainCollections: true,
+          })
+          await createTestMicronixPlate(db, { name: 'SUBTYPE-PLATE', locationId: loc.id })
+          await createTestCryovialBox(db, { name: 'SUBTYPE-CRYO', locationId: loc.id })
+          await createTestBox(db, { name: 'SUBTYPE-BOX', locationId: loc.id })
+          await createTestBag(db, { name: 'SUBTYPE-BAG', locationId: loc.id })
+        },
+      })
+
+      for (const [subtype, expectedName] of [
+        ['micronix_plate', 'SUBTYPE-PLATE'],
+        ['cryovial_box', 'SUBTYPE-CRYO'],
+        ['box', 'SUBTYPE-BOX'],
+        ['bag', 'SUBTYPE-BAG'],
+      ] as const) {
+        const res = await ctx.client.callTool({
+          name: 'search',
+          arguments: { query: 'SUBTYPE', type: subtype },
+        })
+        expect(res.isError).not.toBe(true)
+        const payload = parseToolTextJson(res) as {
+          type: string
+          results: Array<{ type: string; title: string }>
+          count: number
+          total: number
+          truncated: boolean
+        }
+        expect(payload.type).toBe(subtype)
+        expect(payload.total).toBe(1)
+        expect(payload.count).toBe(1)
+        expect(payload.truncated).toBe(false)
+        expect(payload.results).toHaveLength(1)
+        expect(payload.results[0]).toMatchObject({ type: subtype, title: expectedName })
+      }
+
+      // Generic 'collection' still returns all 4 collection types
+      const allCollectionsRes = await ctx.client.callTool({
+        name: 'search',
+        arguments: { query: 'SUBTYPE', type: 'collection' },
+      })
+      expect(allCollectionsRes.isError).not.toBe(true)
+      const allCollections = parseToolTextJson(allCollectionsRes) as {
+        total: number
+        results: Array<{ type: string }>
+      }
+      expect(allCollections.total).toBe(4)
     })
   })
 
