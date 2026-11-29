@@ -73,7 +73,6 @@ export const API_KEY_TO_MODULE: Record<string, ApiModuleId> = {
   exportApi: 'export',
   derivationsApi: 'derivations',
   searchApi: 'search',
-  activityApi: 'search',
   statisticsApi: 'statistics',
   settingsApi: 'settings',
   exportConfigurationsApi: 'settings',
@@ -112,7 +111,7 @@ const MODULE_API_KEYS: Record<ApiModuleId, string[]> = {
   imports: ['importsApi'],
   export: ['exportApi'],
   derivations: ['derivationsApi'],
-  search: ['searchApi', 'activityApi'],
+  search: ['searchApi'],
   statistics: ['statisticsApi'],
   settings: [
     'settingsApi',

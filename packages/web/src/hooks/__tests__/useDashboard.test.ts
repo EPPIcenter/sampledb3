@@ -1,8 +1,12 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { fetchDashboardCount, fetchDashboardTrend } from '../useDashboard'
+import { createElement, type ReactNode } from 'react'
+import { renderHook, waitFor } from '@testing-library/react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { fetchDashboardCount, fetchDashboardTrend, useDashboardRecentActivity } from '../useDashboard'
 import { studiesApi } from '../../lib/api/studies'
 import { specimensApi } from '../../lib/api/specimens'
 import { subjectsApi } from '../../lib/api/subjects'
+import { activityLogApi } from '../../lib/api/activity'
 
 vi.mock('../../lib/api/studies', async () => {
   const { createMockedDomainModule } = await import('../../__tests__/helpers/mock-api')
@@ -17,6 +21,11 @@ vi.mock('../../lib/api/specimens', async () => {
 vi.mock('../../lib/api/subjects', async () => {
   const { createMockedDomainModule } = await import('../../__tests__/helpers/mock-api')
   return createMockedDomainModule('subjects', { subjectsApi: { list: vi.fn() } })
+})
+
+vi.mock('../../lib/api/activity', async () => {
+  const { createMockedDomainModule } = await import('../../__tests__/helpers/mock-api')
+  return createMockedDomainModule('activity', { activityLogApi: { recent: vi.fn() } })
 })
 
 const NOW = new Date('2026-10-31T12:00:00Z')
@@ -63,5 +72,59 @@ describe('fetchDashboardCount', () => {
   it('rejects on a failed request instead of resolving to 0', async () => {
     vi.mocked(subjectsApi.list).mockRejectedValueOnce(new Error('offline'))
     await expect(fetchDashboardCount('subjects')).rejects.toThrow('offline')
+  })
+})
+
+function createWrapper() {
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false, gcTime: 0 } },
+  })
+  return ({ children }: { children: ReactNode }) =>
+    createElement(QueryClientProvider, { client: queryClient }, children)
+}
+
+describe('useDashboardRecentActivity', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+  })
+
+  it('loads grouped Activity events from activityLogApi.recent', async () => {
+    vi.mocked(activityLogApi.recent).mockResolvedValue({
+      events: [
+        {
+          id: 5,
+          occurredAt: '2026-11-10 10:00:00',
+          category: 'import',
+          action: 'import.bulk_combined',
+          outcome: 'succeeded',
+          actor: { type: 'user', id: 1, name: 'Maya' },
+          channel: 'mcp',
+          connectedApp: { id: 'conn-1', name: 'Claude Code' },
+          summary: { atomicMode: 'full_file', containersCreated: 96, specimensCreated: 0, subjectsCreated: 0 },
+          count: 1,
+        },
+      ],
+      trackingStartedAt: '2026-11-01 00:00:00',
+    })
+
+    const { result } = renderHook(() => useDashboardRecentActivity(10), {
+      wrapper: createWrapper(),
+    })
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true))
+    expect(activityLogApi.recent).toHaveBeenCalledWith(10)
+    expect(result.current.data?.events).toHaveLength(1)
+    expect(result.current.data?.events[0].connectedApp?.name).toBe('Claude Code')
+  })
+
+  it('surfaces errors cleanly instead of swallowing them as empty', async () => {
+    vi.mocked(activityLogApi.recent).mockRejectedValue(new Error('Activity failed'))
+
+    const { result } = renderHook(() => useDashboardRecentActivity(), {
+      wrapper: createWrapper(),
+    })
+
+    await waitFor(() => expect(result.current.isError).toBe(true))
+    expect(result.current.error?.message).toBe('Activity failed')
   })
 })

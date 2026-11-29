@@ -9,12 +9,15 @@ vi.mock('../../lib/api/activity', async () => {
     activityLogApi: {
       list: vi.fn(),
       recordHistory: vi.fn(),
+      recent: vi.fn(),
+      redact: vi.fn(),
     },
   })
 })
 
 import { activityLogApi } from '../../lib/api/activity'
-import { useActivityList, useRecordHistory } from '../useActivity'
+import { activityKeys, useActivityList, useRecordHistory, useRedactActivityEvent } from '../useActivity'
+import { dashboardKeys } from '../useDashboard'
 
 function createWrapper() {
   const queryClient = new QueryClient({
@@ -68,5 +71,34 @@ describe('useActivity hooks', () => {
 
     await waitFor(() => expect(result.current.isError).toBe(true))
     expect(result.current.error?.message).toBe('Network down')
+  })
+
+  it('redacts an event and invalidates activity and dashboard queries', async () => {
+    vi.mocked(activityLogApi.redact).mockResolvedValue({
+      event: {
+        id: 14,
+        action: 'container.updated',
+        category: 'data',
+        redactedAt: '2026-11-11 10:00:00',
+        redactedBy: 1,
+      },
+      redactedFields: ['changes.comment'],
+      redactionEventId: 15,
+    })
+
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false, gcTime: 0 }, mutations: { retry: false } },
+    })
+    const invalidateSpy = vi.spyOn(queryClient, 'invalidateQueries')
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+    )
+
+    const { result } = renderHook(() => useRedactActivityEvent(), { wrapper })
+    await result.current.mutateAsync(14)
+
+    expect(activityLogApi.redact).toHaveBeenCalledWith(14)
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: activityKeys.all })
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: dashboardKeys.all })
   })
 })

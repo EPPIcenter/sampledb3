@@ -1,4 +1,7 @@
-import type { ActivityEventWire } from '@sampledb/contract/wire'
+import type { ActivityCategoryWire, ActivityEventWire } from '@sampledb/contract/wire'
+
+const FREE_TEXT_KEYS = ['comment', 'description', 'notes', 'protocol'] as const
+const REDACTED_PLACEHOLDER = '[redacted]'
 
 type SummaryRecord = Record<string, unknown>
 
@@ -194,6 +197,20 @@ export function formatActivitySentence(
       if (studyCode) sentence += ` into ${studyCode}`
       if (fileName) sentence += ` from ${fileName}`
       return sentence
+    }
+
+    case 'import.subjects_with_specimens': {
+      const subjects = asNumber(summary.subjectsCreated) ?? 0
+      const specimens = asNumber(summary.specimensCreated) ?? 0
+      const containers = asNumber(summary.containersCreated) ?? 0
+      const studyCode = asString(summary.studyShortCode) ?? asStringArray(summary.studyShortCodes)[0]
+      const counts: string[] = []
+      if (subjects > 0) counts.push(plural(subjects, 'Subject'))
+      if (specimens > 0) counts.push(plural(specimens, 'Specimen'))
+      if (containers > 0) counts.push(plural(containers, 'Container'))
+      const label = targetLabel ? ` ${targetLabel}` : ''
+      const countText = counts.length > 0 ? ` (${counts.join(', ')})` : ''
+      return `Registered Subject${label}${studyCode ? ` in ${studyCode}` : ''}${countText}`
     }
 
     case 'import.derivations_csv': {
@@ -396,9 +413,142 @@ export function formatActivitySentence(
       return `Deleted ${humanizeIdentifier(asString(summary.entityType) ?? 'reference data')}${name ? ` ${name}` : ''}`
     }
 
+    case 'qpcr_experiment.created':
+      return `Created qPCR experiment${targetLabel ? ` ${targetLabel}` : ''}`
+    case 'qpcr_experiment.updated': {
+      const base = `Updated qPCR experiment${targetLabel ? ` ${targetLabel}` : ''}`
+      return changesText ? `${base} (${changesText})` : base
+    }
+    case 'qpcr_experiment.deleted':
+      return `Deleted qPCR experiment${targetLabel ? ` ${targetLabel}` : ''}`
+    case 'qpcr_experiment.plate_saved': {
+      const wellCount = asNumber(summary.wellCount) ?? 0
+      return `Saved plate layout for qPCR experiment${targetLabel ? ` ${targetLabel}` : ''} (${plural(wellCount, 'well')})`
+    }
+    case 'qpcr_experiment.wells_updated': {
+      const updatedCount = asNumber(summary.updatedCount) ?? 0
+      return `Updated ${plural(updatedCount, 'well')} on qPCR experiment${targetLabel ? ` ${targetLabel}` : ''}`
+    }
+    case 'qpcr_experiment.results_uploaded': {
+      const fileName = asString(summary.fileName)
+      return `Uploaded qPCR results${targetLabel ? ` for ${targetLabel}` : ''}${fileName ? ` from ${fileName}` : ''}`
+    }
+
+    case 'reagent.created':
+      return `Created reagent${targetLabel ? ` ${targetLabel}` : ''}`
+    case 'reagent.updated': {
+      const base = `Updated reagent${targetLabel ? ` ${targetLabel}` : ''}`
+      return changesText ? `${base} (${changesText})` : base
+    }
+
+    case 'specimen_type.container_type_added': {
+      const specType = asString(summary.specimenTypeName) ?? targetLabel
+      const containerType = humanizeIdentifier(asString(summary.containerType) ?? 'container')
+      return `Allowed ${containerType} for Specimen type${specType ? ` ${specType}` : ''}`
+    }
+    case 'specimen_type.container_type_removed': {
+      const specType = asString(summary.specimenTypeName) ?? targetLabel
+      const containerType = humanizeIdentifier(asString(summary.containerType) ?? 'container')
+      return `Removed ${containerType} from Specimen type${specType ? ` ${specType}` : ''}`
+    }
+
     case 'activity.redacted': {
       const redactedId = asNumber(summary.redactedEventId)
       return redactedId ? `Redacted text from Activity event #${redactedId}` : 'Redacted Activity event text'
+    }
+
+    case 'auth.login_succeeded':
+      return 'Signed in'
+    case 'auth.login_failed': {
+      const target = summary.unknownAccount === true ? 'unknown account' : targetLabel ?? 'account'
+      const attempts = event.count > 1 ? ` (${event.count.toLocaleString()} attempts)` : ''
+      return `Failed sign-in for ${target}${attempts}`
+    }
+    case 'auth.logout':
+      return 'Signed out'
+    case 'auth.user_switched': {
+      const toName = asString(summary.toUserName) ?? targetLabel
+      return toName ? `Switched account to ${toName}` : 'Switched account'
+    }
+    case 'auth.self_registered':
+      return `Self-registered account${targetLabel ? ` ${targetLabel}` : ''}`
+
+    case 'user.created': {
+      const role = asString(summary.role)
+      return `Created user${targetLabel ? ` ${targetLabel}` : ''}${role ? ` (${role})` : ''}`
+    }
+    case 'user.approved':
+      return `Approved user${targetLabel ? ` ${targetLabel}` : ''}`
+    case 'user.updated': {
+      const base = `Updated user${targetLabel ? ` ${targetLabel}` : ''}`
+      return changesText ? `${base} (${changesText})` : base
+    }
+    case 'user.password_changed':
+      return 'Changed password'
+    case 'user.password_reset':
+      return `Reset password${targetLabel ? ` for ${targetLabel}` : ''}`
+    case 'user.deleted':
+      return `Deleted user${targetLabel ? ` ${targetLabel}` : ''}`
+    case 'user.restored':
+      return `Restored user${targetLabel ? ` ${targetLabel}` : ''}`
+
+    case 'session.revoked': {
+      const targetUser = asString(summary.targetUserName) ?? targetLabel
+      return targetUser ? `Ended session for ${targetUser}` : 'Ended session'
+    }
+
+    case 'setting.updated': {
+      const key = humanizeIdentifier(asString(summary.key) ?? targetLabel ?? 'setting')
+      const base = `Updated setting ${key}`
+      return changesText ? `${base} (${changesText})` : base
+    }
+    case 'container_type_unit.added': {
+      const unitSymbol = asString(summary.unitSymbol)
+      const containerType = humanizeIdentifier(asString(summary.containerType) ?? 'container')
+      return `Added unit${unitSymbol ? ` ${unitSymbol}` : ''} to ${containerType}`
+    }
+    case 'container_type_unit.removed': {
+      const unitSymbol = asString(summary.unitSymbol)
+      const containerType = humanizeIdentifier(asString(summary.containerType) ?? 'container')
+      return `Removed unit${unitSymbol ? ` ${unitSymbol}` : ''} from ${containerType}`
+    }
+
+    case 'connected_app.authorized': {
+      const client = asString(summary.clientName) ?? targetLabel
+      return `Authorized Connected app${client ? ` ${client}` : ''}`
+    }
+    case 'connected_app.authorization_denied': {
+      const client = asString(summary.clientName) ?? targetLabel
+      return `Denied Connected app${client ? ` ${client}` : ''}`
+    }
+    case 'connected_app.revoked': {
+      const client = asString(summary.clientName) ?? targetLabel
+      return `Disconnected Connected app${client ? ` ${client}` : ''}`
+    }
+    case 'connected_app.revoked_all': {
+      const count = asNumber(summary.count) ?? 0
+      return `Disconnected ${plural(count, 'Connected app')}`
+    }
+    case 'connected_app.refresh_reused': {
+      const client = asString(summary.clientName) ?? targetLabel
+      return `Revoked Connected app${client ? ` ${client}` : ''} after reused refresh token`
+    }
+
+    case 'transfer.refused': {
+      const reason = asString(summary.reason)
+      return reason ? `Refused Transfer link (${humanizeIdentifier(reason)})` : 'Refused Transfer link'
+    }
+
+    case 'system.initialized':
+      return 'Initialized SampleDB'
+
+    case 'error_log.resolved': {
+      const errorLogId = asNumber(summary.errorLogId)
+      return errorLogId ? `Resolved error log #${errorLogId}` : 'Resolved error log'
+    }
+    case 'error_log.cleaned_up': {
+      const deletedCount = asNumber(summary.deletedCount) ?? 0
+      return `Cleaned up ${plural(deletedCount, 'error log')}`
     }
 
     default: {
@@ -413,4 +563,110 @@ export function formatActivitySentence(
       return sentence
     }
   }
+}
+
+/**
+ * Render an Activity event with its actor leading the sentence, e.g.
+ * "Maya Chen imported 96 Containers into MAL-01".
+ * Anonymous events (such as failed sign-ins) keep the standalone sentence.
+ */
+export function formatActivityActorSentence(
+  event: ActivityEventWire,
+  options?: FormatActivitySentenceOptions,
+): string {
+  const sentence = formatActivitySentence(event, options)
+  if (event.actor.type === 'anonymous') {
+    return sentence
+  }
+  const actorLabel = formatActivityActor(event.actor)
+  const lowered = sentence.length > 0 ? sentence.charAt(0).toLowerCase() + sentence.slice(1) : sentence
+  return `${actorLabel} ${lowered}`
+}
+
+/**
+ * Return true when an event has unredacted free-text values (`comment`, `description`,
+ * `notes`, or `protocol`) that an admin can redact via `POST /api/activity/:id/redact`.
+ */
+export function hasRedactableFreeText(event: ActivityEventWire): boolean {
+  if (event.redactedAt) return false
+  const summary = asRecord(event.summary)
+  if (!summary) return false
+
+  const isUnredactedString = (value: unknown): boolean =>
+    typeof value === 'string' && value.length > 0 && value !== REDACTED_PLACEHOLDER
+
+  for (const key of FREE_TEXT_KEYS) {
+    if (isUnredactedString(summary[key])) {
+      return true
+    }
+  }
+
+  const changes = asRecord(summary.changes)
+  if (changes) {
+    for (const key of FREE_TEXT_KEYS) {
+      const diff = asRecord(changes[key])
+      if (!diff) continue
+      if (isUnredactedString(diff.from) || isUnredactedString(diff.to)) {
+        return true
+      }
+    }
+  }
+
+  return false
+}
+
+/**
+ * Resolve a clickable in-app route for an Activity event's primary target, or null when
+ * the target was deleted or has no dedicated detail route.
+ */
+export function getActivityTargetUrl(event: ActivityEventWire): string | null {
+  if (event.category === 'delete') return null
+  const target = event.target
+  if (!target?.id) return null
+  const id = encodeURIComponent(target.id)
+  switch (target.type) {
+    case 'study':
+      return `/studies/${id}`
+    case 'subject':
+      return `/subjects/${id}`
+    case 'specimen':
+      return `/specimens/${id}`
+    case 'container':
+      return `/containers/${id}`
+    case 'micronix_plate':
+      return `/collections/micronix-plates/${id}`
+    case 'cryovial_box':
+      return `/collections/cryovial-boxes/${id}`
+    case 'box':
+      return `/collections/boxes/${id}`
+    case 'bag':
+      return `/collections/bags/${id}`
+    case 'sheet':
+      return `/collections/sheets/${id}`
+    case 'location':
+      return `/locations/${id}`
+    case 'control_batch':
+      return `/blood-controls/batches/${id}`
+    case 'control_definition':
+      return `/blood-controls/${id}`
+    case 'qpcr_experiment':
+      return `/qpcr-experiments/${id}`
+    default:
+      return null
+  }
+}
+
+export const ACTIVITY_CATEGORY_LABELS: Record<ActivityCategoryWire, string> = {
+  data: 'Data',
+  import: 'Import',
+  move: 'Move',
+  delete: 'Delete',
+  reference: 'Reference data',
+  security: 'Security',
+  settings: 'Settings',
+  connected_app: 'Connected apps',
+}
+
+export function formatActivityCategoryLabel(category: ActivityCategoryWire): string {
+  return ACTIVITY_CATEGORY_LABELS[category]
 }

@@ -7,6 +7,7 @@ vi.mock('../client', async () => {
   return createMockedDomainModule('client', {
     default: {
       get: vi.fn(),
+      post: vi.fn(),
     },
   })
 })
@@ -79,5 +80,49 @@ describe('activityLogApi', () => {
     })
 
     await expect(activityLogApi.list()).rejects.toThrow(ApiContractError)
+  })
+
+  it('fetches and validates GET /activity/recent wire payload', async () => {
+    vi.mocked(api.get).mockResolvedValue({
+      events: [
+        {
+          id: 9,
+          occurredAt: '2026-11-10 10:00:00',
+          category: 'import',
+          action: 'import.bulk_combined',
+          outcome: 'succeeded',
+          actor: { type: 'user', id: 2, name: 'Maya', role: 'member' },
+          channel: 'mcp',
+          connectedApp: { id: 'app-1', name: 'Claude Code' },
+          target: { type: 'study', id: '1', label: 'MAL-01' },
+          summary: { atomicMode: 'full_file', containersCreated: 96, specimensCreated: 0, subjectsCreated: 0 },
+          count: 1,
+        },
+      ],
+      trackingStartedAt: '2026-11-01 00:00:00',
+    })
+
+    const res = await activityLogApi.recent(10)
+    expect(api.get).toHaveBeenCalledWith('/activity/recent', { params: { limit: 10 } })
+    expect(res.events).toHaveLength(1)
+    expect(res.events[0].connectedApp?.name).toBe('Claude Code')
+  })
+
+  it('posts admin redaction via POST /activity/:id/redact', async () => {
+    vi.mocked(api.post).mockResolvedValue({
+      event: {
+        id: 5,
+        action: 'container.updated',
+        category: 'data',
+        redactedAt: '2026-11-11 10:00:00',
+        redactedBy: 1,
+      },
+      redactedFields: ['changes.comment'],
+      redactionEventId: 12,
+    })
+
+    const res = await activityLogApi.redact(5)
+    expect(api.post).toHaveBeenCalledWith('/activity/5/redact')
+    expect(res.redactedFields).toEqual(['changes.comment'])
   })
 })

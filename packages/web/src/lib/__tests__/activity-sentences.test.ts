@@ -2,8 +2,11 @@ import { describe, it, expect } from 'vitest'
 import type { ActivityEventWire } from '@sampledb/contract/wire'
 import {
   formatActivityActor,
+  formatActivityActorSentence,
   formatActivitySentence,
   formatFieldChanges,
+  getActivityTargetUrl,
+  hasRedactableFreeText,
 } from '../activity-sentences'
 
 function makeEvent(overrides: Partial<ActivityEventWire>): ActivityEventWire {
@@ -125,5 +128,112 @@ describe('activity-sentences', () => {
     expect(formatFieldChanges({ isLongitudinal: { from: false, to: true } })).toBe(
       'longitudinal no → yes',
     )
+  })
+
+  it('formats actor-led sentences and security/settings/Connected app actions', () => {
+    expect(
+      formatActivityActorSentence(
+        makeEvent({
+          category: 'import',
+          action: 'import.bulk_combined',
+          actor: { type: 'user', id: 1, name: 'Maya' },
+          summary: {
+            atomicMode: 'full_file',
+            studyShortCodes: ['MAL-01'],
+            containersCreated: 96,
+            specimensCreated: 0,
+            subjectsCreated: 0,
+          },
+        }),
+      ),
+    ).toBe('Maya imported 96 Containers into MAL-01')
+
+    expect(
+      formatActivityActorSentence(
+        makeEvent({
+          category: 'security',
+          action: 'auth.login_failed',
+          outcome: 'denied',
+          actor: { type: 'anonymous' },
+          target: { type: 'user', id: '3', label: 'Ada Admin' },
+          summary: { reason: 'invalid_password' },
+          count: 20,
+        }),
+      ),
+    ).toBe('Failed sign-in for Ada Admin (20 attempts)')
+
+    expect(
+      formatActivitySentence(
+        makeEvent({
+          category: 'connected_app',
+          action: 'connected_app.authorized',
+          summary: { clientId: 'c1', clientName: 'Claude Code' },
+        }),
+      ),
+    ).toBe('Authorized Connected app Claude Code')
+
+    expect(
+      formatActivitySentence(
+        makeEvent({
+          category: 'settings',
+          action: 'setting.updated',
+          summary: { key: 'connected_apps', changes: { enabled: { from: false, to: true } } },
+        }),
+      ),
+    ).toBe('Updated setting connected apps (enabled no → yes)')
+  })
+
+  it('detects redactable free-text fields and ignores already-redacted events', () => {
+    expect(
+      hasRedactableFreeText(
+        makeEvent({
+          summary: { changes: { comment: { from: 'secret', to: 'clean' } } },
+        }),
+      ),
+    ).toBe(true)
+
+    expect(
+      hasRedactableFreeText(
+        makeEvent({
+          summary: { description: 'Study note' },
+        }),
+      ),
+    ).toBe(true)
+
+    expect(
+      hasRedactableFreeText(
+        makeEvent({
+          redactedAt: '2026-11-11 10:00:00',
+          summary: { changes: { comment: { from: '[redacted]', to: '[redacted]' } } },
+        }),
+      ),
+    ).toBe(false)
+
+    expect(
+      hasRedactableFreeText(
+        makeEvent({
+          summary: { changes: { remainingQuantity: { from: 100, to: 50 } } },
+        }),
+      ),
+    ).toBe(false)
+  })
+
+  it('resolves clickable target URLs only for non-deleted routable entities', () => {
+    expect(
+      getActivityTargetUrl(makeEvent({ target: { type: 'study', id: '4', label: 'MAL-01' } })),
+    ).toBe('/studies/4')
+    expect(
+      getActivityTargetUrl(
+        makeEvent({ target: { type: 'micronix_plate', id: '9', label: 'Plate-A' } }),
+      ),
+    ).toBe('/collections/micronix-plates/9')
+    expect(
+      getActivityTargetUrl(
+        makeEvent({ category: 'delete', target: { type: 'study', id: '4', label: 'MAL-01' } }),
+      ),
+    ).toBeNull()
+    expect(
+      getActivityTargetUrl(makeEvent({ target: { type: 'setting', id: 'connected_apps' } })),
+    ).toBeNull()
   })
 })

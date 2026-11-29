@@ -1,9 +1,10 @@
-import { useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   activityLogApi,
   type ActivityListParams,
   type RecordHistoryParams,
 } from '../lib/api/activity'
+import { invalidateDashboardQueries } from './useDashboard'
 
 export const activityKeys = {
   all: ['activity'] as const,
@@ -42,5 +43,20 @@ export function useRecordHistory(
     queryKey: activityKeys.record(entityType, entityId ?? '', params),
     queryFn: () => activityLogApi.recordHistory(entityType, entityId!, params),
     enabled: hasId && (options?.enabled ?? true),
+  })
+}
+
+/**
+ * Admin-only mutation to redact free-text fields from an existing Activity event.
+ * Invalidates all Activity queries and Dashboard widgets on success (ADR 0001).
+ */
+export function useRedactActivityEvent() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (eventId: number) => activityLogApi.redact(eventId),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: activityKeys.all })
+      invalidateDashboardQueries(queryClient)
+    },
   })
 }
