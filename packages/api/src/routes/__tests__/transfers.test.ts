@@ -1,4 +1,5 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
@@ -14,6 +15,7 @@ import {
   DEFAULT_TRANSFER_MAX_UPLOAD_BYTES,
   DOWNLOAD_TRANSFER_TTL_SECONDS,
   UPLOAD_TRANSFER_TTL_SECONDS,
+  consumeUploadTransfer,
   createDownloadTransfer,
   createUploadTransfer,
   expireTransfer,
@@ -22,6 +24,7 @@ import {
   pruneExpiredTransfers,
   resolveTransferMaxUploadBytes,
   resolveTransferStagingDir,
+  saveUploadedTransferFile,
 } from '../../lib/transfers/transfer-service'
 import { omitOnWireMiddleware } from '../../middleware/omit-on-wire'
 import { clearRateLimitStoreForTesting } from '../../middleware/rate-limit'
@@ -706,5 +709,135 @@ describe('Transfer links', () => {
       .set({ deletedAt: '2026-11-28 12:02:00' })
       .where(eq(users.id, user.id))
     expect((await app.request(path, { method: 'PUT', body: 'barcode\n1\n' })).status).toBe(404)
+  })
+
+  it('keeps DB content_sha256 and disk bytes in sync across overlapping PUTs and cleans up tmp files on failure', async () => {
+    const user = await makeUser('upload-race@test.com', 'viewer')
+    const conn = await createTestConnectedApp(db, { userId: user.id })
+    const app = buildApp()
+
+    const issued = await createUploadTransfer(db, {
+      publicOrigin: 'https://sampledb.lab.org',
+      userId: user.id,
+      connectedAppId: conn.connectionId,
+      purpose: 'export_filter',
+      now,
+    })
+    const path = new URL(issued.url).pathname
+
+    // Launch multiple overlapping PUT requests with distinct payloads
+    const bodies = Array.from({ length: 12 }, (_, i) => `barcode\nMTX-${i}-${'x'.repeat(2000 + i * 137)}\n`)
+    const responses = await Promise.all(
+      bodies.map((body) => app.request(path, { method: 'PUT', body })),
+    )
+    for (const res of responses) {
+      expect(res.status).toBe(200)
+    }
+
+    const row = await db.select().from(transfers).where(eq(transfers.id, issued.id)).get()
+    expect(row).toBeDefined()
+    expect(row!.contentSha256).toBeTruthy()
+    const diskBytes = readFileSync(join(stagingDir, row!.storageKey))
+    const diskSha = createHash('sha256').update(diskBytes).digest('hex')
+    expect(row!.contentSha256).toBe(diskSha)
+    expect(row!.sizeBytes).toBe(diskBytes.byteLength)
+    expect(readdirSync(stagingDir).filter((name) => name.endsWith('.tmp'))).toEqual([])
+
+    // If renaming into place fails, the DB update must roll back and the tmp file must be deleted
+    const issuedFail = await createUploadTransfer(db, {
+      publicOrigin: 'https://sampledb.lab.org',
+      userId: user.id,
+      connectedAppId: conn.connectionId,
+      purpose: 'export_filter',
+      now,
+    })
+    const failTransfer = await lookupTransferByIdAndToken(db, {
+      id: issuedFail.id,
+      token: issuedFail.token,
+      direction: 'upload',
+      now,
+    })
+    expect(failTransfer).not.toBeNull()
+    const blockerDir = join(stagingDir, failTransfer!.storageKey)
+    mkdirSync(blockerDir)
+    writeFileSync(join(blockerDir, 'keep'), 'non-empty')
+
+    await expect(
+      saveUploadedTransferFile(db, {
+        transfer: failTransfer!,
+        stagingDir,
+        content: Buffer.from('barcode\nFAIL-1\n'),
+        now,
+      }),
+    ).rejects.toThrow()
+
+    const failRow = await db.select().from(transfers).where(eq(transfers.id, issuedFail.id)).get()
+    expect(failRow!.contentSha256).toBeNull()
+    expect(failRow!.uploadedAt).toBeNull()
+    expect(readdirSync(stagingDir).filter((name) => name.endsWith('.tmp'))).toEqual([])
+  })
+
+  it('marks transfer consumed before deleting the file and refuses a PUT after consume', async () => {
+    const user = await makeUser('upload-consume@test.com', 'viewer')
+    const conn = await createTestConnectedApp(db, { userId: user.id })
+    const app = buildApp()
+
+    const issued = await createUploadTransfer(db, {
+      publicOrigin: 'https://sampledb.lab.org',
+      userId: user.id,
+      connectedAppId: conn.connectionId,
+      purpose: 'bulk_import',
+      now,
+    })
+    const path = new URL(issued.url).pathname
+
+    const put1 = await app.request(path, { method: 'PUT', body: 'subject_name\nS1\n' })
+    expect(put1.status).toBe(200)
+
+    const rowBefore = await db.select().from(transfers).where(eq(transfers.id, issued.id)).get()
+    const stagedPath = join(stagingDir, rowBefore!.storageKey)
+    expect(existsSync(stagedPath)).toBe(true)
+
+    const consumed = await consumeUploadTransfer(db, {
+      id: issued.id,
+      stagingDir,
+      now,
+    })
+    expect(consumed.fileDeleted).toBe(true)
+    expect(existsSync(stagedPath)).toBe(false)
+
+    // Subsequent PUT to the consumed upload link must be refused and leave no file on disk
+    const putAfter = await app.request(path, { method: 'PUT', body: 'subject_name\nS2\n' })
+    expect(putAfter.status).toBe(404)
+    expect(existsSync(stagedPath)).toBe(false)
+    expect(readdirSync(stagingDir).filter((name) => name.endsWith('.tmp'))).toEqual([])
+
+    // Even direct saveUploadedTransferFile with a stale TransferRecord must return null and leave no file
+    const staleSave = await saveUploadedTransferFile(db, {
+      transfer: {
+        id: rowBefore!.id,
+        direction: 'upload',
+        purpose: rowBefore!.purpose,
+        userId: rowBefore!.userId,
+        connectedAppId: rowBefore!.connectedAppId,
+        fileName: rowBefore!.fileName,
+        contentType: rowBefore!.contentType,
+        storageKey: rowBefore!.storageKey,
+        sizeBytes: rowBefore!.sizeBytes,
+        contentSha256: rowBefore!.contentSha256,
+        validatedContentSha256: rowBefore!.validatedContentSha256,
+        metadata: rowBefore!.metadata ?? null,
+        expiresAt: rowBefore!.expiresAt,
+        uploadedAt: rowBefore!.uploadedAt,
+        consumedAt: null,
+        createdAt: rowBefore!.createdAt,
+      },
+      stagingDir,
+      content: Buffer.from('subject_name\nS3\n'),
+      now,
+    })
+    expect(staleSave).toBeNull()
+    expect(existsSync(stagedPath)).toBe(false)
+    expect(readdirSync(stagingDir).filter((name) => name.endsWith('.tmp'))).toEqual([])
   })
 })

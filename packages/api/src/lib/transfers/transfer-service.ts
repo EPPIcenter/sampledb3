@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto'
-import { mkdir, readdir, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises'
+import { renameSync } from 'node:fs'
+import { mkdir, readdir, readFile, stat, unlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
 import { and, eq, gt, inArray, isNull, lte } from 'drizzle-orm'
@@ -361,41 +362,45 @@ export async function saveUploadedTransferFile(
   await writeFile(tmpPath, buffer, { mode: 0o600 })
 
   try {
-    const updated = await database
-      .update(transfers)
-      .set({
+    return await withWriteTransaction(database, (tx) => {
+      const updated = tx
+        .update(transfers)
+        .set({
+          sizeBytes: buffer.byteLength,
+          contentSha256,
+          validatedContentSha256: null,
+          uploadedAt: uploadedAtStored,
+        })
+        .where(
+          and(
+            eq(transfers.id, input.transfer.id),
+            eq(transfers.direction, 'upload'),
+            isNull(transfers.consumedAt),
+            gt(transfers.expiresAt, nowSeconds),
+          ),
+        )
+        .returning({ id: transfers.id, expiresAt: transfers.expiresAt })
+        .all()
+
+      if (updated.length === 0) {
+        return Promise.resolve(null)
+      }
+
+      // Synchronous atomic rename in the same tick as the SQLite UPDATE + COMMIT so no reader
+      // or concurrent PUT can observe a hash that disagrees with disk bytes; if rename throws,
+      // withWriteTransaction rolls back the DB update synchronously and finally removes tmpPath.
+      renameSync(tmpPath, stagedPath)
+
+      return Promise.resolve({
+        transferId: input.transfer.id,
         sizeBytes: buffer.byteLength,
         contentSha256,
-        validatedContentSha256: null,
-        uploadedAt: uploadedAtStored,
+        uploadedAt: now.toISOString(),
+        expiresAt: new Date(updated[0].expiresAt * 1000).toISOString(),
       })
-      .where(
-        and(
-          eq(transfers.id, input.transfer.id),
-          eq(transfers.direction, 'upload'),
-          isNull(transfers.consumedAt),
-          gt(transfers.expiresAt, nowSeconds),
-        ),
-      )
-      .returning({ id: transfers.id, expiresAt: transfers.expiresAt })
-
-    if (updated.length === 0) {
-      await unlinkIfPresent(tmpPath).catch(() => {})
-      return null
-    }
-
-    await rename(tmpPath, stagedPath)
-
-    return {
-      transferId: input.transfer.id,
-      sizeBytes: buffer.byteLength,
-      contentSha256,
-      uploadedAt: now.toISOString(),
-      expiresAt: new Date(updated[0].expiresAt * 1000).toISOString(),
-    }
-  } catch (error) {
+    })
+  } finally {
     await unlinkIfPresent(tmpPath).catch(() => {})
-    throw error
   }
 }
 
@@ -699,28 +704,25 @@ export async function consumeUploadTransfer(
   input: ConsumeUploadTransferInput,
 ): Promise<{ fileDeleted: boolean }> {
   const now = input.now ?? new Date()
-  const row = await database
-    .select({ id: transfers.id, storageKey: transfers.storageKey })
-    .from(transfers)
-    .where(eq(transfers.id, input.id))
-    .get()
-
-  if (!row) {
-    return { fileDeleted: false }
-  }
-
-  const stagedPath = resolveSafeStagedPath(input.stagingDir, row.storageKey)
-  const fileDeleted = stagedPath ? await unlinkIfPresent(stagedPath) : false
-
-  await withWriteTransaction(database, async (tx) => {
-    await tx
+  const storageKey = await withWriteTransaction(database, async (tx) => {
+    const updated = await tx
       .update(transfers)
       .set({
         consumedAt: toStoredTimestamp(now),
         validatedContentSha256: null,
       })
-      .where(eq(transfers.id, row.id))
+      .where(and(eq(transfers.id, input.id), isNull(transfers.consumedAt)))
+      .returning({ storageKey: transfers.storageKey })
+
+    return updated[0]?.storageKey ?? null
   })
+
+  if (!storageKey) {
+    return { fileDeleted: false }
+  }
+
+  const stagedPath = resolveSafeStagedPath(input.stagingDir, storageKey)
+  const fileDeleted = stagedPath ? await unlinkIfPresent(stagedPath) : false
 
   return { fileDeleted }
 }
