@@ -224,6 +224,9 @@ describe('Export API', () => {
       })
       expect(res.status).toBe(200)
       expect(res.headers.get('Content-Type')?.toLowerCase()).toContain('application/json')
+      expect(res.headers.get('Content-Disposition')).toMatch(
+        /^attachment; filename="study_JSON_export_.*\.json"$/,
+      )
       const data = await res.json()
       expect(data).toBeDefined()
       expect(typeof data).toBe('object')

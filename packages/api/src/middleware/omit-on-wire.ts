@@ -1,5 +1,4 @@
 import type { Context, Next } from 'hono'
-import type { ContentfulStatusCode } from 'hono/utils/http-status'
 import { toWireJson } from '@sampledb/contract/wire'
 
 declare module 'hono' {
@@ -36,7 +35,18 @@ export async function omitOnWireMiddleware(c: Context, next: Next): Promise<void
 
   try {
     const body = await res.clone().json()
-    c.res = c.json(toWireJson(body), res.status as ContentfulStatusCode)
+    const serialized = JSON.stringify(toWireJson(body))
+    const headers = new Headers(res.headers)
+    headers.set('Content-Type', 'application/json; charset=UTF-8')
+    const hadContentLength = headers.has('Content-Length')
+    c.res = new Response(serialized, {
+      status: res.status,
+      statusText: res.statusText,
+      headers,
+    })
+    if (hadContentLength) {
+      c.res.headers.set('Content-Length', String(Buffer.byteLength(serialized, 'utf8')))
+    }
   } catch {
     // Non-JSON or empty body — leave response unchanged
   }
