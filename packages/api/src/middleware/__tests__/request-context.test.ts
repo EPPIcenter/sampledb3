@@ -83,5 +83,31 @@ describe('request-context middleware', () => {
       const payload = JSON.parse(rawLine)
       expect(payload.context?.path).toBe('/api/transfers/xfer_abc123/[redacted]')
     })
+
+    it('includes userId on the request log line when signed in and omits it when anonymous', async () => {
+      const app = new Hono()
+      app.use('*', requestContextMiddleware())
+      app.get('/signed-in', (c) => {
+        c.set('user', {
+          id: 17,
+          email: 'user@test.com',
+          name: 'Signed In User',
+          role: 'member',
+        })
+        return c.json({ ok: true })
+      })
+      app.get('/anonymous', (c) => c.json({ ok: true }))
+
+      const authedRes = await app.request('http://localhost/signed-in')
+      expect(authedRes.status).toBe(200)
+      const authedPayload = JSON.parse(String(consoleLog.mock.calls[0][0]))
+      expect(authedPayload.context?.userId).toBe(17)
+
+      consoleLog.mockClear()
+      const anonRes = await app.request('http://localhost/anonymous')
+      expect(anonRes.status).toBe(200)
+      const anonPayload = JSON.parse(String(consoleLog.mock.calls[0][0]))
+      expect(anonPayload.context?.userId).toBeUndefined()
+    })
   })
 })
