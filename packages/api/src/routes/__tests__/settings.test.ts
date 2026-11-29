@@ -154,5 +154,57 @@ describe('Settings API', () => {
       })
       expect(res.status).toBe(400)
     })
+
+    it('refuses enabling connected_apps in production until PUBLIC_ORIGIN is validly configured', async () => {
+      const originalNodeEnv = process.env.NODE_ENV
+      const originalPublicOrigin = process.env.PUBLIC_ORIGIN
+      process.env.NODE_ENV = 'production'
+      delete process.env.PUBLIC_ORIGIN
+
+      try {
+        // Missing PUBLIC_ORIGIN -> 400
+        const missingRes = await ctx.request('/api/settings/connected_apps', {
+          method: 'PUT',
+          json: { enabled: true },
+        })
+        expect(missingRes.status).toBe(400)
+        expect(((await missingRes.json()) as { error: string }).error).toMatch(/PUBLIC_ORIGIN/i)
+
+        // Invalid PUBLIC_ORIGIN (path component not allowed) -> 400
+        process.env.PUBLIC_ORIGIN = 'https://sampledb.example.com/subpath'
+        const invalidRes = await ctx.request('/api/settings/connected_apps', {
+          method: 'PUT',
+          json: { enabled: true },
+        })
+        expect(invalidRes.status).toBe(400)
+
+        // Disabling is always allowed even when PUBLIC_ORIGIN is unset
+        delete process.env.PUBLIC_ORIGIN
+        const disableRes = await ctx.request('/api/settings/connected_apps', {
+          method: 'PUT',
+          json: { enabled: false },
+        })
+        expect(disableRes.status).toBe(200)
+
+        // Valid PUBLIC_ORIGIN -> 200
+        process.env.PUBLIC_ORIGIN = 'https://sampledb.example.com/'
+        const validRes = await ctx.request('/api/settings/connected_apps', {
+          method: 'PUT',
+          json: { enabled: true },
+        })
+        expect(validRes.status).toBe(200)
+        expect(await validRes.json()).toEqual({
+          key: 'connected_apps',
+          value: { enabled: true },
+        })
+      } finally {
+        process.env.NODE_ENV = originalNodeEnv
+        if (originalPublicOrigin !== undefined) {
+          process.env.PUBLIC_ORIGIN = originalPublicOrigin
+        } else {
+          delete process.env.PUBLIC_ORIGIN
+        }
+      }
+    })
   })
 })

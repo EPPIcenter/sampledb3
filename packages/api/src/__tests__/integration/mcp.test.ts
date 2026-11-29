@@ -83,6 +83,37 @@ describe('MCP endpoint', () => {
   })
 
   describe('access token authentication and isolation', () => {
+    it('returns 401 with WWW-Authenticate resource_metadata from configured public origin, ignoring request headers', async () => {
+      ctx = await setupMcpTest({
+        mcpOptions: { publicOrigin: 'https://sampledb.lab.org' },
+      })
+
+      const missingRes = await ctx.app.request('/api/mcp', {
+        method: 'POST',
+        headers: {
+          ...mcpPostHeaders(),
+          Host: 'evil.example.com',
+          'X-Forwarded-Host': 'spoofed.example.com',
+          'X-Forwarded-Proto': 'http',
+        },
+        body: MCP_INIT_BODY,
+      })
+      expect(missingRes.status).toBe(401)
+      expect(missingRes.headers.get('www-authenticate')).toBe(
+        'Bearer resource_metadata="https://sampledb.lab.org/.well-known/oauth-protected-resource"',
+      )
+
+      const invalidTokenRes = await ctx.app.request('/api/mcp', {
+        method: 'POST',
+        headers: mcpPostHeaders('totally-invalid-token'),
+        body: MCP_INIT_BODY,
+      })
+      expect(invalidTokenRes.status).toBe(401)
+      expect(invalidTokenRes.headers.get('www-authenticate')).toBe(
+        'Bearer resource_metadata="https://sampledb.lab.org/.well-known/oauth-protected-resource"',
+      )
+    })
+
     it('returns 401 when no token or malformed bearer header is sent', async () => {
       ctx = await setupMcpTest()
 
