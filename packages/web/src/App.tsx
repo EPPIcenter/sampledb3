@@ -1,6 +1,7 @@
 import { BrowserRouter, Routes, Route, Link, useNavigate, useLocation, Navigate } from 'react-router-dom'
 import { formatLocalDateTime } from './lib/date-utils'
 import Dashboard from './pages/Dashboard'
+import Activity from './pages/Activity'
 import Setup from './pages/Setup'
 import Login from './pages/Login'
 import Register from './pages/Register'
@@ -267,6 +268,7 @@ export function AppContent() {
               <main className="flex-1 overflow-auto">
                 <Routes>
           <Route path="/" element={<Dashboard />} />
+          <Route path="/activity" element={<Activity />} />
           <Route path="/studies" element={<Studies />} />
           <Route path="/studies/new" element={<StudyNew />} />
           <Route path="/studies/:id/import" element={<StudyImport />} />

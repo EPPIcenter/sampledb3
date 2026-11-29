@@ -72,4 +72,19 @@ describe('AdminErrorLogs', () => {
     expect(writeText).toHaveBeenCalledTimes(1)
     expect(writeText).toHaveBeenCalledWith(expectedPrompt)
   })
+
+  it('initializes search filter from URL search query param (e.g. requestId link from Activity)', async () => {
+    await render(<AdminErrorLogs />, {
+      initialEntries: ['/admin/error-logs?search=req-xyz-789'],
+    })
+
+    await waitFor(() => {
+      expect(errorLogsApi.list).toHaveBeenCalledWith(
+        expect.objectContaining({
+          search: 'req-xyz-789',
+          resolved: undefined,
+        }),
+      )
+    })
+  })
 })
