@@ -20,6 +20,7 @@ import {
   assertUserIdentityFree,
   BCRYPT_COST,
 } from '../lib/auth/auth-service'
+import { listUserConnectedApps, revokeConnectedApp } from '../lib/mcp/connected-apps'
 
 function publicUserResponse(user: ReturnType<typeof toPublicUser>) {
   return { user: { ...user, username: user.username || undefined } }
@@ -345,6 +346,32 @@ auth.patch('/me/password', authMiddleware, async (c) => {
     if (error instanceof z.ZodError) {
       return c.json({ error: 'Invalid input', details: error.issues }, 400)
     }
+    return handleRouteError(error, c)
+  }
+})
+
+// List active Connected apps for the current user
+auth.get('/me/connected-apps', authMiddleware, async (c) => {
+  try {
+    const currentUser = c.get('user')!
+    const apps = await listUserConnectedApps(database, currentUser.id)
+    return c.json({ connectedApps: apps })
+  } catch (error) {
+    return handleRouteError(error, c)
+  }
+})
+
+// Disconnect one of the current user's Connected apps
+auth.delete('/me/connected-apps/:id', authMiddleware, async (c) => {
+  try {
+    const currentUser = c.get('user')!
+    const connectionId = requireParam(c, 'id')
+    const revoked = await revokeConnectedApp(database, connectionId, { userId: currentUser.id })
+    if (!revoked) {
+      throw new NotFoundError('Connected app')
+    }
+    return c.json({ message: 'Connected app disconnected' })
+  } catch (error) {
     return handleRouteError(error, c)
   }
 })
@@ -819,6 +846,47 @@ auth.delete('/sessions/:id', adminMiddleware, async (c) => {
     }
 
     return c.json({ message: 'Session revoked successfully' })
+  } catch (error) {
+    return handleRouteError(error, c)
+  }
+})
+
+// List active Connected apps for a user (admin only)
+auth.get('/users/:id/connected-apps', adminMiddleware, async (c) => {
+  try {
+    const rawId = requireParam(c, 'id')
+    const id = /^\d+$/.test(rawId) ? Number(rawId) : NaN
+    if (!Number.isSafeInteger(id) || id <= 0) {
+      throw new ValidationError('Invalid user ID')
+    }
+
+    const user = await database
+      .select({ id: users.id })
+      .from(users)
+      .where(eq(users.id, id))
+      .get()
+
+    if (!user) {
+      throw new NotFoundError('User', id)
+    }
+
+    const apps = await listUserConnectedApps(database, id)
+    return c.json({ connectedApps: apps })
+  } catch (error) {
+    return handleRouteError(error, c)
+  }
+})
+
+// Disconnect a Connected app by its public id (admin only)
+auth.delete('/connected-apps/:id', adminMiddleware, async (c) => {
+  try {
+    const connectionId = requireParam(c, 'id')
+    const revoked = await revokeConnectedApp(database, connectionId)
+    if (!revoked) {
+      throw new NotFoundError('Connected app')
+    }
+
+    return c.json({ message: 'Connected app disconnected' })
   } catch (error) {
     return handleRouteError(error, c)
   }
