@@ -2,6 +2,7 @@ import { eq } from 'drizzle-orm'
 import { z } from 'zod'
 import type { Database } from '../../../db/client'
 import { storageType, type Location } from '../../../db/schema'
+import { findClosestMatches } from '../../closest-matches'
 import { ValidationError } from '../../error-handler'
 import { createLocationPath } from '../../location-creation'
 import { defineMcpTool, REQUIRE_USER_INTERACTION_META } from '../types'
@@ -71,39 +72,6 @@ export function splitLocationPath(rawPath: string): string[] {
   return segments
 }
 
-function levenshteinDistance(a: string, b: string): number {
-  const m = a.length
-  const n = b.length
-  const dp: number[] = Array.from({ length: n + 1 }, (_, j) => j)
-  for (let i = 1; i <= m; i++) {
-    let prev = dp[0]!
-    dp[0] = i
-    for (let j = 1; j <= n; j++) {
-      const temp = dp[j]!
-      const cost = a[i - 1] === b[j - 1] ? 0 : 1
-      dp[j] = Math.min(dp[j]! + 1, dp[j - 1]! + 1, prev + cost)
-      prev = temp
-    }
-  }
-  return dp[n]!
-}
-
-function closestStorageTypeNames(query: string, names: readonly string[], limit = 5): string[] {
-  const normalizedQuery = query.toLowerCase()
-  return [...names]
-    .map((name) => {
-      const lower = name.toLowerCase()
-      const substringBonus = lower.includes(normalizedQuery) || normalizedQuery.includes(lower) ? -2 : 0
-      return {
-        name,
-        score: levenshteinDistance(normalizedQuery, lower) + substringBonus,
-      }
-    })
-    .sort((a, b) => a.score - b.score || a.name.localeCompare(b.name))
-    .slice(0, limit)
-    .map((entry) => entry.name)
-}
-
 async function resolveStorageTypeByName(
   database: Database,
   requestedName: string | undefined,
@@ -134,11 +102,13 @@ async function resolveStorageTypeByName(
     return String(caseInsensitive.id)
   }
 
-  const suggestions = closestStorageTypeNames(trimmed, availableNames)
+  const suggestions = findClosestMatches(trimmed, availableNames)
   const suffix =
     suggestions.length > 0
       ? ` Closest matches: ${suggestions.join(', ')}.`
-      : ' No storage types are configured yet.'
+      : availableNames.length > 0
+        ? ` Available storage types: ${availableNames.join(', ')}.`
+        : ' No storage types are configured yet.'
   throw new ValidationError(`Unknown storage type "${trimmed}".${suffix}`)
 }
 

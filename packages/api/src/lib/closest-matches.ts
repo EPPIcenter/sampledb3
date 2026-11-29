@@ -70,21 +70,21 @@ function scoreCandidate(queryRaw: string, queryCompact: string, candidate: strin
     return { value: candidate, tier: 0, score: 0.5, lengthDiff }
   }
 
-  // Tier 1: prefix match (min length 2 to avoid matching everything on a 1-char query).
+  // Tier 1: candidate starts with query (min length 2 to avoid matching everything on a 1-char query).
   const minRawLen = Math.min(queryRaw.length, candRaw.length)
-  if (minRawLen >= 2 && (candRaw.startsWith(queryRaw) || queryRaw.startsWith(candRaw))) {
+  if (minRawLen >= 2 && candRaw.startsWith(queryRaw)) {
     return { value: candidate, tier: 1, score: lengthDiff, lengthDiff }
   }
   const minCompactLen = Math.min(queryCompact.length, candCompact.length)
-  if (minCompactLen >= 2 && (candCompact.startsWith(queryCompact) || queryCompact.startsWith(candCompact))) {
+  if (minCompactLen >= 2 && candCompact.startsWith(queryCompact)) {
     return { value: candidate, tier: 1, score: Math.abs(candCompact.length - queryCompact.length) + 0.5, lengthDiff }
   }
 
-  // Tier 2: substring match (shorter string at least 3 chars).
-  if (minRawLen >= 3 && (candRaw.includes(queryRaw) || queryRaw.includes(candRaw))) {
+  // Tier 2: candidate contains query (shorter string at least 3 chars).
+  if (minRawLen >= 3 && candRaw.includes(queryRaw)) {
     return { value: candidate, tier: 2, score: lengthDiff, lengthDiff }
   }
-  if (minCompactLen >= 3 && (candCompact.includes(queryCompact) || queryCompact.includes(candCompact))) {
+  if (minCompactLen >= 3 && candCompact.includes(queryCompact)) {
     return { value: candidate, tier: 2, score: Math.abs(candCompact.length - queryCompact.length) + 0.5, lengthDiff }
   }
 
@@ -105,6 +105,20 @@ function scoreCandidate(queryRaw: string, queryCompact: string, candidate: strin
 
   if (bestDist <= maxEditDistance(bestMax)) {
     return { value: candidate, tier: 3, score: bestDist / bestMax, lengthDiff }
+  }
+
+  // Tier 4: query starts with or contains candidate (e.g. a broader ancestor Location path).
+  if (minRawLen >= 2 && queryRaw.startsWith(candRaw)) {
+    return { value: candidate, tier: 4, score: lengthDiff, lengthDiff }
+  }
+  if (minCompactLen >= 2 && queryCompact.startsWith(candCompact)) {
+    return { value: candidate, tier: 4, score: Math.abs(candCompact.length - queryCompact.length) + 0.5, lengthDiff }
+  }
+  if (minRawLen >= 3 && queryRaw.includes(candRaw)) {
+    return { value: candidate, tier: 4, score: lengthDiff + 1, lengthDiff }
+  }
+  if (minCompactLen >= 3 && queryCompact.includes(candCompact)) {
+    return { value: candidate, tier: 4, score: Math.abs(candCompact.length - queryCompact.length) + 1.5, lengthDiff }
   }
 
   return null

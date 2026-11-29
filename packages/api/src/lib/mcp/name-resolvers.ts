@@ -2,7 +2,7 @@ import type { CallToolResult } from '@modelcontextprotocol/server'
 import type { Database } from '../../db/client'
 import { location, specimenType, study, tag } from '../../db/schema'
 import { buildCanonicalLocationPathMap } from '../locations/location-read'
-import { findClosestMatches } from './closest-matches'
+import { findClosestMatches } from '../closest-matches'
 
 export type ResolvableEntityKind =
   | 'study'

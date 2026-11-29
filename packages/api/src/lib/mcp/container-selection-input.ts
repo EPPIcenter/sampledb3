@@ -14,7 +14,7 @@ import type {
   MultiStudyExportEntry,
 } from '../export/types'
 import { readOwnedUploadTransfer } from '../transfers/transfer-service'
-import { findClosestMatches } from './closest-matches'
+import { findClosestMatches } from '../closest-matches'
 import {
   resolveLocationByPath,
   resolveSpecimenTypesByName,

@@ -51,4 +51,33 @@ describe('findClosestMatches', () => {
     expect(findClosestMatches('ST01', ['ST1', 'ST2', 'MALARIA'])).toEqual(['ST1', 'ST2'])
     expect(findClosestMatches('MAL-2024', ['MAL2024', 'MAL2025', 'STUDY1'])).toEqual(['MAL2024', 'MAL2025'])
   })
+
+  it('ranks Location paths accurately even when arrow or slash separators differ', () => {
+    const paths = [
+      'Freezer 1',
+      'Freezer 1 → Shelf A',
+      'Freezer 1 → Shelf B',
+      'Freezer 2 → Shelf A',
+      'Room Temp → Cabinet 1',
+    ]
+
+    const matches = findClosestMatches('Freezer 1 -> Shelf C', paths)
+    expect(matches[0]).toMatch(/^Freezer 1 → Shelf [AB]$/)
+    expect(matches.slice(0, 2)).toEqual(
+      expect.arrayContaining(['Freezer 1 → Shelf A', 'Freezer 1 → Shelf B']),
+    )
+
+    const slashMatches = findClosestMatches('Freezer 2 / Shelf A', paths)
+    expect(slashMatches[0]).toBe('Freezer 2 → Shelf A')
+  })
+
+  it('handles single-character queries against two-character candidates', () => {
+    const candidates = ['A1', 'A2', 'A3', 'A4', 'A5', 'A6', 'A7', 'A1']
+    const defaultResult = findClosestMatches('A', candidates)
+    expect(defaultResult).toHaveLength(5)
+    expect(new Set(defaultResult).size).toBe(5)
+
+    const customLimit = findClosestMatches('A', candidates, { limit: 3 })
+    expect(customLimit).toHaveLength(3)
+  })
 })
