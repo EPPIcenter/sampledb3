@@ -903,4 +903,60 @@ describe('container-move', () => {
       expect(afterBlocked?.lastUpdated).toBe(old)
     })
   })
+
+  describe('transaction rollback', () => {
+    it('rolls back all container placements and audit updates when a write fails partway', async () => {
+      const user = await createTestUser(testDb, { email: 'rollback@test.com', name: 'Rollback', password: 'password123' })
+      const storageType = await createTestStorageType(testDb, { name: 'Freezer' })
+      const location = await createTestLocation(testDb, { name: 'Loc', storageTypeId: String(storageType.id) })
+      const plateA = await createTestMicronixPlate(testDb, { name: 'PlateA', locationId: location.id })
+      const plateB = await createTestMicronixPlate(testDb, { name: 'PlateB', locationId: location.id })
+      const c1 = await createTestStorageContainer(testDb)
+      const c2 = await createTestStorageContainer(testDb, { specimenId: c1.specimenId, unitId: c1.unitId })
+      await testDb.insert(micronixTube).values([
+        { id: c1.id, collectionId: plateA.id, barcode: 'MT-RB-1', position: 'A01' },
+        { id: c2.id, collectionId: plateA.id, barcode: 'MT-RB-2', position: 'B01' },
+      ])
+      const old = '2020-01-01T00:00:00.000Z'
+      await testDb.update(storageContainer).set({ lastUpdated: old })
+
+      // Fail on the last statement (updating audit fields for the second container),
+      // after staging, both final position updates, and the first container's audit update ran.
+      sqlite.exec(`
+        CREATE TRIGGER fail_second_container_audit BEFORE UPDATE ON storage_container
+        WHEN NEW.id = ${c2.id}
+        BEGIN SELECT RAISE(ABORT, 'simulated move failure'); END
+      `)
+
+      await expect(
+        executeMoves(
+          testDb,
+          {
+            mappings: [{ fromCollectionName: 'PlateA', toCollectionName: 'PlateB' }],
+            moves: [
+              { identifier: { type: 'barcode', barcode: 'MT-RB-1' }, targetPosition: 'C01' },
+              { identifier: { type: 'barcode', barcode: 'MT-RB-2' }, targetPosition: 'D01' },
+            ],
+          },
+          { userId: user.id },
+        ),
+      ).rejects.toThrow('simulated move failure')
+
+      expect(sqlite.inTransaction).toBe(false)
+
+      const tube1 = testDb.select().from(micronixTube).where(eq(micronixTube.id, c1.id)).get()
+      const tube2 = testDb.select().from(micronixTube).where(eq(micronixTube.id, c2.id)).get()
+      expect(tube1?.collectionId).toBe(plateA.id)
+      expect(tube1?.position).toBe('A01')
+      expect(tube2?.collectionId).toBe(plateA.id)
+      expect(tube2?.position).toBe('B01')
+
+      const sc1 = testDb.select().from(storageContainer).where(eq(storageContainer.id, c1.id)).get()
+      const sc2 = testDb.select().from(storageContainer).where(eq(storageContainer.id, c2.id)).get()
+      expect(sc1?.lastUpdated).toBe(old)
+      expect(sc1?.updatedBy).toBeNull()
+      expect(sc2?.lastUpdated).toBe(old)
+      expect(sc2?.updatedBy).toBeNull()
+    })
+  })
 })

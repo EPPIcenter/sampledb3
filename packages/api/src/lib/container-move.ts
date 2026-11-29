@@ -1,4 +1,5 @@
 import type { Database } from '../db/client'
+import { withWriteTransaction } from '../db/write-transaction'
 import {
   micronixTube,
   cryovialTube,
@@ -511,7 +512,7 @@ export async function executeMoves(
       return { success: false, moved: 0, errors }
     }
 
-    database.transaction((tx) => {
+    await withWriteTransaction(database, async (tx) => {
       for (const { info, targetCollectionId } of finalMoves) {
         if (!targetCollectionId) continue
         switch (info.containerType) {
