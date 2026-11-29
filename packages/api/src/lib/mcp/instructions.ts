@@ -19,7 +19,7 @@ export const MCP_SERVER_INSTRUCTIONS = [
   '- For uploads (Export filter files via upload_filter_file and bulk import CSVs via start_import), send the local file directly with `curl -fsSL -X PUT --data-binary "@<path>" "<uploadUrl>"` (valid 30 minutes; uploading again replaces the file and clears prior validation) instead of pasting rows into tool calls. Pass filterFileRef to count_containers, preview_containers, or export_containers, or pass importId to validate_import and import.',
   '',
   'Import workflow (follow this order):',
-  '1. Call describe_import_format and lookup tools (list_studies, list_reference_data, list_locations, find_collections). Import files must be CSVs matching the bulk import template; reshape off-template files on disk only after agreeing changes with the user.',
+  '1. Call describe_import_format and lookup tools (list_studies, list_reference_data, list_locations, find_collections). Import files must be CSVs matching the bulk import template; after agreeing changes with the user, save a reshaped copy next to the original file named after it (for example `freezer-run-nov.template.csv`) rather than overwriting the original, and tell the user where it was saved.',
   '2. Call start_import (containerType or "none", atomicMode, optional defaultStudyShortCode) to get importId and uploadUrl.',
   '3. Upload the CSV to uploadUrl with HTTP PUT.',
   '4. Call validate_import with importId (and collectionLocations for any missing Collections; create missing Locations with create_location if approved). Page large problem groups with problemKind and offset. Re-upload to the same uploadUrl after fixes and re-run validate_import.',

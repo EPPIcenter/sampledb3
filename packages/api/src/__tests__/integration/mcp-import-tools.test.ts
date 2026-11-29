@@ -2230,11 +2230,14 @@ describe('MCP import tools', () => {
       expect(workflowSection).toContain('collectionLocations')
       expect(workflowSection).toContain('create_location')
 
-      // Three mandatory rules from #140
+      // Three mandatory rules from #140 and reshaped copy naming guidance (D1)
       expect(MCP_SERVER_INSTRUCTIONS).toMatch(/never change the user's data/i)
       expect(MCP_SERVER_INSTRUCTIONS).toMatch(/never guess a Location/i)
       expect(MCP_SERVER_INSTRUCTIONS).toMatch(/show the user.*validation summary.*before.*import/i)
       expect(MCP_SERVER_INSTRUCTIONS).toMatch(/skippedSubjects.*per_subject/i)
+      expect(workflowSection).toContain('freezer-run-nov.template.csv')
+      expect(workflowSection).toMatch(/next to the original file/i)
+      expect(workflowSection).toMatch(/tell the user where it was saved/i)
     })
   })
 })
