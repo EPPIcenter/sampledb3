@@ -5,10 +5,19 @@ import { likeContains } from '../sql-like'
 
 export const LOCATION_PATH_SEPARATOR = ' → '
 
-export interface EnrichedLocation extends Location {
+export interface EnrichedLocation {
+  id: number
+  parentId: number | null
+  name: string
+  storageTypeId: string | null
   storageTypeName: string | null
   effectiveStorageTypeId: string | null
   effectiveStorageTypeName: string | null
+  description: string | null
+  canContainCollections: boolean
+  path: string | null
+  created: string
+  lastUpdated: string
 }
 
 export interface ListLocationsParams {
@@ -189,7 +198,20 @@ export async function listLocations(
     }
   }
 
-  const baseQuery = database.select().from(location).where(searchCondition)
+  const baseQuery = database
+    .select({
+      id: location.id,
+      parentId: location.parentId,
+      name: location.name,
+      storageTypeId: location.storageTypeId,
+      description: location.description,
+      canContainCollections: location.canContainCollections,
+      path: location.path,
+      created: location.created,
+      lastUpdated: location.lastUpdated,
+    })
+    .from(location)
+    .where(searchCondition)
   const listQuery =
     hasPagination && limit !== undefined && offset !== undefined
       ? baseQuery.limit(limit).offset(offset)
@@ -219,10 +241,18 @@ export async function listLocations(
       : null
 
     return {
-      ...loc,
+      id: loc.id,
+      parentId: loc.parentId,
+      name: loc.name,
+      storageTypeId: loc.storageTypeId,
       storageTypeName: loc.storageTypeId ? (storageTypeMap.get(loc.storageTypeId) ?? null) : null,
       effectiveStorageTypeId,
       effectiveStorageTypeName,
+      description: loc.description,
+      canContainCollections: loc.canContainCollections,
+      path: loc.path,
+      created: loc.created,
+      lastUpdated: loc.lastUpdated,
     }
   })
 
