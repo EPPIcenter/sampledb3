@@ -484,6 +484,7 @@ auth.delete('/me/connected-apps/:id', authMiddleware, async (c) => {
     const connectionId = requireParam(c, 'id')
     const revoked = await revokeConnectedApp(database, connectionId, {
       userId: currentUser.id,
+      revokedBy: 'self',
       requestId: getRequestId(c),
     })
     if (!revoked) {
@@ -1161,6 +1162,7 @@ auth.delete('/connected-apps/:id', adminMiddleware, async (c) => {
   try {
     const connectionId = requireParam(c, 'id')
     const revoked = await revokeConnectedApp(database, connectionId, {
+      revokedBy: 'admin',
       requestId: getRequestId(c),
     })
     if (!revoked) {

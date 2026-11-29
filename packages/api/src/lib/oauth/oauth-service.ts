@@ -12,7 +12,7 @@ import {
 import { withWriteTransaction } from '../../db/write-transaction'
 import { toStoredTimestamp } from '../datetime'
 import { RouteError } from '../error-handler'
-import { logError } from '../error-logger'
+import { recordActivity } from '../activity'
 import { hashConnectedAppToken, resolveMcpEffectiveRole } from '../mcp/auth'
 import { getMcpResourceUrl } from '../mcp/origin'
 import { logInfo, logWarn } from '../observability'
@@ -530,18 +530,39 @@ export async function issueAuthorizationCode(
   const codeId = `code_${randomBytes(16).toString('base64url')}`
   const expiresAt = Math.floor(now.getTime() / 1000) + AUTHORIZATION_CODE_TTL_SECONDS
 
-  await database.insert(oauthAuthorizationCodes).values({
-    id: codeId,
-    codeHash,
-    clientId: request.client.id,
-    userId,
-    redirectUri: request.redirectUri,
-    codeChallenge: request.codeChallenge,
-    codeChallengeMethod: request.codeChallengeMethod,
-    resource: request.resource,
-    scope: request.scope,
-    expiresAt,
-    createdAt: toStoredTimestamp(now),
+  const nowStamp = toStoredTimestamp(now)
+  await withWriteTransaction(database, async (tx) => {
+    await tx.insert(oauthAuthorizationCodes).values({
+      id: codeId,
+      codeHash,
+      clientId: request.client.id,
+      userId,
+      redirectUri: request.redirectUri,
+      codeChallenge: request.codeChallenge,
+      codeChallengeMethod: request.codeChallengeMethod,
+      resource: request.resource,
+      scope: request.scope,
+      expiresAt,
+      createdAt: nowStamp,
+    })
+
+    await recordActivity(tx, {
+      action: 'connected_app.authorized',
+      targetType: 'connected_app',
+      targetId: request.client.id,
+      targetLabel: request.client.name,
+      summary: {
+        clientId: request.client.id,
+        clientName: request.client.name,
+        scope: request.scope,
+      },
+      targets: [
+        { entityType: 'connected_app', entityId: request.client.id, relation: 'created' },
+        { entityType: 'user', entityId: userId, relation: 'affected' },
+      ],
+      occurredAt: nowStamp,
+      ...(options?.requestId ? { actor: { requestId: options.requestId } } : {}),
+    })
   })
 
   logInfo('OAuth authorization allowed', {
@@ -751,43 +772,66 @@ export async function exchangeAuthorizationCode(
   }
 }
 
-async function logRefreshTokenReuse(
-  database: Database,
+async function recordRefreshTokenReuse(
+  tx: Database,
   connectedAppId: string,
+  nowStamp: string,
   requestId?: string,
-): Promise<void> {
-  const info = await database
-    .select({
-      userId: connectedApps.userId,
-      clientName: oauthClients.name,
-    })
-    .from(connectedApps)
-    .innerJoin(oauthClients, eq(connectedApps.clientId, oauthClients.id))
-    .where(eq(connectedApps.id, connectedAppId))
-    .get()
+): Promise<{ userId: number; clientId: string; clientName: string } | null> {
+  const info =
+    (await tx
+      .select({
+        userId: connectedApps.userId,
+        clientId: connectedApps.clientId,
+        clientName: oauthClients.name,
+      })
+      .from(connectedApps)
+      .innerJoin(oauthClients, eq(connectedApps.clientId, oauthClients.id))
+      .where(eq(connectedApps.id, connectedAppId))
+      .get()) ?? null
 
+  await recordActivity(tx, {
+    action: 'connected_app.refresh_reused',
+    outcome: 'denied',
+    targetType: 'connected_app',
+    targetId: connectedAppId,
+    targetLabel: info?.clientName ?? connectedAppId,
+    summary: {
+      ...(info ? { clientId: info.clientId, clientName: info.clientName } : {}),
+      reason: 'refresh_token_reuse_revoked',
+    },
+    targets: [
+      { entityType: 'connected_app', entityId: connectedAppId, relation: 'deleted' },
+      ...(info
+        ? [{ entityType: 'user' as const, entityId: info.userId, relation: 'affected' as const }]
+        : []),
+    ],
+    occurredAt: nowStamp,
+    actor: {
+      actorType: 'anonymous',
+      userId: null,
+      actorName: null,
+      actorRole: null,
+      channel: 'web',
+      connectedAppId,
+      connectedAppName: info?.clientName ?? null,
+      ...(requestId ? { requestId } : {}),
+    },
+  })
+
+  return info
+}
+
+function logRefreshTokenReuseStdout(
+  connectedAppId: string,
+  info: { userId: number; clientName: string } | null,
+  requestId?: string,
+): void {
   logWarn('OAuth refresh token reuse detected', {
     ...(info ? { userId: info.userId, clientName: info.clientName } : {}),
     connectedAppId,
     ...(requestId ? { requestId } : {}),
   })
-  await logError(
-    database,
-    'backend',
-    'warning',
-    'Refresh token reuse detected; connection revoked',
-    null,
-    {
-      userId: info?.userId,
-      requestId,
-      url: '/api/oauth/token',
-      additionalContext: {
-        event: 'oauth_refresh_token_reuse',
-        connectedAppId,
-        clientName: info?.clientName,
-      },
-    },
-  )
 }
 
 export interface RefreshTokenInput {
@@ -840,15 +884,23 @@ export async function refreshConnectedAppToken(
       .get()
 
     if (rotatedRecord) {
-      await database
-        .update(connectedApps)
-        .set({ revokedAt: nowStamp })
-        .where(and(eq(connectedApps.id, rotatedRecord.connectedAppId), isNull(connectedApps.revokedAt)))
-      await logRefreshTokenReuse(database, rotatedRecord.connectedAppId, options?.requestId)
-      throw new RouteError(400, {
-        error: 'invalid_grant',
-        error_description: 'Refresh token reuse detected; connection revoked',
+      const info = await withWriteTransaction(database, async (tx) => {
+        await tx
+          .update(connectedApps)
+          .set({ revokedAt: nowStamp })
+          .where(and(eq(connectedApps.id, rotatedRecord.connectedAppId), isNull(connectedApps.revokedAt)))
+        return recordRefreshTokenReuse(tx, rotatedRecord.connectedAppId, nowStamp, options?.requestId)
       })
+      logRefreshTokenReuseStdout(rotatedRecord.connectedAppId, info, options?.requestId)
+      throw new RouteError(
+        400,
+        {
+          error: 'invalid_grant',
+          error_description: 'Refresh token reuse detected; connection revoked',
+        },
+        undefined,
+        { persistToErrorLogs: false },
+      )
     }
 
     throw new RouteError(400, {
@@ -928,11 +980,19 @@ export async function refreshConnectedAppToken(
   })
 
   if (!rotated) {
-    await logRefreshTokenReuse(database, row.id, options?.requestId)
-    throw new RouteError(400, {
-      error: 'invalid_grant',
-      error_description: 'Refresh token reuse detected; connection revoked',
-    })
+    const info = await withWriteTransaction(database, (tx) =>
+      recordRefreshTokenReuse(tx, row.id, nowStamp, options?.requestId),
+    )
+    logRefreshTokenReuseStdout(row.id, info, options?.requestId)
+    throw new RouteError(
+      400,
+      {
+        error: 'invalid_grant',
+        error_description: 'Refresh token reuse detected; connection revoked',
+      },
+      undefined,
+      { persistToErrorLogs: false },
+    )
   }
 
   logInfo('OAuth tokens refreshed', {

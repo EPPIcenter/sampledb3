@@ -1,6 +1,8 @@
 import { and, desc, eq, gt, isNull, or } from 'drizzle-orm'
 import type { Database } from '../../db/client'
-import { connectedApps, oauthClients } from '../../db/schema'
+import { connectedApps, oauthClients, users } from '../../db/schema'
+import { withWriteTransaction } from '../../db/write-transaction'
+import { recordActivity } from '../activity'
 import { utcNow } from '../datetime'
 import { logInfo } from '../observability'
 
@@ -54,7 +56,11 @@ export async function listUserConnectedApps(
 export async function revokeConnectedApp(
   database: Database,
   connectionId: string,
-  options?: { userId?: number; requestId?: string },
+  options?: {
+    userId?: number
+    revokedBy?: 'self' | 'admin' | 'reuse_detection'
+    requestId?: string
+  },
 ): Promise<boolean> {
   const conditions = [
     eq(connectedApps.id, connectionId),
@@ -64,11 +70,47 @@ export async function revokeConnectedApp(
     conditions.push(eq(connectedApps.userId, options.userId))
   }
 
-  const revoked = await database
-    .update(connectedApps)
-    .set({ revokedAt: utcNow() })
-    .where(and(...conditions))
-    .returning({ id: connectedApps.id, userId: connectedApps.userId })
+  const revokedBy = options?.revokedBy ?? (options?.userId !== undefined ? 'self' : 'admin')
+
+  const revoked = await withWriteTransaction(database, async (tx) => {
+    const rows = await tx
+      .update(connectedApps)
+      .set({ revokedAt: utcNow() })
+      .where(and(...conditions))
+      .returning({
+        id: connectedApps.id,
+        userId: connectedApps.userId,
+        clientId: connectedApps.clientId,
+      })
+
+    if (rows.length > 0) {
+      const row = rows[0]
+      const client = await tx
+        .select({ name: oauthClients.name })
+        .from(oauthClients)
+        .where(eq(oauthClients.id, row.clientId))
+        .get()
+
+      await recordActivity(tx, {
+        action: 'connected_app.revoked',
+        targetType: 'connected_app',
+        targetId: row.id,
+        targetLabel: client?.name ?? row.id,
+        summary: {
+          clientId: row.clientId,
+          ...(client?.name ? { clientName: client.name } : {}),
+          revokedBy,
+        },
+        targets: [
+          { entityType: 'connected_app', entityId: row.id, relation: 'deleted' },
+          { entityType: 'user', entityId: row.userId, relation: 'affected' },
+        ],
+        ...(options?.requestId ? { actor: { requestId: options.requestId } } : {}),
+      })
+    }
+
+    return rows
+  })
 
   if (revoked.length > 0) {
     logInfo('Connected app revoked', {
@@ -93,11 +135,45 @@ export async function revokeAllUserConnectedApps(
     requestId?: string
   },
 ): Promise<number> {
-  const revoked = await database
-    .update(connectedApps)
-    .set({ revokedAt: utcNow() })
-    .where(and(eq(connectedApps.userId, userId), isNull(connectedApps.revokedAt)))
-    .returning({ id: connectedApps.id })
+  const revokedBy = options?.revokedBy ?? 'admin'
+
+  const revoked = await withWriteTransaction(database, async (tx) => {
+    const rows = await tx
+      .update(connectedApps)
+      .set({ revokedAt: utcNow() })
+      .where(and(eq(connectedApps.userId, userId), isNull(connectedApps.revokedAt)))
+      .returning({ id: connectedApps.id })
+
+    if (rows.length > 0) {
+      const userRow = await tx
+        .select({ name: users.name })
+        .from(users)
+        .where(eq(users.id, userId))
+        .get()
+
+      await recordActivity(tx, {
+        action: 'connected_app.revoked_all',
+        targetType: 'user',
+        targetId: userId,
+        targetLabel: userRow?.name ?? `User #${userId}`,
+        summary: {
+          count: rows.length,
+          revokedBy,
+        },
+        targets: [
+          { entityType: 'user', entityId: userId, relation: 'affected' },
+          ...rows.map((r) => ({
+            entityType: 'connected_app' as const,
+            entityId: r.id,
+            relation: 'deleted' as const,
+          })),
+        ],
+        ...(options?.requestId ? { actor: { requestId: options.requestId } } : {}),
+      })
+    }
+
+    return rows
+  })
 
   if (revoked.length > 0) {
     logInfo('Connected apps revoked for user', {

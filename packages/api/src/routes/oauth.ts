@@ -22,6 +22,8 @@ import {
   validateAuthorizationRequest,
 } from '../lib/oauth/oauth-service'
 import { logInfo } from '../lib/observability'
+import { recordActivity } from '../lib/activity'
+import { toStoredTimestamp } from '../lib/datetime'
 import { isConnectedAppsEnabled } from '../lib/settings'
 import { createAuthMiddleware } from '../middleware/auth'
 import { rateLimit } from '../middleware/rate-limit'
@@ -263,6 +265,23 @@ export function createOAuthRoutes(
           requestId,
         })
       } else {
+        await recordActivity(database, {
+          action: 'connected_app.authorization_denied',
+          outcome: 'denied',
+          targetType: 'connected_app',
+          targetId: validated.client.id,
+          targetLabel: validated.client.name,
+          summary: {
+            clientId: validated.client.id,
+            clientName: validated.client.name,
+          },
+          targets: [
+            { entityType: 'connected_app', entityId: validated.client.id, relation: 'primary' },
+            { entityType: 'user', entityId: user.id, relation: 'affected' },
+          ],
+          occurredAt: toStoredTimestamp(getNow()),
+          ...(requestId ? { actor: { requestId } } : {}),
+        })
         logInfo('OAuth authorization denied', {
           userId: user.id,
           clientId: validated.client.id,

@@ -10,7 +10,7 @@ import { connectedApps, oauthClients, transfers, users } from '../../db/schema'
 import { withWriteTransaction } from '../../db/write-transaction'
 import { toStoredTimestamp } from '../datetime'
 import { ConflictError, ValidationError } from '../error-handler'
-import { logError } from '../error-logger'
+import { getActorContext, recordActivity, type ActorOverride } from '../activity'
 import { logInfo, logWarn } from '../observability'
 
 /** Download transfer links live 10 minutes. */
@@ -136,16 +136,21 @@ export type TransferRefusalReason =
   | 'invalid_transfer'
 
 /**
- * Record a refused transfer on stdout (`warn`) and in `error_logs` (`warning`) without ever
- * logging the raw transfer token or file contents.
+ * Record a refused transfer on stdout (`warn`) and as an admin-only `transfer.refused`
+ * Activity event (replacing the prior `error_logs` warning per ADR 0004/0012/0013) without
+ * ever recording the raw transfer token, transfer URL, or file contents.
  */
 export async function recordTransferRefusal(
   database: Database,
   params: {
     transferId: string
     reason: TransferRefusalReason
+    purpose?: string
     userId?: number
+    connectedAppId?: string
+    connectedAppName?: string
     requestId?: string
+    now?: Date
     url?: string
   },
 ): Promise<void> {
@@ -155,23 +160,59 @@ export async function recordTransferRefusal(
     ...(params.userId !== undefined ? { userId: params.userId } : {}),
     ...(params.requestId ? { requestId: params.requestId } : {}),
   })
-  await logError(
-    database,
-    'backend',
-    'warning',
-    `Transfer refused: ${params.reason}`,
-    null,
-    {
-      userId: params.userId,
-      requestId: params.requestId,
-      url: params.url ?? `/api/transfers/${params.transferId}/[redacted]`,
-      additionalContext: {
-        event: 'transfer_refused',
-        transferId: params.transferId,
-        reason: params.reason,
-      },
+
+  const currentActor = getActorContext()
+  const isUnverifiedToken = params.reason === 'bad_token'
+  const actor: ActorOverride = isUnverifiedToken
+    ? {
+        actorType: 'anonymous',
+        userId: null,
+        actorName: null,
+        actorRole: null,
+        channel: currentActor?.channel ?? 'transfer',
+        connectedAppId: null,
+        connectedAppName: null,
+        ...(params.requestId ? { requestId: params.requestId } : {}),
+      }
+    : {
+        channel: currentActor?.channel ?? (params.url === '/api/mcp' ? 'mcp' : 'transfer'),
+        ...(currentActor?.userId === undefined && params.userId !== undefined
+          ? { actorType: 'user', userId: params.userId }
+          : currentActor === undefined
+            ? { actorType: 'anonymous' }
+            : {}),
+        ...(params.connectedAppId !== undefined ? { connectedAppId: params.connectedAppId } : {}),
+        ...(params.connectedAppName !== undefined ? { connectedAppName: params.connectedAppName } : {}),
+        ...(params.requestId ? { requestId: params.requestId } : {}),
+      }
+
+  const targets: Array<{
+    entityType: 'transfer' | 'connected_app' | 'user'
+    entityId: string | number
+    relation: 'primary' | 'affected'
+  }> = [{ entityType: 'transfer', entityId: params.transferId, relation: 'primary' }]
+  if (!isUnverifiedToken && params.connectedAppId) {
+    targets.push({ entityType: 'connected_app', entityId: params.connectedAppId, relation: 'affected' })
+  }
+  if (!isUnverifiedToken && params.userId !== undefined) {
+    targets.push({ entityType: 'user', entityId: params.userId, relation: 'affected' })
+  }
+
+  await recordActivity(database, {
+    action: 'transfer.refused',
+    outcome: 'denied',
+    targetType: 'transfer',
+    targetId: params.transferId,
+    targetLabel: params.transferId,
+    summary: {
+      transferId: params.transferId,
+      reason: params.reason,
+      ...(params.purpose ? { purpose: params.purpose } : {}),
     },
-  )
+    targets,
+    ...(params.now ? { occurredAt: toStoredTimestamp(params.now) } : {}),
+    actor,
+  })
 }
 
 export interface SavedUploadedTransferFile {
@@ -593,8 +634,12 @@ export async function lookupTransferByIdAndToken(
     await recordTransferRefusal(database, {
       transferId: row.id,
       reason: 'expired',
+      purpose: row.purpose,
       userId: row.userId,
+      connectedAppId: row.connectedAppId,
+      connectedAppName: row.connectedAppName,
       requestId: params.requestId,
+      now,
     })
     return null
   }
@@ -603,8 +648,12 @@ export async function lookupTransferByIdAndToken(
     await recordTransferRefusal(database, {
       transferId: row.id,
       reason: 'consumed',
+      purpose: row.purpose,
       userId: row.userId,
+      connectedAppId: row.connectedAppId,
+      connectedAppName: row.connectedAppName,
       requestId: params.requestId,
+      now,
     })
     return null
   }
@@ -612,8 +661,12 @@ export async function lookupTransferByIdAndToken(
     await recordTransferRefusal(database, {
       transferId: row.id,
       reason: 'wrong_direction',
+      purpose: row.purpose,
       userId: row.userId,
+      connectedAppId: row.connectedAppId,
+      connectedAppName: row.connectedAppName,
       requestId: params.requestId,
+      now,
     })
     return null
   }
@@ -621,8 +674,12 @@ export async function lookupTransferByIdAndToken(
     await recordTransferRefusal(database, {
       transferId: row.id,
       reason: 'revoked_connection',
+      purpose: row.purpose,
       userId: row.userId,
+      connectedAppId: row.connectedAppId,
+      connectedAppName: row.connectedAppName,
       requestId: params.requestId,
+      now,
     })
     return null
   }
@@ -630,8 +687,12 @@ export async function lookupTransferByIdAndToken(
     await recordTransferRefusal(database, {
       transferId: row.id,
       reason: 'inactive_user',
+      purpose: row.purpose,
       userId: row.userId,
+      connectedAppId: row.connectedAppId,
+      connectedAppName: row.connectedAppName,
       requestId: params.requestId,
+      now,
     })
     return null
   }
@@ -729,7 +790,9 @@ export async function lookupOwnedUploadTransfer(
       transferId: params.id,
       reason: 'not_found',
       userId: params.userId,
+      connectedAppId: params.connectedAppId,
       requestId: params.requestId,
+      now,
       url: '/api/mcp',
     })
     return { status: 'invalid' }
@@ -740,8 +803,11 @@ export async function lookupOwnedUploadTransfer(
     await recordTransferRefusal(database, {
       transferId: row.id,
       reason: 'wrong_user',
+      purpose: row.purpose,
       userId: params.userId,
+      connectedAppId: params.connectedAppId,
       requestId: params.requestId,
+      now,
       url: '/api/mcp',
     })
     return { status: 'invalid' }
@@ -757,8 +823,12 @@ export async function lookupOwnedUploadTransfer(
     await recordTransferRefusal(database, {
       transferId: row.id,
       reason: 'invalid_transfer',
+      purpose: row.purpose,
       userId: params.userId,
+      connectedAppId: row.connectedAppId,
+      connectedAppName: row.connectedAppName,
       requestId: params.requestId,
+      now,
       url: '/api/mcp',
     })
     return { status: 'invalid' }
@@ -768,8 +838,12 @@ export async function lookupOwnedUploadTransfer(
     await recordTransferRefusal(database, {
       transferId: row.id,
       reason: 'consumed',
+      purpose: row.purpose,
       userId: params.userId,
+      connectedAppId: row.connectedAppId,
+      connectedAppName: row.connectedAppName,
       requestId: params.requestId,
+      now,
       url: '/api/mcp',
     })
     return { status: 'consumed' }
@@ -782,8 +856,12 @@ export async function lookupOwnedUploadTransfer(
     await recordTransferRefusal(database, {
       transferId: row.id,
       reason: 'expired',
+      purpose: row.purpose,
       userId: params.userId,
+      connectedAppId: row.connectedAppId,
+      connectedAppName: row.connectedAppName,
       requestId: params.requestId,
+      now,
       url: '/api/mcp',
     })
     return { status: 'expired' }
