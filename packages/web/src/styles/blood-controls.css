@@ -139,23 +139,6 @@
   color: rgb(var(--app-text-muted));
 }
 
-/* Strain pill selected state */
-.blood-controls-page .blood-controls-pill-selected {
-  background: rgb(var(--app-accent));
-  color: rgb(var(--app-on-accent));
-  border-color: rgb(var(--app-accent));
-}
-
-.blood-controls-page .blood-controls-pill {
-  background: rgb(var(--app-surface));
-  color: rgb(var(--app-text));
-  border: 1px solid rgb(var(--app-border));
-}
-
-.blood-controls-page .blood-controls-pill:hover {
-  background: rgb(var(--app-border));
-}
-
 /* Buttons */
 .blood-controls-page .blood-controls-btn-primary {
   padding: 0.5rem 1rem;

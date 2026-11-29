@@ -1,10 +1,10 @@
 import { useRef, useState, useMemo } from 'react'
-import { Tabs } from '@eppicenter/ui/react'
+import { SegmentedControl, Tabs } from '@eppicenter/ui/react'
 import type { ControlDefinition, ControlBatch } from '../lib/api/controls'
 import DataTable, { Column } from '../components/DataTable'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import StatCard from '../components/StatCard'
-import { SkeletonCard } from '../ui'
+import { Button, SkeletonCard } from '../ui'
 import { useUser } from '../contexts/UserContext'
 import { useBloodControlsOverview } from '../hooks/useControls'
 import { useFocusSearchOnSlash } from '../hooks/useHotkey'
@@ -549,22 +549,16 @@ export default function BloodControls() {
                 <div className="lg:col-span-6">
                   <div className="flex flex-wrap items-center gap-3 mb-2">
                     <label className="block blood-controls-filter-label mb-0">Strains</label>
-                    <div className="flex rounded-lg border overflow-hidden" style={{ borderColor: 'rgb(var(--app-border))' }}>
-                      <button
-                        type="button"
-                        onClick={() => setStrainMatchMode('contains')}
-                        className={`px-3 py-1.5 text-xs font-medium transition-colors ${strainMatchMode === 'contains' ? 'blood-controls-pill-selected rounded-none' : 'blood-controls-pill rounded-none border-0'}`}
-                      >
-                        Contains
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setStrainMatchMode('exact')}
-                        className={`px-3 py-1.5 text-xs font-medium transition-colors ${strainMatchMode === 'exact' ? 'blood-controls-pill-selected rounded-none' : 'blood-controls-pill rounded-none border-0'}`}
-                      >
-                        Exact
-                      </button>
-                    </div>
+                    <SegmentedControl
+                      size="sm"
+                      label="Strain match"
+                      value={strainMatchMode}
+                      onChange={setStrainMatchMode}
+                      options={[
+                        { value: 'contains', label: 'Contains' },
+                        { value: 'exact', label: 'Exact' },
+                      ]}
+                    />
                     <span className="text-xs" style={{ color: 'rgb(var(--app-text-muted))' }}>
                       {strainMatchMode === 'contains' ? 'Must contain all selected' : 'Exact strains only'}
                     </span>
@@ -573,8 +567,12 @@ export default function BloodControls() {
                     {strains.map(s => {
                       const isSelected = strainFilters.includes(s.id.toString());
                       return (
-                        <button
+                        <Button
                           key={s.id}
+                          variant="secondary"
+                          size="sm"
+                          aria-pressed={isSelected}
+                          className="rounded-full"
                           onClick={() => {
                             if (isSelected) {
                               setStrainFilters(prev => prev.filter(id => id !== s.id.toString()));
@@ -582,10 +580,9 @@ export default function BloodControls() {
                               setStrainFilters(prev => [...prev, s.id.toString()]);
                             }
                           }}
-                          className={`px-3 py-1 rounded-full text-xs font-medium border transition-all ${isSelected ? 'blood-controls-pill-selected' : 'blood-controls-pill'}`}
                         >
                           {s.name}
-                        </button>
+                        </Button>
                       );
                     })}
                     {strainFilters.length === 0 && <span className="text-sm ml-1 self-center italic" style={{ color: 'rgb(var(--app-text-muted))' }}>No strains selected...</span>}

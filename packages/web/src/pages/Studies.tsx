@@ -1,4 +1,5 @@
 import { useEffect, useState, useRef, useMemo, useCallback } from 'react'
+import { SegmentedControl } from '@eppicenter/ui/react'
 import { Link, useSearchParams } from 'react-router-dom'
 import type { Study, StudySummaryBasic } from '../lib/api/studies'
 import StudyCard from '../components/StudyCard'
@@ -346,44 +347,16 @@ export default function Studies() {
               </div>
 
               <div className="flex flex-wrap items-center gap-3">
-                <div
-                  className="flex items-center gap-1 rounded-lg p-1 border"
-                  style={{
-                    backgroundColor: 'rgb(var(--app-surface))',
-                    borderColor: 'rgb(var(--app-border))',
-                  }}
-                >
-                  <button
-                    type="button"
-                    onClick={() => setViewModeAndPersist('grid')}
-                    className={`px-3 py-1.5 text-sm font-medium rounded-md transition-all ${
-                      viewMode === 'grid' ? 'shadow-sm text-app-on-accent' : ''
-                    }`}
-                    style={
-                      viewMode === 'grid'
-                        ? { backgroundColor: 'rgb(var(--app-accent))' }
-                        : { color: 'rgb(var(--app-text-muted))' }
-                    }
-                    title="Grid view"
-                  >
-                    Grid
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setViewModeAndPersist('list')}
-                    className={`px-3 py-1.5 text-sm font-medium rounded-md transition-all ${
-                      viewMode === 'list' ? 'shadow-sm text-app-on-accent' : ''
-                    }`}
-                    style={
-                      viewMode === 'list'
-                        ? { backgroundColor: 'rgb(var(--app-accent))' }
-                        : { color: 'rgb(var(--app-text-muted))' }
-                    }
-                    title="List view"
-                  >
-                    List
-                  </button>
-                </div>
+                <SegmentedControl
+                  size="sm"
+                  label="View"
+                  value={viewMode}
+                  onChange={setViewModeAndPersist}
+                  options={[
+                    { value: 'grid', label: 'Grid' },
+                    { value: 'list', label: 'List' },
+                  ]}
+                />
 
                 <div className="flex items-center gap-2">
                   <select
