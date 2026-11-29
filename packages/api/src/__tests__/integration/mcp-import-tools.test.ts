@@ -1087,6 +1087,99 @@ describe('MCP import tools', () => {
       expect(ctx.db.select().from(storageContainer).all()).toHaveLength(2)
     })
 
+    it('preserves recorded validation and collectionLocations when paging validate_import in per_subject mode', async () => {
+      ctx = await setupMcpTest({
+        mcpOptions: { publicOrigin: TEST_ORIGIN },
+        seed: async ({ db }) => {
+          await seedImportFixtures(db)
+        },
+      })
+
+      const startRes = await ctx.client.callTool({
+        name: 'start_import',
+        arguments: {
+          containerType: 'micronix_tube',
+          atomicMode: 'per_subject',
+          defaultStudyShortCode: 'ALPHA',
+        },
+      })
+      const { importId, uploadUrl } = parseToolJson(
+        startRes as { content: Array<{ type: string; text?: string }> },
+      ) as { importId: string; uploadUrl: string }
+
+      const csv = [
+        'subject_name,specimen_type_name,collection_date,plate_name,barcode,position',
+        'GOOD-1,Plasma,2025-05-01,PLATE-NEW,BC-601,A01',
+        'BAD-1,NoSuchType,2025-05-02,PLATE-NEW,BC-602,A02',
+        'BAD-2,NoSuchType,2025-05-02,PLATE-NEW,BC-603,A03',
+        'BAD-3,NoSuchType,2025-05-02,PLATE-NEW,BC-604,A04',
+        'BAD-4,NoSuchType,2025-05-02,PLATE-NEW,BC-605,A05',
+        'BAD-5,NoSuchType,2025-05-02,PLATE-NEW,BC-606,A06',
+        'BAD-6,NoSuchType,2025-05-02,PLATE-NEW,BC-607,A07',
+        'BAD-7,NoSuchType,2025-05-02,PLATE-NEW,BC-608,A08',
+      ].join('\n')
+      expect((await uploadCsvToLink(ctx.app, uploadUrl, csv)).status).toBe(200)
+
+      const collectionLocations = [
+        { type: 'micronix_plate', name: 'PLATE-NEW', locationPath: 'Freezer 1 → Shelf A' },
+      ]
+
+      const firstVal = parseToolJson(
+        (await ctx.client.callTool({
+          name: 'validate_import',
+          arguments: { importId, collectionLocations },
+        })) as { content: Array<{ type: string; text?: string }> },
+      ) as {
+        valid: boolean
+        canImport: boolean
+        problemGroups: Array<{ kind: string; count: number; returned: number; hasMore: boolean }>
+      }
+      expect(firstVal.valid).toBe(false)
+      expect(firstVal.canImport).toBe(true)
+      const firstGroup = firstVal.problemGroups.find((g) => g.kind === 'unknown_specimen_type')
+      expect(firstGroup).toMatchObject({ count: 7, returned: 5, hasMore: true })
+
+      // Page the rest of unknown_specimen_type WITHOUT repeating collectionLocations
+      const pagedVal = parseToolJson(
+        (await ctx.client.callTool({
+          name: 'validate_import',
+          arguments: {
+            importId,
+            problemKind: 'unknown_specimen_type',
+            offset: 5,
+            limit: 10,
+          },
+        })) as { content: Array<{ type: string; text?: string }> },
+      ) as {
+        canImport: boolean
+        problemGroups: Array<{ kind: string; count: number; returned: number; hasMore: boolean }>
+      }
+      expect(pagedVal.canImport).toBe(true)
+      expect(pagedVal.problemGroups).toHaveLength(1)
+      expect(pagedVal.problemGroups[0]).toMatchObject({
+        kind: 'unknown_specimen_type',
+        count: 7,
+        returned: 2,
+        hasMore: false,
+      })
+
+      // Import using the originally validated collectionLocations must still succeed!
+      const impRes = await ctx.client.callTool({
+        name: 'import',
+        arguments: { importId, collectionLocations },
+      })
+      expect(impRes.isError).not.toBe(true)
+      const impPayload = parseToolJson(
+        impRes as { content: Array<{ type: string; text?: string }> },
+      ) as {
+        fileDeleted: boolean
+        summary: { subjectsCreated: number; containersCreated: number }
+      }
+      expect(impPayload.fileDeleted).toBe(true)
+      expect(impPayload.summary.subjectsCreated).toBe(1)
+      expect(impPayload.summary.containersCreated).toBe(1)
+    })
+
     it('refuses import in per_subject mode when all Subjects fail validation', async () => {
       ctx = await setupMcpTest({
         mcpOptions: { publicOrigin: TEST_ORIGIN },

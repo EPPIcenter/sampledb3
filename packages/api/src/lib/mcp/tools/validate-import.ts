@@ -28,6 +28,7 @@ import {
   missingCollectionOutputSchema,
   parseStagedBulkImportMetadata,
   resolveCollectionLocationInputs,
+  resolveStoredCollectionLocations,
   serializeStagedBulkImportMetadata,
   validationProblemGroupSchema,
   type RawValidationProblem,
@@ -115,13 +116,20 @@ export const validateImportTool = defineMcpTool({
 
     const stagedMeta = parseStagedBulkImportMetadata(transfer.metadata)
     const csvText = decodeUtf8ImportCsv(content)
+    const isPagingCall =
+      args.problemKind !== undefined || args.offset !== undefined || args.limit !== undefined
 
     const firstRowByKey = indexFirstRowByCollectionKey(csvText, stagedMeta.containerType)
-    const resolvedLocations = await resolveCollectionLocationInputs(
-      ctx.db,
-      args.collectionLocations,
-      { mode: 'collect_problems', firstRowByKey },
-    )
+    const resolvedLocations =
+      isPagingCall &&
+      args.collectionLocations === undefined &&
+      transfer.validatedContentSha256 === actualSha256 &&
+      stagedMeta.validatedCollectionLocations !== undefined
+        ? resolveStoredCollectionLocations(ctx.db, stagedMeta.validatedCollectionLocations)
+        : await resolveCollectionLocationInputs(ctx.db, args.collectionLocations, {
+            mode: 'collect_problems',
+            firstRowByKey,
+          })
 
     const mapped = mapBulkImportTemplateCsv(csvText, {
       containerType: stagedMeta.containerType,
@@ -186,32 +194,35 @@ export const validateImportTool = defineMcpTool({
           resolvedLocations.locationNotFoundProblems.length === 0 &&
           passingSubjectsCount > 0
 
-    // Record (or clear) the validation stamp on the staged transfer row outside the rolled-back tx.
-    const nextMeta = canImport
-      ? serializeStagedBulkImportMetadata({
-          containerType: stagedMeta.containerType,
-          atomicMode: stagedMeta.atomicMode,
-          defaultStudyShortCode: stagedMeta.defaultStudyShortCode,
-          validatedByUserId: ctx.user.id,
-          validatedCollectionLocations: resolvedLocations.fingerprint,
-        })
-      : serializeStagedBulkImportMetadata({
-          containerType: stagedMeta.containerType,
-          atomicMode: stagedMeta.atomicMode,
-          defaultStudyShortCode: stagedMeta.defaultStudyShortCode,
-        })
+    // Record (or clear) the validation stamp on full validation calls only; paging calls must
+    // leave the recorded validation untouched.
+    if (!isPagingCall) {
+      const nextMeta = canImport
+        ? serializeStagedBulkImportMetadata({
+            containerType: stagedMeta.containerType,
+            atomicMode: stagedMeta.atomicMode,
+            defaultStudyShortCode: stagedMeta.defaultStudyShortCode,
+            validatedByUserId: ctx.user.id,
+            validatedCollectionLocations: resolvedLocations.fingerprint,
+          })
+        : serializeStagedBulkImportMetadata({
+            containerType: stagedMeta.containerType,
+            atomicMode: stagedMeta.atomicMode,
+            defaultStudyShortCode: stagedMeta.defaultStudyShortCode,
+          })
 
-    const stamped = await recordUploadTransferValidation(ctx.db, {
-      id: transfer.id,
-      expectedContentSha256: actualSha256,
-      validatedContentSha256: canImport ? actualSha256 : null,
-      metadata: nextMeta,
-    })
+      const stamped = await recordUploadTransferValidation(ctx.db, {
+        id: transfer.id,
+        expectedContentSha256: actualSha256,
+        validatedContentSha256: canImport ? actualSha256 : null,
+        metadata: nextMeta,
+      })
 
-    if (!stamped) {
-      throw new ValidationError(
-        'Uploaded import file was replaced or consumed while validating. Run validate_import again.',
-      )
+      if (!stamped) {
+        throw new ValidationError(
+          'Uploaded import file was replaced or consumed while validating. Run validate_import again.',
+        )
+      }
     }
 
     const { totalProblems, problemGroups } = groupValidationProblems(allProblems, {

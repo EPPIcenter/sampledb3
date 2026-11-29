@@ -14,6 +14,7 @@ import {
 } from '@sampledb/contract'
 import type { Database } from '../../db/client'
 import { ValidationError } from '../error-handler'
+import { getLocationPath } from '../locations/location-path'
 import { resolveLocationByPath, UnknownNameError } from './name-resolvers'
 
 export const DEFAULT_PROBLEMS_PER_GROUP = 5
@@ -295,6 +296,53 @@ export async function resolveCollectionLocationInputs(
     resolvedPathByKey,
     locationNotFoundProblems,
     locationNotFoundKeys,
+  }
+}
+
+/**
+ * Rebuild collection-location overrides from the recorded validation fingerprint so paging calls
+ * that omit `collectionLocations` evaluate against the same Locations without overwriting state.
+ */
+export function resolveStoredCollectionLocations(
+  db: Database,
+  fingerprint: Record<string, ValidatedCollectionLocationEntry>,
+): ResolvedCollectionLocationsResult {
+  const overrides: BulkImportCollectionOverride[] = []
+  const resolvedPathByKey = new Map<string, string>()
+
+  for (const [key, entry] of Object.entries(fingerprint)) {
+    const firstColon = key.indexOf(':')
+    const secondColon = firstColon >= 0 ? key.indexOf(':', firstColon + 1) : -1
+    if (firstColon < 0 || secondColon < 0) continue
+
+    const type = key.slice(0, firstColon) as BulkImportCollectionType
+    const identifierKind = key.slice(firstColon + 1, secondColon)
+    const value = key.slice(secondColon + 1)
+    if (!value) continue
+
+    const name = identifierKind === 'name' ? value : undefined
+    const barcode = identifierKind === 'barcode' ? value : entry.barcode
+
+    overrides.push({
+      type,
+      ...(name ? { name } : {}),
+      ...(barcode ? { barcode } : {}),
+      locationId: entry.locationId,
+    })
+
+    const resolvedPath = getLocationPath(db, entry.locationId)
+    if (resolvedPath) {
+      if (name) resolvedPathByKey.set(collectionKey(type, 'name', name), resolvedPath)
+      if (barcode) resolvedPathByKey.set(collectionKey(type, 'barcode', barcode), resolvedPath)
+    }
+  }
+
+  return {
+    overrides,
+    fingerprint,
+    resolvedPathByKey,
+    locationNotFoundProblems: [],
+    locationNotFoundKeys: new Set(),
   }
 }
 
