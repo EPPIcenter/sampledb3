@@ -76,7 +76,7 @@ To prevent new write paths from silently skipping Activity recording, two guards
 - An HTTP write-route guard fails any successful (2xx) `POST`, `PUT`, `PATCH`, or `DELETE` request that recorded no event, unless the route appears on a named exception list. Every exception must state its reason, covering routes that do not change data (validate, resolve, preflight, check, suggest), personal preference writes, `POST /api/error-logs`, `POST /api/mcp` (guarded per tool instead), and transfer uploads (which only stage a file).
 - An MCP write-tool guard fails any successful tool call marked `access = 'write'` that recorded no event. Staging-only tools (`start_import`, `validate_import`, `upload_filter_file`) are named exceptions.
 
-During incremental rollout across tickets, a shrinking `DEFERRED_ACTIVITY_ROUTES` list keeps the build green while each slice lands. Any brand-new write route fails its own test immediately unless it records an event. The final rollout ticket removes `DEFERRED_ACTIVITY_ROUTES` completely.
+During incremental rollout across tickets, a shrinking deferred route list kept the build green while each slice landed. That temporary list has been removed (#174), so every write route and MCP write tool is enforced by the test-mode guards unless listed on a named exception list.
 
 ## Role scoping and keeping security events away from MCP
 
@@ -96,7 +96,7 @@ Routine sign-in events (`auth.login_succeeded`, `auth.login_failed`, `auth.logou
 
 Because edit events keep truncated free-text values, an **Admin** must be able to remove accidental sensitive text from an event after cleaning up the underlying record.
 
-Redaction is **Admin**-only. Redacting an event replaces its stored free-text values with `"[redacted]"` and sets `redacted_at` and `redacted_by` on the row. It also records an admin-only `activity.redacted` event naming the redacted event, never the removed text. Redaction is the only modification ever made to an existing event.
+Redaction is **Admin**-only. Redacting an event replaces its stored free-text values with `"[redacted]"` and sets `redacted_at` and `redacted_by` on the row. It also records an admin-only `activity.redacted` event naming the redacted event, never the removed text. Only redaction and incrementing `count` on a grouped failed sign-in ever modify an existing event.
 
 ## Privacy and the label rule
 

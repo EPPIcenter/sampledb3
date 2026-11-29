@@ -54,7 +54,7 @@ Paths are relative to `packages/api/`, unless they start with `packages/`.
 - Follow the label rule (ADR 0013). An event may carry one record's own name or barcode as `target_label`, or inside a single-record edit's `summary`, with free-text diffs (`comment`, `description`, `notes`, `protocol`) cut to about 200 characters each. Never store a list of Subject names or barcodes, at any length.
 - Never store Subject lists, barcode lists, uploaded file contents, filter bodies, passwords, password hashes, session cookies, OAuth codes or tokens, Transfer link URLs, IP addresses, or user agents in `activity_events` or `activity_event_targets` (ADR 0013). Validate every `summary` with a strict per-action Zod schema and keep it under 4 KB.
 - Keep `security`, `settings`, and `connected_app` events restricted to admins in the web API, and never expose them on `/api/mcp` (ADR 0012, ADR 0013). Never record reads, exports, or personal preference writes.
-- When adding a non-mutating `POST` route or a staging-only MCP `write` tool that intentionally records no event, add it to the named test-guard exception list with a reason instead of bypassing the guard (ADR 0013). Do not add new routes to `DEFERRED_ACTIVITY_ROUTES`.
+- When adding a non-mutating `POST` route or a staging-only MCP `write` tool that intentionally records no event, add it to the named test-guard exception list with a reason instead of bypassing the guard (ADR 0013).
 
 ### API tests
 

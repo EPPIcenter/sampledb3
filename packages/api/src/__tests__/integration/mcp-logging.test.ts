@@ -20,6 +20,7 @@ import {
   pruneExpiredTransfers,
 } from '../../lib/transfers/transfer-service'
 import { requestContextMiddleware } from '../../middleware/request-context'
+import { activityGuardMiddleware } from '../../lib/activity/guard'
 import { createAuthRoutes } from '../../routes/auth'
 import { createMcpRoutes } from '../../routes/mcp'
 import { createOAuthRoutes } from '../../routes/oauth'
@@ -172,6 +173,7 @@ describe('Connected apps structured logging and never-log invariants (C)', () =>
       await next()
     })
     app.use('*', requestContextMiddleware())
+    app.use('*', activityGuardMiddleware())
     app.route('/api/settings', createSettingsRoutes(db))
     app.route('/api/auth', createAuthRoutes(db))
     app.route(
@@ -495,6 +497,7 @@ describe('Connected apps structured logging and never-log invariants (C)', () =>
       await next()
     })
     app.use('*', requestContextMiddleware())
+    app.use('*', activityGuardMiddleware())
     app.route(
       '/api/oauth',
       createOAuthRoutes(db, {

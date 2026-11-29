@@ -11,8 +11,6 @@ import { defineMcpTool, jsonToolResult } from '../../mcp/types'
 import { exemptCurrentRequestFromActivityGuard } from '../context'
 import {
   ACTIVITY_GUARD_EXCEPTIONS,
-  DEFERRED_ACTIVITY_MCP_TOOLS,
-  DEFERRED_ACTIVITY_ROUTES,
   MCP_WRITE_TOOL_EXCEPTIONS,
   UnrecordedActivityError,
   activityGuardMiddleware,
@@ -158,7 +156,7 @@ describe('activity test-mode guard (HTTP)', () => {
     }
   })
 
-  it('has a reason on every named exception and zero overlap with deferred routes', () => {
+  it('has a unique, non-empty reason on every named HTTP and MCP exception', () => {
     const exceptionKeys = new Set<string>()
     for (const entry of ACTIVITY_GUARD_EXCEPTIONS) {
       expect(entry.reason.trim().length).toBeGreaterThan(0)
@@ -167,20 +165,11 @@ describe('activity test-mode guard (HTTP)', () => {
       exceptionKeys.add(key)
     }
 
-    const deferredKeys = new Set<string>()
-    for (const entry of DEFERRED_ACTIVITY_ROUTES) {
-      const key = `${entry.method} ${entry.path}`
-      expect(exceptionKeys.has(key)).toBe(false)
-      expect(deferredKeys.has(key)).toBe(false)
-      deferredKeys.add(key)
-    }
-
-    const mcpExceptionNames = new Set(MCP_WRITE_TOOL_EXCEPTIONS.map((e) => e.tool))
+    const mcpExceptionNames = new Set<string>()
     for (const entry of MCP_WRITE_TOOL_EXCEPTIONS) {
       expect(entry.reason.trim().length).toBeGreaterThan(0)
-    }
-    for (const tool of DEFERRED_ACTIVITY_MCP_TOOLS) {
-      expect(mcpExceptionNames.has(tool)).toBe(false)
+      expect(mcpExceptionNames.has(entry.tool)).toBe(false)
+      mcpExceptionNames.add(entry.tool)
     }
   })
 })

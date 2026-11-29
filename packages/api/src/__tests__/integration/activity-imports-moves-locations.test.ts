@@ -17,8 +17,8 @@ import {
   users,
 } from '../../db/schema'
 import {
-  DEFERRED_ACTIVITY_MCP_TOOLS,
-  DEFERRED_ACTIVITY_ROUTES,
+  ACTIVITY_GUARD_EXCEPTIONS,
+  MCP_WRITE_TOOL_EXCEPTIONS,
 } from '../../lib/activity/guard'
 import { setContainerDefaults } from '../../lib/settings'
 import { checkSpecimenRegistration, registerSpecimens } from '../../lib/specimen-registration'
@@ -197,10 +197,10 @@ describe('Activity events for imports, moves, single Specimen registration, and 
     ctx.cleanup()
   })
 
-  describe('deferred route and MCP tool lists', () => {
-    it('removes all #170 HTTP routes and MCP tools from the deferred lists', () => {
-      const deferredRouteKeys = new Set(DEFERRED_ACTIVITY_ROUTES.map((r) => `${r.method} ${r.path}`))
-      for (const expectedRemoved of [
+  describe('activity guard coverage', () => {
+    it('does not exempt any #170 HTTP routes or MCP write tools', () => {
+      const exceptionRouteKeys = new Set(ACTIVITY_GUARD_EXCEPTIONS.map((r) => `${r.method} ${r.path}`))
+      for (const instrumented of [
         'POST /api/imports/bulk-combined',
         'POST /api/specimens/bulk',
         'POST /api/subjects/bulk',
@@ -212,11 +212,12 @@ describe('Activity events for imports, moves, single Specimen registration, and 
         'POST /api/collections/sheets/move',
         'POST /api/locations',
       ]) {
-        expect(deferredRouteKeys.has(expectedRemoved)).toBe(false)
+        expect(exceptionRouteKeys.has(instrumented)).toBe(false)
       }
 
-      expect(DEFERRED_ACTIVITY_MCP_TOOLS).not.toContain('import')
-      expect(DEFERRED_ACTIVITY_MCP_TOOLS).not.toContain('create_location')
+      const mcpExceptions = new Set(MCP_WRITE_TOOL_EXCEPTIONS.map((e) => e.tool))
+      expect(mcpExceptions.has('import')).toBe(false)
+      expect(mcpExceptions.has('create_location')).toBe(false)
     })
   })
 

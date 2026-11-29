@@ -54,6 +54,7 @@ import { setupTestDatabase, cleanupTestDatabase } from '../helpers/db-setup'
 import { setRequestDatabase } from '../../lib/db-context'
 import { utcNow } from '../../lib/datetime'
 import { Hono } from 'hono'
+import { activityGuardMiddleware } from '../../lib/activity/guard'
 
 describe('Record authorship across write paths (#164)', () => {
   let ctx: AuthenticatedRouteTestContext
@@ -753,6 +754,7 @@ describe('Record authorship across write paths (#164)', () => {
         setRequestDatabase(c, setup.db)
         await next()
       })
+      app.use('*', activityGuardMiddleware())
       app.route('/api/setup', createSetupRoutes(setup.db))
       const res = await app.request('/api/setup/initialize', {
         method: 'POST',

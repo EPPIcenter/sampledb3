@@ -1,14 +1,12 @@
 /**
- * Test-mode coverage guards for HTTP write routes and MCP `write` tools (#166, #169).
+ * Test-mode coverage guards for HTTP write routes and MCP `write` tools (#166, #169, #174).
  *
  * When `NODE_ENV === 'test'`:
  * - Every successful (2xx) POST/PUT/PATCH/DELETE HTTP route must record an Activity event
- *   unless listed in `ACTIVITY_GUARD_EXCEPTIONS` (permanent, with reason) or
- *   `DEFERRED_ACTIVITY_ROUTES` (temporary rollout list shrunk by #170, #172, #173 and
- *   removed by #174).
+ *   unless listed in `ACTIVITY_GUARD_EXCEPTIONS` (permanent, with reason) or explicitly
+ *   exempted per request via `exemptCurrentRequestFromActivityGuard`.
  * - Every successful (`!result.isError`) MCP tool marked `access: 'write'` must record an
- *   Activity event unless listed in `MCP_WRITE_TOOL_EXCEPTIONS` or
- *   `DEFERRED_ACTIVITY_MCP_TOOLS`.
+ *   Activity event unless listed in `MCP_WRITE_TOOL_EXCEPTIONS` or exempted per request.
  *
  * Outside `NODE_ENV === 'test'`, both guards are no-ops.
  */
@@ -25,11 +23,6 @@ export interface ActivityGuardException {
   method: WriteHttpMethod
   path: string
   reason: string
-}
-
-export interface DeferredActivityRoute {
-  method: WriteHttpMethod
-  path: string
 }
 
 export interface McpWriteToolException {
@@ -210,16 +203,6 @@ export const ACTIVITY_GUARD_EXCEPTIONS: readonly ActivityGuardException[] = [
 ] as const
 
 /**
- * Temporary rollout list of existing HTTP write routes that have not yet been wired to
- * `recordActivity` / `withActivityScope`. Grouped by the ticket responsible for removing
- * each entry. Ticket #174 deletes this list once empty.
- *
- * Brand-new write routes must NEVER be added here; they must record an Activity event.
- */
-export const DEFERRED_ACTIVITY_ROUTES: readonly DeferredActivityRoute[] = [
-] as const
-
-/**
  * Permanent named exceptions for MCP tools marked `access: 'write'` (#166 "Testing decisions").
  */
 export const MCP_WRITE_TOOL_EXCEPTIONS: readonly McpWriteToolException[] = [
@@ -237,12 +220,6 @@ export const MCP_WRITE_TOOL_EXCEPTIONS: readonly McpWriteToolException[] = [
   },
 ] as const
 
-/**
- * Temporary rollout list of existing MCP `write` tools not yet wired to `recordActivity`.
- * All #170 MCP write tools (`import`, `create_location`) are wired; #174 deletes this list.
- */
-export const DEFERRED_ACTIVITY_MCP_TOOLS: readonly string[] = [] as const
-
 function normalizeRoutePath(routePath: string): string {
   if (routePath.length > 1 && routePath.endsWith('/')) {
     return routePath.replace(/\/+$/, '')
@@ -257,11 +234,7 @@ function routeKey(method: string, path: string): string {
 const exceptionRouteKeys = new Set(
   ACTIVITY_GUARD_EXCEPTIONS.map((entry) => routeKey(entry.method, entry.path)),
 )
-const deferredRouteKeys = new Set(
-  DEFERRED_ACTIVITY_ROUTES.map((entry) => routeKey(entry.method, entry.path)),
-)
 const mcpExceptionTools = new Set(MCP_WRITE_TOOL_EXCEPTIONS.map((entry) => entry.tool))
-const deferredMcpTools = new Set<string>(DEFERRED_ACTIVITY_MCP_TOOLS)
 
 function checkHttpWriteRecorded(c: Context): void {
   const method = c.req.method.toUpperCase()
@@ -279,7 +252,7 @@ function checkHttpWriteRecorded(c: Context): void {
 
   const matchedRoute = normalizeRoutePath(c.req.routePath)
   const key = routeKey(method, matchedRoute)
-  if (exceptionRouteKeys.has(key) || deferredRouteKeys.has(key)) {
+  if (exceptionRouteKeys.has(key)) {
     return
   }
 
@@ -347,7 +320,7 @@ export async function runWithMcpGuardCapture<T>(fn: () => Promise<T>): Promise<T
 /**
  * Called by `runToolHandler` after a tool with `access: 'write'` succeeds (`!result.isError`).
  * Throws `UnrecordedActivityError` in `NODE_ENV === 'test'` if no Activity event was recorded
- * and the tool is not on `MCP_WRITE_TOOL_EXCEPTIONS` or `DEFERRED_ACTIVITY_MCP_TOOLS`.
+ * and the tool is not on `MCP_WRITE_TOOL_EXCEPTIONS`.
  */
 export function assertMcpWriteToolRecordedActivity(
   toolName: string,
@@ -362,7 +335,7 @@ export function assertMcpWriteToolRecordedActivity(
     return
   }
 
-  if (mcpExceptionTools.has(toolName) || deferredMcpTools.has(toolName)) {
+  if (mcpExceptionTools.has(toolName)) {
     return
   }
 

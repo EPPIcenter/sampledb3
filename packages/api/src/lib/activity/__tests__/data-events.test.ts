@@ -43,7 +43,7 @@ import { createStudiesRoutes } from '../../../routes/studies'
 import { createSubjectsRoutes } from '../../../routes/subjects'
 import { createTagsRoutes } from '../../../routes/tags'
 import { createUnitsRoutes } from '../../../routes/units'
-import { DEFERRED_ACTIVITY_ROUTES } from '../guard'
+import { ACTIVITY_GUARD_EXCEPTIONS } from '../guard'
 import { REDACTED_PLACEHOLDER } from '../redaction'
 import { MAX_DELETE_CASCADE_TARGETS, MAX_FREE_TEXT_PREVIEW_LENGTH } from '../types'
 
@@ -1085,10 +1085,10 @@ describe('Activity events for data edits, deletes, reference data, and redaction
     })
   })
 
-  describe('DEFERRED_ACTIVITY_ROUTES cleanup', () => {
-    it('contains none of the #172 instrumented routes', () => {
-      const deferredKeys = new Set(DEFERRED_ACTIVITY_ROUTES.map((r) => `${r.method} ${r.path}`))
-      const removedBy172 = [
+  describe('activity guard coverage', () => {
+    it('does not exempt any of the #172 instrumented routes', () => {
+      const exceptionKeys = new Set(ACTIVITY_GUARD_EXCEPTIONS.map((r) => `${r.method} ${r.path}`))
+      const instrumentedBy172 = [
         'POST /api/studies',
         'PUT /api/studies/:id',
         'DELETE /api/studies/:id',
@@ -1147,8 +1147,8 @@ describe('Activity events for data edits, deletes, reference data, and redaction
         'DELETE /api/units/:id',
       ]
 
-      for (const key of removedBy172) {
-        expect(deferredKeys.has(key)).toBe(false)
+      for (const key of instrumentedBy172) {
+        expect(exceptionKeys.has(key)).toBe(false)
       }
     })
   })

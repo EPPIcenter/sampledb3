@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { createTestClient, loginAndGetCookie, authenticatedRequest, extractSessionId, createAuthenticatedClientWrapper } from '../../__tests__/helpers/test-client'
 import { Hono } from 'hono'
 import { createAuthRoutes } from '../auth'
+import { activityGuardMiddleware } from '../../lib/activity/guard'
 import { handleRouteError } from '../../lib/error-handler'
 import { utcNow } from '../../lib/datetime'
 import { setupTestDatabase, cleanupTestDatabase } from '../../__tests__/helpers/db-setup'
@@ -47,6 +48,7 @@ describe('Auth API', () => {
       c.set('db', testDb)
       return next()
     })
+    app.use('*', activityGuardMiddleware())
     app.onError((err, c) => handleRouteError(err, c))
     app.route('/api/auth', authRoutes)
 

@@ -1,7 +1,8 @@
 /**
  * Admin-only redaction of free-text values stored in an Activity event's summary (#166, #172).
  *
- * Redaction is the ONLY path that ever updates an existing `activity_events` row:
+ * Aside from incrementing `count` on grouped failed sign-ins, redaction is the only path
+ * that ever updates an existing `activity_events` row:
  * - replaces free-text values in `summary` with `"[redacted]"`
  * - sets `redacted_at` and `redacted_by`
  * - records an admin-only `activity.redacted` event (category `security`) that never
