@@ -6,7 +6,6 @@ import {
   type ActivityCategoryWire,
   type ActivityChannelWire,
   type ActivityOutcomeWire,
-  type RecentActivityWire,
 } from '@sampledb/contract/wire'
 import type { Database } from '../db/client'
 import { createAuthMiddleware } from '../middleware/auth'
@@ -18,6 +17,7 @@ import {
   getRecordHistory,
   isValidActivityEntityType,
   listActivityEvents,
+  listRecentActivityEvents,
 } from '../lib/activity/query'
 import { registerActivityRedactionRoutes } from './activity-redaction'
 
@@ -194,18 +194,11 @@ export function createActivityRoutes(database: Database): Hono {
         : 10
 
       const user = c.get('user')
-      const result = await listActivityEvents(database, {
-        allowAdminCategories: false,
-        includeRedactable: user?.role === 'admin',
-        page: 1,
+      const payload = await listRecentActivityEvents(database, {
         limit,
         maxLimit: MAX_RECENT_ACTIVITY,
+        includeRedactable: user?.role === 'admin',
       })
-
-      const payload: RecentActivityWire = {
-        events: result.events,
-        ...(result.trackingStartedAt ? { trackingStartedAt: result.trackingStartedAt } : {}),
-      }
 
       return c.json(payload)
     } catch (error) {

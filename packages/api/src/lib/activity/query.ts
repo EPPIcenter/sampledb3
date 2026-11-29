@@ -21,6 +21,7 @@ import {
   type ActivityListWire,
   type ActivityOutcomeWire,
   type ActivityPaginationWire,
+  type RecentActivityWire,
   type RecordHistoryWire,
 } from '@sampledb/contract/wire'
 import type { Database } from '../../db/client'
@@ -109,6 +110,13 @@ export interface ActivityListQueryOptions {
   dateFrom?: string
   /** Inclusive upper bound: YYYY-MM-DD (includes whole day) or full timestamp. */
   dateTo?: string
+}
+
+export interface RecentActivityQueryOptions {
+  limit?: number
+  maxLimit?: number
+  /** Emit admin-only `redactable` boolean on each event (ADR 0005). */
+  includeRedactable?: boolean
 }
 
 export interface RecordHistoryQueryOptions {
@@ -672,6 +680,38 @@ export async function listActivityEvents(
   return {
     events,
     pagination: buildPagination(page, limit, total),
+    ...(trackingStartedAt ? { trackingStartedAt } : {}),
+  }
+}
+
+/**
+ * Fetch the newest public Activity events for the Dashboard card without running a `COUNT(*)` query.
+ * Always scoped to `PUBLIC_ACTIVITY_CATEGORIES` for every role so operational work is not drowned
+ * out by sign-ins.
+ */
+export async function listRecentActivityEvents(
+  db: Database,
+  options: RecentActivityQueryOptions = {},
+): Promise<RecentActivityWire> {
+  const maxLimit = options.maxLimit ?? MAX_ACTIVITY_PAGE_SIZE
+  const limit = Math.min(Math.max(1, options.limit ?? 10), maxLimit)
+
+  const [trackingStartedAt, rows] = await Promise.all([
+    getActivityTrackingStartedAt(db).then((v) => v ?? undefined),
+    db
+      .select()
+      .from(activityEvents)
+      .where(inArray(activityEvents.category, [...PUBLIC_ACTIVITY_CATEGORIES]))
+      .orderBy(desc(activityEvents.occurredAt), desc(activityEvents.id))
+      .limit(limit),
+  ])
+
+  const events = await mapEventRowsToWire(db, rows, {
+    includeRedactable: options.includeRedactable,
+  })
+
+  return {
+    events,
     ...(trackingStartedAt ? { trackingStartedAt } : {}),
   }
 }

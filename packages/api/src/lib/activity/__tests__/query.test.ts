@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import type { Database as SQLiteDatabase } from 'bun:sqlite'
 import type { Database } from '../../../db/client'
 import { setupTestDatabase, cleanupTestDatabase } from '../../../__tests__/helpers/db-setup'
-import { getRecordHistory, listActivityEvents } from '../query'
+import { getRecordHistory, listActivityEvents, listRecentActivityEvents } from '../query'
 import { recordActivity } from '../recorder'
 
 function explainPlanLines(
@@ -231,5 +231,33 @@ describe('Activity query plans (S1)', () => {
 
     const importEvent = adminList.events.find((e) => e.id === multiStudyImport.eventId)
     expect(importEvent?.target).toEqual({ label: 'batch.csv' })
+  })
+
+  it('skips COUNT(*) when fetching recent activity events for the dashboard (Finding 5)', async () => {
+    await recordActivity(db, {
+      action: 'auth.login_succeeded',
+      summary: { method: 'password' },
+      occurredAt: '2026-11-30 12:00:00',
+    })
+    const latestPublic = await recordActivity(db, {
+      action: 'container.updated',
+      targetType: 'container',
+      targetId: 777,
+      targetLabel: 'MT-777',
+      summary: { changes: { comment: { from: 'a', to: 'b' } } },
+      occurredAt: '2026-11-30 11:00:00',
+    })
+
+    const { result, queries } = await captureExecutedQueries(sqlite, () =>
+      listRecentActivityEvents(db, { limit: 5, maxLimit: 50, includeRedactable: true }),
+    )
+
+    expect(result.events).toHaveLength(5)
+    expect(result.events[0]?.id).toBe(latestPublic.eventId)
+    expect(result.events[0]?.redactable).toBe(true)
+    expect(result.events.some((e) => e.category === 'security')).toBe(false)
+
+    const countQueries = queries.filter((q) => /COUNT\s*\(/i.test(q.sql))
+    expect(countQueries).toEqual([])
   })
 })
