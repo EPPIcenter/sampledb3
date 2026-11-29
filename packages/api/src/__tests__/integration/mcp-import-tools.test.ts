@@ -659,6 +659,80 @@ describe('MCP import tools', () => {
         .get()
       expect(transferRow?.validatedContentSha256).toBeNull()
     })
+
+    it('reports both template mapping errors and server-side validation problems together and keeps canImport false even in per_subject mode', async () => {
+      ctx = await setupMcpTest({
+        mcpOptions: { publicOrigin: TEST_ORIGIN },
+        seed: async ({ db }) => {
+          await seedImportFixtures(db)
+        },
+      })
+
+      for (const atomicMode of ['full_file', 'per_subject'] as const) {
+        const startRes = await ctx.client.callTool({
+          name: 'start_import',
+          arguments: {
+            containerType: 'micronix_tube',
+            defaultStudyShortCode: 'ALPHA',
+            atomicMode,
+          },
+        })
+        const { importId, uploadUrl } = parseToolJson(
+          startRes as { content: Array<{ type: string; text?: string }> },
+        ) as { importId: string; uploadUrl: string }
+
+        const csv = [
+          'subject_name,specimen_type_name,collection_date,plate_name,barcode,position',
+          // Row 2: template error (missing barcode)
+          'SUB-TEMPLATE-ERR,Plasma,2025-03-01,PLATE-01,,A01',
+          // Row 3: maps cleanly, fails server-side validation (unknown specimen type)
+          'SUB-SERVER-ERR,Plzma,2025-03-01,PLATE-01,BC-C8-1,A02',
+          // Row 4: completely valid subject (even in per_subject mode, template error blocks import)
+          'SUB-VALID,Plasma,2025-03-01,PLATE-01,BC-C8-2,A03',
+        ].join('\n')
+
+        expect((await uploadCsvToLink(ctx.app, uploadUrl, csv)).status).toBe(200)
+
+        const valRes = await ctx.client.callTool({
+          name: 'validate_import',
+          arguments: { importId },
+        })
+        expect(valRes.isError).not.toBe(true)
+        const val = parseToolJson(
+          valRes as { content: Array<{ type: string; text?: string }> },
+        ) as {
+          valid: boolean
+          canImport: boolean
+          totalProblems: number
+          problemGroups: Array<{
+            kind: string
+            count: number
+            problems: Array<{ row?: number; value?: string; suggestions?: string[] }>
+          }>
+        }
+
+        expect(val.valid).toBe(false)
+        expect(val.canImport).toBe(false)
+        expect(val.totalProblems).toBe(2)
+
+        const kinds = val.problemGroups.map((g) => g.kind).sort()
+        expect(kinds).toEqual(['missing_required_value', 'unknown_specimen_type'])
+
+        const serverGroup = val.problemGroups.find((g) => g.kind === 'unknown_specimen_type')
+        expect(serverGroup?.problems[0]).toMatchObject({
+          row: 3,
+          value: 'Plzma',
+          suggestions: expect.arrayContaining(['Plasma']),
+        })
+
+        // Importing a file that had template errors must be refused
+        const importRes = await ctx.client.callTool({
+          name: 'import',
+          arguments: { importId },
+        })
+        expect(importRes.isError).toBe(true)
+      }
+    })
   })
 
   describe('import tool, hash guard, permission prompt metadata, and viewer gating', () => {

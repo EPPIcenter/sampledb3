@@ -160,9 +160,14 @@ export const validateImportTool = defineMcpTool({
           message: err.message,
         })
       }
-    } else {
-      const serverResult = await validateBulkCombinedRequest(ctx.db, mapped.validateRequest)
-      summary = serverResult.summary
+    }
+
+    const validateRequest = mapped.ok ? mapped.validateRequest : mapped.partialValidateRequest
+    if (validateRequest && validateRequest.subjects.length > 0) {
+      const serverResult = await validateBulkCombinedRequest(ctx.db, validateRequest)
+      if (mapped.ok) {
+        summary = serverResult.summary
+      }
 
       for (const err of serverResult.errors) {
         if (

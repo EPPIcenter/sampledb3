@@ -262,6 +262,8 @@ export type MapBulkImportTemplateResult =
   | {
       ok: false
       errors: BulkImportTemplateError[]
+      /** Rows that mapped cleanly despite errors on other rows, for combined server-side validation. */
+      partialValidateRequest?: BulkCombinedValidateRequest
       collections: BulkImportCollectionRef[]
       fileRows: number[]
     }
@@ -560,21 +562,31 @@ export function mapBulkImportTemplateCsv(
     })
   }
 
+  const mappedSubjects = Array.from(subjectMap.values())
+  const validateRequest: BulkCombinedValidateRequest | undefined =
+    mappedSubjects.length > 0
+      ? {
+          ...(defaultStudy ? { studyShortCode: defaultStudy } : {}),
+          atomicMode,
+          subjects: mappedSubjects,
+        }
+      : undefined
+
   if (errors.length > 0) {
     errors.sort((a, b) => (a.rowIndex ?? 0) - (b.rowIndex ?? 0))
-    return { ok: false, errors, collections, fileRows }
-  }
-
-  const validateRequest: BulkCombinedValidateRequest = {
-    ...(defaultStudy ? { studyShortCode: defaultStudy } : {}),
-    atomicMode,
-    subjects: Array.from(subjectMap.values()),
+    return {
+      ok: false,
+      errors,
+      ...(validateRequest ? { partialValidateRequest: validateRequest } : {}),
+      collections,
+      fileRows,
+    }
   }
 
   return {
     ok: true,
-    validateRequest,
-    importRequest: toBulkCombinedImportRequest(validateRequest),
+    validateRequest: validateRequest!,
+    importRequest: toBulkCombinedImportRequest(validateRequest!),
     collections,
     fileRows,
   }

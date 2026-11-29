@@ -734,5 +734,53 @@ describe('mapBulkImportTemplateCsv — container types and collections', () => {
         message: 'Missing required value: study_short_code',
       },
     ])
+    expect(result.partialValidateRequest).toBeUndefined()
+  })
+
+  it('returns partialValidateRequest with rows that mapped cleanly alongside template errors', () => {
+    const csv = [
+      'study_short_code,subject_name,specimen_type_name,plate_name,barcode,position',
+      'ST1,S-BAD,Plasma,PLATE-1,,A01',
+      'ST1,S-MAPPED,UnknownType,PLATE-1,BC-002,A02',
+    ].join('\n')
+
+    const result = mapBulkImportTemplateCsv(csv, {
+      containerType: 'micronix_tube',
+      atomicMode: 'per_subject',
+    })
+    expect(result.ok).toBe(false)
+    if (result.ok) return
+    expect(result.errors).toEqual([
+      {
+        kind: 'missing_required_value',
+        rowIndex: 2,
+        column: 'barcode',
+        message: 'Missing required value: barcode',
+      },
+    ])
+    expect(result.partialValidateRequest).toEqual({
+      atomicMode: 'per_subject',
+      subjects: [
+        {
+          studyShortCode: 'ST1',
+          subjectName: 'S-MAPPED',
+          specimens: [
+            {
+              specimenTypeName: 'UnknownType',
+              rowIndex: 3,
+              container: {
+                containerType: 'micronix_tube',
+                barcode: 'BC-002',
+                collection: {
+                  type: 'micronix_plate',
+                  name: 'PLATE-1',
+                  position: 'A02',
+                },
+              },
+            },
+          ],
+        },
+      ],
+    })
   })
 })
