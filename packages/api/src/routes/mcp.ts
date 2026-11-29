@@ -19,7 +19,10 @@ import {
 import { getDefaultMcpTools, registerMcpToolsForConnection } from '../lib/mcp/tools'
 import type { McpConnectionContext, McpToolDefinition } from '../lib/mcp/types'
 import { isConnectedAppsEnabled } from '../lib/settings'
-import { resolveTransferStagingDir } from '../lib/transfers/transfer-service'
+import {
+  resolveTransferMaxUploadBytes,
+  resolveTransferStagingDir,
+} from '../lib/transfers/transfer-service'
 import { rateLimit } from '../middleware/rate-limit'
 
 const API_VERSION = '1.1.0'
@@ -42,6 +45,8 @@ export interface CreateMcpRoutesOptions {
   publicOrigin?: string | (() => string | null)
   /** Directory where staged transfer files are stored (defaults to `<db dir>/transfers`). */
   stagingDir?: string
+  /** Maximum uploaded file size in bytes (defaults to `TRANSFER_MAX_UPLOAD_BYTES` or 10 MiB). */
+  maxUploadBytes?: number | (() => number)
 }
 
 function resolveInstanceName(explicit?: string): string {
@@ -68,6 +73,12 @@ export function createMcpRoutes(database: Database, options: CreateMcpRoutesOpti
         ? () => normalizePublicOrigin(explicitPublicOrigin)
         : getPublicOrigin
   const stagingDir = options.stagingDir ?? resolveTransferStagingDir()
+  const getMaxUploadBytes =
+    typeof options.maxUploadBytes === 'function'
+      ? options.maxUploadBytes
+      : options.maxUploadBytes !== undefined
+        ? () => resolveTransferMaxUploadBytes(options.maxUploadBytes as number)
+        : () => resolveTransferMaxUploadBytes()
 
   const registeredTools: readonly McpToolDefinition[] = [
     ...(options.tools ?? getDefaultMcpTools()),
@@ -149,6 +160,7 @@ export function createMcpRoutes(database: Database, options: CreateMcpRoutesOpti
         instance,
         publicOrigin,
         stagingDir,
+        maxUploadBytes: getMaxUploadBytes(),
         now: getNow,
       }
 

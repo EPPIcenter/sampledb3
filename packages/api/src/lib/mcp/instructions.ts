@@ -16,7 +16,7 @@ export const MCP_SERVER_INSTRUCTIONS = [
   'Transfer links:',
   '- Large exports and import files move via short-lived, single-file transfer links (no cookie or bearer header needed) so bulk file contents never pass through the model.',
   '- For exports (export_containers, export_specimens, export_inventory), the tool returns a downloadUrl (valid 10 minutes) and fileName. Fetch it directly to the user\'s disk with a plain download command such as `curl -fsSL "<downloadUrl>" -o "<fileName>"`.',
-  '- For uploads (Export filter files and bulk import CSVs), send the local file directly to the returned upload link instead of pasting rows into tool calls.',
+  '- For uploads (Export filter files via upload_filter_file and bulk import CSVs), send the local file directly with `curl -fsSL -X PUT --data-binary "@<path>" "<uploadUrl>"` (valid 30 minutes; uploading again replaces the file) instead of pasting rows into tool calls, then pass filterFileRef to count_containers, preview_containers, or export_containers.',
   '',
   'Import workflow:',
   '- Import files must match the bulk import template CSV. Call describe_import_format and lookup tools first, then start_import -> upload CSV -> validate_import -> import.',

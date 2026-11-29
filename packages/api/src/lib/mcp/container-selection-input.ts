@@ -1,4 +1,9 @@
-import { EXPORT_ENTRY_COLUMNS } from '@sampledb/contract'
+import {
+  EXPORT_ENTRY_COLUMNS,
+  parseBarcodeExportFilterCsv,
+  parseMultiStudyExportFilterCsv,
+  parseSingleStudyExportFilterCsv,
+} from '@sampledb/contract'
 import { z } from 'zod'
 import type { Database } from '../../db/client'
 import { ValidationError } from '../error-handler'
@@ -8,6 +13,7 @@ import type {
   ContainerExportSelectionSummary,
   MultiStudyExportEntry,
 } from '../export/types'
+import { readOwnedUploadTransfer } from '../transfers/transfer-service'
 import { findClosestMatches } from './closest-matches'
 import {
   resolveLocationByPath,
@@ -117,11 +123,21 @@ export const containerSelectionInputSchema = z.discriminatedUnion('kind', [
       .string()
       .min(1)
       .optional()
-      .describe('Optional default Study short code for entries that omit studyShortCode.'),
+      .describe(
+        'Optional default Study short code for inline entries or a single-study Export filter file (subject_name column without study_short_code).',
+      ),
     subjects: z
       .array(subjectSelectionEntryInputSchema)
+      .optional()
       .describe(
-        `Inline Subject list (1 to ${MAX_INLINE_SELECTION_ENTRIES} entries; list a Subject multiple times for multiple visits). For larger lists, upload an Export filter file with upload_filter_file.`,
+        `Inline Subject list (1 to ${MAX_INLINE_SELECTION_ENTRIES} entries; list a Subject multiple times for multiple visits). Mutually exclusive with filterFileRef. For larger lists, upload an Export filter file with upload_filter_file.`,
+      ),
+    filterFileRef: z
+      .string()
+      .min(1)
+      .optional()
+      .describe(
+        'Reference returned by upload_filter_file after uploading a Subject Export filter CSV (mutually exclusive with subjects; no 500-entry cap).',
       ),
     dateTolerance: z
       .number()
@@ -137,8 +153,16 @@ export const containerSelectionInputSchema = z.discriminatedUnion('kind', [
     kind: z.literal('micronix_barcodes'),
     barcodes: z
       .array(z.string().min(1))
+      .optional()
       .describe(
-        `Inline micronix tube barcode list (1 to ${MAX_INLINE_SELECTION_ENTRIES} entries). Takes no filters. For larger lists, upload an Export filter file with upload_filter_file.`,
+        `Inline micronix tube barcode list (1 to ${MAX_INLINE_SELECTION_ENTRIES} entries). Takes no filters. Mutually exclusive with filterFileRef. For larger lists, upload an Export filter file with upload_filter_file.`,
+      ),
+    filterFileRef: z
+      .string()
+      .min(1)
+      .optional()
+      .describe(
+        'Reference returned by upload_filter_file after uploading a barcode Export filter CSV (mutually exclusive with barcodes; takes no filters; no 500-entry cap).',
       ),
   }),
 ])
@@ -257,15 +281,98 @@ async function resolveMcpSelectionFilters(
   return resolved
 }
 
+export interface ResolveMcpSelectionTransferContext {
+  userId: number
+  connectedAppId: string
+  stagingDir: string
+  now?: Date
+}
+
+function decodeUtf8Csv(content: Buffer): string {
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(content)
+  } catch {
+    throw new ValidationError('Export filter file must be valid UTF-8 CSV text.')
+  }
+}
+
+async function readExportFilterCsvText(
+  db: Database,
+  filterFileRef: string,
+  transferCtx: ResolveMcpSelectionTransferContext | undefined,
+): Promise<string> {
+  if (!transferCtx) {
+    throw new ValidationError('Transfer context is unavailable; cannot resolve filterFileRef.')
+  }
+  const { content } = await readOwnedUploadTransfer(db, {
+    id: filterFileRef.trim(),
+    userId: transferCtx.userId,
+    connectedAppId: transferCtx.connectedAppId,
+    purpose: 'export_filter',
+    stagingDir: transferCtx.stagingDir,
+    now: transferCtx.now,
+  })
+  return decodeUtf8Csv(content)
+}
+
+interface RawSubjectEntry {
+  studyShortCode?: string
+  subjectName: string
+  collectionDate?: string
+  dateFrom?: string
+  dateTo?: string
+}
+
+function parseSubjectFilterCsvToRawEntries(
+  csvText: string,
+  hasDefaultStudyCode: boolean,
+): RawSubjectEntry[] {
+  try {
+    const rows = parseMultiStudyExportFilterCsv(csvText)
+    return rows.map((row) => ({
+      studyShortCode: row.study_short_code,
+      subjectName: row.subject_name,
+      collectionDate: row.collection_date,
+      dateFrom: row.date_from,
+      dateTo: row.date_to,
+    }))
+  } catch (multiErr) {
+    const message = multiErr instanceof Error ? multiErr.message : String(multiErr)
+    const missingStudyCol = message === 'CSV must contain a "study_short_code" column'
+    if (missingStudyCol && hasDefaultStudyCode) {
+      try {
+        const singleRows = parseSingleStudyExportFilterCsv(csvText)
+        return singleRows.map((row) => ({
+          subjectName: row.subject_name,
+          collectionDate: row.collection_date,
+          dateFrom: row.date_from,
+          dateTo: row.date_to,
+        }))
+      } catch (singleErr) {
+        const singleMsg = singleErr instanceof Error ? singleErr.message : String(singleErr)
+        throw new ValidationError(`Invalid Export filter file: ${singleMsg}`)
+      }
+    }
+    if (missingStudyCol) {
+      throw new ValidationError(
+        `Invalid Export filter file: ${message} (or provide studyShortCode on the selection).`,
+      )
+    }
+    throw new ValidationError(`Invalid Export filter file: ${message}`)
+  }
+}
+
 /**
  * Resolve an MCP `ContainerSelectionInput` (using Study short codes, specimen type names,
- * Tag names, and Location paths) into a `ContainerExportSelection` ready for the Container
- * export runners. Fails with `UnknownNameError` (with closest matches) on unknown names, or
- * `ValidationError` on invalid list sizes or malformed entries.
+ * Tag names, Location paths, or an uploaded Export filter file reference) into a
+ * `ContainerExportSelection` ready for the Container export runners. Fails with `UnknownNameError`
+ * (with closest matches) on unknown names, or `ValidationError` on invalid list sizes,
+ * invalid/expired/unowned references, or malformed CSV entries.
  */
 export async function resolveMcpContainerSelection(
   db: Database,
   input: ContainerSelectionInput,
+  transferCtx?: ResolveMcpSelectionTransferContext,
 ): Promise<ContainerExportSelection> {
   switch (input.kind) {
     case 'study': {
@@ -279,13 +386,30 @@ export async function resolveMcpContainerSelection(
     }
 
     case 'subjects': {
-      if (input.subjects.length === 0) {
-        throw new ValidationError('subjects must contain at least one Subject entry.')
+      const hasInline = input.subjects !== undefined
+      const hasFile = input.filterFileRef !== undefined
+      if (hasInline && hasFile) {
+        throw new ValidationError('Specify either subjects or filterFileRef, not both.')
       }
-      if (input.subjects.length > MAX_INLINE_SELECTION_ENTRIES) {
-        throw new ValidationError(
-          `Inline subject lists are limited to ${MAX_INLINE_SELECTION_ENTRIES} entries (received ${input.subjects.length}). Upload an Export filter file with upload_filter_file for larger lists.`,
-        )
+      if (!hasInline && !hasFile) {
+        throw new ValidationError('Specify either subjects or filterFileRef.')
+      }
+
+      let rawEntries: RawSubjectEntry[]
+      if (hasFile) {
+        const csvText = await readExportFilterCsvText(db, input.filterFileRef!, transferCtx)
+        rawEntries = parseSubjectFilterCsvToRawEntries(csvText, input.studyShortCode !== undefined)
+      } else {
+        const inlineSubjects = input.subjects!
+        if (inlineSubjects.length === 0) {
+          throw new ValidationError('subjects must contain at least one Subject entry.')
+        }
+        if (inlineSubjects.length > MAX_INLINE_SELECTION_ENTRIES) {
+          throw new ValidationError(
+            `Inline subject lists are limited to ${MAX_INLINE_SELECTION_ENTRIES} entries (received ${inlineSubjects.length}). Upload an Export filter file with upload_filter_file for larger lists.`,
+          )
+        }
+        rawEntries = inlineSubjects
       }
 
       const studyCodeCache = new Map<string, string>()
@@ -302,7 +426,7 @@ export async function resolveMcpContainerSelection(
         input.studyShortCode !== undefined ? await resolveStudyCode(input.studyShortCode) : undefined
 
       const entries: MultiStudyExportEntry[] = []
-      for (const item of input.subjects) {
+      for (const item of rawEntries) {
         const subjectName = item.subjectName.trim()
         if (subjectName.length === 0) {
           throw new ValidationError('Each Subject entry must have a non-empty subjectName.')
@@ -346,18 +470,39 @@ export async function resolveMcpContainerSelection(
     }
 
     case 'micronix_barcodes': {
-      if (input.barcodes.length === 0) {
-        throw new ValidationError('barcodes must contain at least one micronix barcode.')
+      const hasInline = input.barcodes !== undefined
+      const hasFile = input.filterFileRef !== undefined
+      if (hasInline && hasFile) {
+        throw new ValidationError('Specify either barcodes or filterFileRef, not both.')
       }
-      if (input.barcodes.length > MAX_INLINE_SELECTION_ENTRIES) {
-        throw new ValidationError(
-          `Inline barcode lists are limited to ${MAX_INLINE_SELECTION_ENTRIES} entries (received ${input.barcodes.length}). Upload an Export filter file with upload_filter_file for larger lists.`,
-        )
+      if (!hasInline && !hasFile) {
+        throw new ValidationError('Specify either barcodes or filterFileRef.')
       }
 
-      const barcodes = input.barcodes.map((raw) => raw.trim())
-      if (barcodes.some((b) => b.length === 0)) {
-        throw new ValidationError('barcodes must not contain blank entries.')
+      let barcodes: string[]
+      if (hasFile) {
+        const csvText = await readExportFilterCsvText(db, input.filterFileRef!, transferCtx)
+        try {
+          barcodes = parseBarcodeExportFilterCsv(csvText)
+        } catch (err) {
+          const message = err instanceof Error ? err.message : String(err)
+          throw new ValidationError(`Invalid Export filter file: ${message}`)
+        }
+      } else {
+        const inlineBarcodes = input.barcodes!
+        if (inlineBarcodes.length === 0) {
+          throw new ValidationError('barcodes must contain at least one micronix barcode.')
+        }
+        if (inlineBarcodes.length > MAX_INLINE_SELECTION_ENTRIES) {
+          throw new ValidationError(
+            `Inline barcode lists are limited to ${MAX_INLINE_SELECTION_ENTRIES} entries (received ${inlineBarcodes.length}). Upload an Export filter file with upload_filter_file for larger lists.`,
+          )
+        }
+
+        barcodes = inlineBarcodes.map((raw) => raw.trim())
+        if (barcodes.some((b) => b.length === 0)) {
+          throw new ValidationError('barcodes must not contain blank entries.')
+        }
       }
 
       return {

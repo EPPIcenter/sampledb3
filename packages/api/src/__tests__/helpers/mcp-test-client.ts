@@ -216,7 +216,14 @@ export async function setupMcpTest(options: SetupMcpTestOptions = {}): Promise<M
   app.use('*', omitOnWireMiddleware)
   app.onError((err, c) => handleRouteError(err, c))
   app.route('/api/mcp', createMcpRoutes(db, { ...options.mcpOptions, stagingDir }))
-  app.route('/api/transfers', createTransferRoutes(db, { stagingDir, now: options.mcpOptions?.now }))
+  app.route(
+    '/api/transfers',
+    createTransferRoutes(db, {
+      stagingDir,
+      now: options.mcpOptions?.now,
+      maxUploadBytes: options.mcpOptions?.maxUploadBytes,
+    }),
+  )
   options.mount?.(app, { db, sqlite })
 
   const connection = await createTestConnectedApp(db, { userId: user.id })

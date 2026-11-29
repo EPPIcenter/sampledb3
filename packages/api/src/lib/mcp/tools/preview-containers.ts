@@ -15,7 +15,7 @@ export const MAX_PREVIEW_ROWS = 50
 
 export const previewContainersInputSchema = z.object({
   selection: containerSelectionInputSchema.describe(
-    'Container selection: a Study with optional filters, an inline Subject list (up to 500 entries) with optional per-Subject dates and filters, or an inline micronix barcode list (up to 500 entries, no filters).',
+    'Container selection: a Study with optional filters, a Subject list (inline up to 500 entries or filterFileRef from upload_filter_file) with optional per-Subject dates and filters, or a micronix barcode list (inline up to 500 entries or filterFileRef, no filters).',
   ),
   limit: z
     .number()
@@ -86,7 +86,12 @@ export const previewContainersTool = defineMcpTool({
     const limit = Math.min(Math.max(1, args.limit), MAX_PREVIEW_ROWS)
 
     const [resolvedSelection, resolvedColumns] = await Promise.all([
-      resolveMcpContainerSelection(ctx.db, args.selection),
+      resolveMcpContainerSelection(ctx.db, args.selection, {
+        userId: ctx.user.id,
+        connectedAppId: ctx.connection.id,
+        stagingDir: ctx.stagingDir,
+        now: ctx.now(),
+      }),
       resolveMcpExportColumns(ctx.db, ctx.user.id, {
         configurationName: args.configurationName,
         columns: args.columns,

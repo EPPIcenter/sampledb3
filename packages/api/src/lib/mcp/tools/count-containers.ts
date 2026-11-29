@@ -10,7 +10,7 @@ import { defineMcpTool } from '../types'
 
 export const countContainersInputSchema = z.object({
   selection: containerSelectionInputSchema.describe(
-    'Container selection: a Study with optional filters, an inline Subject list (up to 500 entries) with optional per-Subject dates and filters, or an inline micronix barcode list (up to 500 entries, no filters).',
+    'Container selection: a Study with optional filters, a Subject list (inline up to 500 entries or filterFileRef from upload_filter_file) with optional per-Subject dates and filters, or a micronix barcode list (inline up to 500 entries or filterFileRef, no filters).',
   ),
 })
 
@@ -32,7 +32,12 @@ export const countContainersTool = defineMcpTool({
     idempotentHint: true,
   },
   handler: async (args, ctx) => {
-    const resolvedSelection = await resolveMcpContainerSelection(ctx.db, args.selection)
+    const resolvedSelection = await resolveMcpContainerSelection(ctx.db, args.selection, {
+      userId: ctx.user.id,
+      connectedAppId: ctx.connection.id,
+      stagingDir: ctx.stagingDir,
+      now: ctx.now(),
+    })
     const result = await runContainerExportCount(ctx.db, resolvedSelection)
 
     const payload: z.infer<typeof countContainersOutputSchema> = {

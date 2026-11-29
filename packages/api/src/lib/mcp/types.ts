@@ -31,6 +31,8 @@ export interface McpConnectionContext {
   publicOrigin: string | null
   /** Directory holding staged transfer files beside the operational database file. */
   stagingDir: string
+  /** Configured maximum upload size in bytes for transfer links. */
+  maxUploadBytes: number
   /** Current clock (injectable for deterministic expiry tests). */
   now: () => Date
 }

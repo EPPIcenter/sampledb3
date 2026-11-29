@@ -15,6 +15,7 @@ import { listReferenceDataTool } from './list-reference-data'
 import { listStudiesTool } from './list-studies'
 import { previewContainersTool } from './preview-containers'
 import { searchTool } from './search'
+import { uploadFilterFileTool } from './upload-filter-file'
 import { whoamiTool } from './whoami'
 
 /**
@@ -32,6 +33,7 @@ export function getDefaultMcpTools(): readonly McpToolDefinition[] {
     listExportColumnsTool,
     countContainersTool,
     previewContainersTool,
+    uploadFilterFileTool,
     exportContainersTool,
     exportSpecimensTool,
     exportInventoryTool,
