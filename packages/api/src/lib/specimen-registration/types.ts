@@ -1,4 +1,9 @@
-import type { ContainerWriteInput } from '@sampledb/contract'
+import type {
+  BulkImportColumnName,
+  BulkImportProblemKind,
+  ContainerWriteInput,
+  ContainerWriteType,
+} from '@sampledb/contract'
 import type { Specimen } from '../../db/schema'
 import type { GridCollectionType, ParentCollectionType } from './tables'
 
@@ -61,6 +66,45 @@ export function markStoredDataClash(error: RegistrationError): RegistrationError
 /** True for an error the plan marked as a clash with stored data, not a fault in the input alone. */
 export function isStoredDataClash(error: RegistrationError | undefined): boolean {
   return error !== undefined && storedDataClashes.has(error)
+}
+
+export type RegistrationSuggestionSource =
+  | {
+      type: 'collection'
+      collectionType: GridCollectionType | ParentCollectionType
+      by: 'name' | 'barcode'
+      query: string
+    }
+  | {
+      type: 'unit'
+      containerType: ContainerWriteType
+    }
+
+export type RegistrationErrorMeta = {
+  kind: BulkImportProblemKind
+  column?: BulkImportColumnName
+  value?: string
+  suggestionSource?: RegistrationSuggestionSource
+}
+
+const errorMetaMap = new WeakMap<RegistrationError, RegistrationErrorMeta>()
+
+/**
+ * Attach structured problem metadata (kind, template column, offending value, suggestion source)
+ * off the RegistrationError object so the existing registration error wire shape stays unchanged.
+ */
+export function attachRegistrationErrorMeta(
+  error: RegistrationError,
+  meta: RegistrationErrorMeta,
+): RegistrationError {
+  errorMetaMap.set(error, meta)
+  return error
+}
+
+export function getRegistrationErrorMeta(
+  error: RegistrationError | undefined,
+): RegistrationErrorMeta | undefined {
+  return error !== undefined ? errorMetaMap.get(error) : undefined
 }
 
 export type RegisteredEntry = {
