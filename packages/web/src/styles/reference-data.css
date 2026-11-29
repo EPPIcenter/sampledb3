@@ -55,20 +55,6 @@
   border-color: rgb(var(--app-accent) / 0.3);
 }
 
-.reference-data-page .ref-data-tab {
-  color: rgb(var(--app-text-muted));
-  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
-}
-
-.reference-data-page .ref-data-tab:hover {
-  color: rgb(var(--app-text));
-}
-
-.reference-data-page .ref-data-tab.ref-data-tab-active {
-  border-color: rgb(var(--app-accent));
-  color: rgb(var(--app-accent-hover));
-}
-
 .reference-data-page .ref-data-notice {
   background: rgb(var(--app-accent-muted));
   border: 1px solid rgb(var(--app-accent) / 0.5);

@@ -1,4 +1,5 @@
 import { useState, useMemo, useCallback, useRef } from 'react'
+import { Tabs } from '@eppicenter/ui/react'
 import { Link, useSearchParams, useNavigate } from 'react-router-dom'
 import DataTable, { Column } from '../components/DataTable'
 import { filterCollections, type CollectionListItem, type CollectionTypeFilter } from '../lib/collections-browse'
@@ -140,23 +141,13 @@ export default function Collections() {
         </div>
 
         <div className="dashboard-card rounded-xl overflow-hidden subject-specimen-reveal subject-specimen-reveal-3">
-          <div
-            className="border-b flex flex-wrap gap-1 px-4 pt-2"
-            style={{ borderColor: 'rgb(var(--app-border))' }}
-          >
-            {TYPE_TABS.map((tab) => (
-              <button
-                key={tab.value}
-                type="button"
-                onClick={() => setTypeTab(tab.value)}
-                className={`px-4 py-3 text-sm font-semibold border-b-2 transition-colors ${
-                  tabFromUrl === tab.value ? 'border-[rgb(var(--app-accent))] text-[rgb(var(--app-accent))]' : 'border-transparent'
-                }`}
-              >
-                {tab.label}
-              </button>
-            ))}
-          </div>
+          <Tabs
+            className="px-4 pt-2"
+            label="Collection types"
+            value={tabFromUrl}
+            onChange={setTypeTab}
+            tabs={TYPE_TABS}
+          />
 
           <div className="p-4">
             <div className="mb-4">

@@ -69,7 +69,7 @@ describe('ReferenceData Page', () => {
       await renderPage()
 
       expect(await screen.findByRole('heading', { name: 'Reference Data Management' })).toBeInTheDocument()
-      expect(screen.getByRole('button', { name: 'Specimen Types' })).toBeInTheDocument()
+      expect(screen.getByRole('tab', { name: 'Specimen Types' })).toHaveAttribute('aria-selected', 'true')
       expect(await screen.findByRole('cell', { name: 'Plasma' })).toBeInTheDocument()
     })
 
@@ -78,7 +78,7 @@ describe('ReferenceData Page', () => {
       await renderPage()
       await screen.findByRole('cell', { name: 'Plasma' })
 
-      await user.click(screen.getByRole('button', { name: 'Tags' }))
+      await user.click(screen.getByRole('tab', { name: 'Tags' }))
 
       expect(await screen.findByRole('cell', { name: 'Needs QC' })).toBeInTheDocument()
       expect(screen.queryByRole('cell', { name: 'Plasma' })).not.toBeInTheDocument()
@@ -87,7 +87,7 @@ describe('ReferenceData Page', () => {
     it('offers the five Reference data tabs, and no Locations tab', async () => {
       await renderPage()
 
-      const tabs = within(await screen.findByRole('navigation')).getAllByRole('button')
+      const tabs = within(await screen.findByRole('tablist', { name: 'Reference data types' })).getAllByRole('tab')
       expect(tabs.map((tab) => tab.textContent)).toEqual([
         'Specimen Types',
         'Tags',

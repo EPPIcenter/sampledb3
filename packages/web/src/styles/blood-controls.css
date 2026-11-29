@@ -120,27 +120,6 @@
   }
 }
 
-/* Tabs – active tab with teal border and text */
-.blood-controls-page .blood-controls-tabs button {
-  border-bottom: 2px solid transparent;
-}
-
-.blood-controls-page .blood-controls-tabs button[aria-selected="true"],
-.blood-controls-page .blood-controls-tabs button.blood-controls-tab-active {
-  border-bottom-color: rgb(var(--app-accent));
-  color: rgb(var(--app-accent));
-}
-
-.blood-controls-page .blood-controls-tabs button:not(.blood-controls-tab-active) {
-  color: rgb(var(--app-text-muted));
-  border-bottom-color: transparent;
-}
-
-.blood-controls-page .blood-controls-tabs button:not(.blood-controls-tab-active):hover {
-  color: rgb(var(--app-text));
-  border-bottom-color: rgb(var(--app-border));
-}
-
 /* Filters: search input, strain pills, density/date inputs */
 .blood-controls-page input[type="text"]:focus,
 .blood-controls-page input[type="number"]:focus,

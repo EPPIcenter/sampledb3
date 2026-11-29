@@ -156,7 +156,7 @@ describe('ExportModal', () => {
       expect(screen.getByRole('heading', { name: /Export Study Data/i })).toBeInTheDocument()
     })
 
-    await user.click(screen.getByRole('button', { name: /CSV Upload/i }))
+    await user.click(screen.getByRole('tab', { name: /CSV Upload/i }))
     const fileInput = document.querySelector('input[type="file"]') as HTMLInputElement
     await user.upload(fileInput, new File(['subject_name\nSUBJ-1'], 'subjects.csv', { type: 'text/csv' }))
 

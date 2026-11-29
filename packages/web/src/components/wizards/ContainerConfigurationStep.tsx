@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, useMemo } from 'react'
+import { Tabs } from '@eppicenter/ui/react'
 import SheetCard from './SheetCard'
 import CollectionAssignment from './CollectionAssignment'
 import type { CollectionAssignmentChange } from './CollectionAssignment'
@@ -455,30 +456,15 @@ export default function ContainerConfigurationStep({
 
       {/* Tabs */}
       {(specimenTypes.length > 0 && csvFiles.length > 0) && (
-        <div className="border-b" style={{ borderColor: 'rgb(var(--app-border))' }}>
-          <nav className="flex -mb-px blood-controls-tabs">
-            <button
-              type="button"
-              onClick={() => setActiveTab('manual')}
-              className={`px-4 py-2 text-sm font-medium border-b-2 ${
-                activeTab === 'manual' ? 'blood-controls-tab-active' : ''
-              }`}
-              aria-selected={activeTab === 'manual'}
-            >
-              Manual Entry ({specimenTypes.length})
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab('csv')}
-              className={`px-4 py-2 text-sm font-medium border-b-2 ${
-                activeTab === 'csv' ? 'blood-controls-tab-active' : ''
-              }`}
-              aria-selected={activeTab === 'csv'}
-            >
-              CSV Files ({csvFiles.length})
-            </button>
-          </nav>
-        </div>
+        <Tabs
+          label="Container sources"
+          value={activeTab}
+          onChange={setActiveTab}
+          tabs={[
+            { value: 'manual', label: 'Manual Entry', count: specimenTypes.length },
+            { value: 'csv', label: 'CSV Files', count: csvFiles.length },
+          ]}
+        />
       )}
 
       {/* Manual specimen types */}

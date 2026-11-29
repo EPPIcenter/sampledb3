@@ -1,4 +1,5 @@
 import { useRef, useState, useMemo } from 'react'
+import { Tabs } from '@eppicenter/ui/react'
 import type { ControlDefinition, ControlBatch } from '../lib/api/controls'
 import DataTable, { Column } from '../components/DataTable'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
@@ -508,22 +509,16 @@ export default function BloodControls() {
         </div>
 
         <div className="dashboard-card rounded-xl mb-8 overflow-hidden blood-controls-reveal blood-controls-reveal-6">
-          <div className="border-b blood-controls-tabs" style={{ borderColor: 'rgb(var(--app-border))', background: 'rgb(var(--app-surface) / 0.5)' }}>
-            <nav className="flex -mb-px px-6">
-              <button
-                onClick={() => setActiveTab('definitions')}
-                className={`px-6 py-4 text-sm font-semibold border-b-2 transition-colors ${activeTab === 'definitions' ? 'blood-controls-tab-active' : ''}`}
-              >
-                Compositions
-              </button>
-              <button
-                onClick={() => setActiveTab('batches')}
-                className={`px-6 py-4 text-sm font-semibold border-b-2 transition-colors ${activeTab === 'batches' ? 'blood-controls-tab-active' : ''}`}
-              >
-                Control Batches
-              </button>
-            </nav>
-          </div>
+          <Tabs
+            className="px-4 pt-2"
+            label="Blood control views"
+            value={activeTab}
+            onChange={setActiveTab}
+            tabs={[
+              { value: 'definitions', label: 'Compositions' },
+              { value: 'batches', label: 'Control Batches' },
+            ]}
+          />
 
           {/* Search & Filters */}
           <div className="p-6">

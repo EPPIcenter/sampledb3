@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react'
+import { Tabs } from '@eppicenter/ui/react'
 import { scannerConfigurationsApi, settingsApi } from '../lib/api/settings';
 import type { ScannerConfigurations, ScannerConfiguration } from '../lib/api/settings';
 import { plateNameSourceSummary } from '../lib/plate-destination-inference'
@@ -396,41 +397,24 @@ export default function ScannerConfigurationsManager({
         )}
       </div>
 
-      {/* Tabs */}
-      <div className="flex gap-2 border-b border-app-border mb-4">
-        <button
-          type="button"
-          onClick={() => setActiveTab('shared')}
-          className={`px-4 py-2 text-sm font-medium border-b-2 transition-colors ${
-            activeTab === 'shared'
-              ? 'border-app-accent text-app-accent'
-              : 'border-transparent text-app-text-muted hover:text-app-text'
-          }`}
-        >
-          Shared Configurations
-          {sharedConfigurations.length > 0 && (
-            <span className="ml-2 text-xs bg-app-surface text-app-text-muted px-2 py-0.5 rounded-full">
-              {sharedConfigurations.length}
-            </span>
-          )}
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveTab('personal')}
-          className={`px-4 py-2 text-sm font-medium border-b-2 transition-colors ${
-            activeTab === 'personal'
-              ? 'border-app-accent text-app-accent'
-              : 'border-transparent text-app-text-muted hover:text-app-text'
-          }`}
-        >
-          My Configurations
-          {personalConfigurations.length > 0 && (
-            <span className="ml-2 text-xs bg-app-accent-muted text-app-accent-on-tint px-2 py-0.5 rounded-full">
-              {personalConfigurations.length}
-            </span>
-          )}
-        </button>
-      </div>
+      <Tabs
+        className="mb-4"
+        label="Scanner configurations"
+        value={activeTab}
+        onChange={setActiveTab}
+        tabs={[
+          {
+            value: 'shared',
+            label: 'Shared Configurations',
+            count: sharedConfigurations.length > 0 ? sharedConfigurations.length : undefined,
+          },
+          {
+            value: 'personal',
+            label: 'My Configurations',
+            count: personalConfigurations.length > 0 ? personalConfigurations.length : undefined,
+          },
+        ]}
+      />
 
       {loading ? (
         <div className="text-center py-8 text-app-text-muted">Loading configurations...</div>

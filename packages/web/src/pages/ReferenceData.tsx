@@ -1,4 +1,5 @@
 import { useState, useRef } from 'react'
+import { Tabs } from '@eppicenter/ui/react'
 import { useSearchParams } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
 import { useUser } from '../contexts/UserContext'
@@ -170,22 +171,16 @@ function ReferenceDataContent({
         </div>
 
         <div className="ref-data-card ref-data-reveal ref-data-reveal-2">
-          <div className="border-b border-app-border">
-            <nav className="flex -mb-px">
-              {referenceDataConfigs.map((tab) => (
-                <button
-                  key={tab.id}
-                  onClick={() => {
-                    setActiveTab(tab.id)
-                    setEditingItem(null)
-                  }}
-                  className={`px-6 py-3 text-sm font-medium border-b-2 ref-data-tab ${activeTab === tab.id ? 'ref-data-tab-active border-b-2' : 'border-transparent'}`}
-                >
-                  {tab.label}
-                </button>
-              ))}
-            </nav>
-          </div>
+          <Tabs
+            className="px-4 pt-2"
+            label="Reference data types"
+            value={activeTab}
+            onChange={(tab) => {
+              setActiveTab(tab)
+              setEditingItem(null)
+            }}
+            tabs={referenceDataConfigs.map((tab) => ({ value: tab.id, label: tab.label }))}
+          />
 
           <div className="p-6">
             {tabStatus === 'error' && (
