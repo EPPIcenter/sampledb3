@@ -36,6 +36,7 @@ import {
   getSubjectWithStudy,
 } from '../lib/subjects/subject-read'
 import { stripRawAuditColumns } from '../lib/user-attribution'
+import { recordActivity, type ActivityTarget } from '../lib/activity'
 
 /**
  * Create subjects routes with database injection
@@ -184,6 +185,7 @@ subjects.post('/bulk', memberMiddleware, async (c) => {
   try {
     const body = await c.req.json()
     const schema = z.object({
+      fileName: z.string().min(1).optional(),
       subjects: z.array(z.object({
         studyShortCode: z.string().min(1),
         name: z.string().min(1),
@@ -265,6 +267,7 @@ subjects.post('/bulk', memberMiddleware, async (c) => {
     // Insert all subjects in a single transaction (all-or-nothing)
     const now = utcNow()
     const user = c.get('user')
+    const trimmedFileName = data.fileName?.trim() || undefined
     const insertedSubjects = await withWriteTransaction(dbInstance, async (tx) => {
       const out: typeof studySubject.$inferSelect[] = []
       for (const subject of validSubjects) {
@@ -283,6 +286,50 @@ subjects.post('/bulk', memberMiddleware, async (c) => {
         const newSubject = Array.isArray(result) ? result[0] : result
         out.push(newSubject as typeof studySubject.$inferSelect)
       }
+
+      const studyIds = [...new Set(out.map((s) => s.studyId))]
+      const studyRows =
+        studyIds.length > 0
+          ? tx
+              .select({ id: study.id, shortCode: study.shortCode })
+              .from(study)
+              .where(inArray(study.id, studyIds))
+              .all()
+          : []
+      const studyShortCodes = studyRows
+        .map((s) => s.shortCode)
+        .sort((a, b) => a.localeCompare(b))
+
+      const targets: ActivityTarget[] = [
+        ...studyRows.map((s): ActivityTarget => ({
+          entityType: 'study',
+          entityId: s.id,
+          relation: 'study',
+        })),
+        ...out.map((s): ActivityTarget => ({
+          entityType: 'subject',
+          entityId: s.id,
+          relation: 'created',
+        })),
+      ]
+
+      await recordActivity(tx, {
+        action: 'import.subjects_bulk',
+        targetType: studyRows.length === 1 ? 'study' : null,
+        targetId: studyRows.length === 1 ? studyRows[0]!.id : null,
+        targetLabel:
+          studyRows.length === 1
+            ? studyRows[0]!.shortCode
+            : (trimmedFileName ?? (studyShortCodes.length > 0 ? studyShortCodes.join(', ') : null)),
+        summary: {
+          ...(studyShortCodes.length === 1 ? { studyShortCode: studyShortCodes[0] } : {}),
+          ...(studyShortCodes.length > 0 ? { studyShortCodes } : {}),
+          subjectsCreated: out.length,
+          ...(trimmedFileName !== undefined ? { fileName: trimmedFileName } : {}),
+        },
+        targets,
+      })
+
       return out
     })
 
@@ -300,6 +347,7 @@ subjects.post('/bulk/validate', memberMiddleware, async (c) => {
   try {
     const body = await c.req.json()
     const schema = z.object({
+      fileName: z.string().min(1).optional(),
       subjects: z.array(z.object({
         studyShortCode: z.string().min(1),
         name: z.string().min(1),

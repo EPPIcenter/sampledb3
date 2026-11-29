@@ -3,11 +3,13 @@
  * Containers go through Specimen registration (ADR 0010), and validation is the same
  * registration, rolled back.
  */
+import { eq, inArray } from 'drizzle-orm'
 import type { Database } from '../db/client'
-import type { specimen } from '../db/schema'
+import { controlBatch, study, studySubject, type specimen } from '../db/schema'
 import { ConflictError } from './error-handler'
 import { validateSpecimenData } from './validation'
 import { withRolledBackTransaction, withWriteTransaction } from '../db/write-transaction'
+import { withActivityScope, type ActivityEntityType } from './activity'
 import {
   RefusedWithErrors,
   registerSpecimens,
@@ -162,6 +164,24 @@ export async function validateBulkSpecimenRows(
   return { valid: errors.length === 0, errors }
 }
 
+export interface CreateBulkSpecimenOptions {
+  fileName?: string
+}
+
+const MAX_SUMMARY_COLLECTIONS = 25
+
+function inferBulkSpecimenContainerType(rows: readonly BulkSpecimenValidateRow[]): string {
+  const types = new Set<string>()
+  for (const row of rows) {
+    if (row.container?.containerType) {
+      types.add(row.container.containerType)
+    }
+  }
+  if (types.size === 0) return 'none'
+  if (types.size === 1) return [...types][0]!
+  return 'mixed'
+}
+
 /**
  * Register bulk specimen rows, all or nothing. Used by POST /specimens/bulk.
  * Reports the errors validateBulkSpecimenRows reports for the same rows.
@@ -171,12 +191,99 @@ export async function createBulkSpecimenRows(
   database: Database,
   rows: BulkSpecimenValidateRow[],
   userId?: number,
+  options?: CreateBulkSpecimenOptions,
 ): Promise<
   | { success: true; result: BulkSpecimenCreateResult }
   | { success: false; errors: BulkSpecimenValidateError[] }
 > {
   try {
-    const result = await withWriteTransaction(database, (tx) => registerBulkSpecimenRows(tx, rows, userId))
+    const result = await withWriteTransaction(database, (tx) =>
+      withActivityScope(tx, { action: 'import.specimens_bulk' }, async (scope) => {
+        const registration = await registerBulkSpecimenRows(tx, rows, userId)
+
+        const createdSpecimenIds = new Set<number>()
+        const reusedSpecimenIds = new Set<number>()
+        const subjectIds = new Set<number>()
+        const controlBatchIds = new Set<number>()
+        let containersCreated = 0
+
+        for (const entry of registration.entries) {
+          containersCreated += entry.containerIds.length
+          if (entry.specimen.studySubjectId !== null) {
+            subjectIds.add(entry.specimen.studySubjectId)
+          }
+          if (entry.specimen.controlBatchId !== null) {
+            controlBatchIds.add(entry.specimen.controlBatchId)
+          }
+          if (!entry.reused) {
+            createdSpecimenIds.add(entry.specimen.id)
+          } else if (!createdSpecimenIds.has(entry.specimen.id)) {
+            reusedSpecimenIds.add(entry.specimen.id)
+          }
+        }
+
+        const studyMap = new Map<number, string>()
+        if (subjectIds.size > 0) {
+          const studyRows = tx
+            .select({ id: study.id, shortCode: study.shortCode })
+            .from(studySubject)
+            .innerJoin(study, eq(studySubject.studyId, study.id))
+            .where(inArray(studySubject.id, [...subjectIds]))
+            .all()
+          for (const s of studyRows) {
+            studyMap.set(s.id, s.shortCode)
+          }
+        }
+
+        const studyShortCodes = [...studyMap.values()].sort((a, b) => a.localeCompare(b))
+        const trimmedFileName = options?.fileName?.trim() || undefined
+
+        let targetType: ActivityEntityType | null = null
+        let targetId: number | null = null
+        let targetLabel: string | null = trimmedFileName ?? null
+
+        if (studyMap.size === 1) {
+          const [onlyStudyId, onlyShortCode] = [...studyMap.entries()][0]!
+          targetType = 'study'
+          targetId = onlyStudyId
+          targetLabel = onlyShortCode
+        } else if (studyMap.size > 1) {
+          targetLabel = trimmedFileName ?? studyShortCodes.join(', ')
+        } else if (controlBatchIds.size === 1) {
+          const [onlyBatchId] = controlBatchIds
+          const batchRow = tx
+            .select({ id: controlBatch.id, name: controlBatch.name })
+            .from(controlBatch)
+            .where(eq(controlBatch.id, onlyBatchId!))
+            .get()
+          if (batchRow) {
+            targetType = 'control_batch'
+            targetId = batchRow.id
+            targetLabel = batchRow.name
+          }
+        }
+
+        const collectionsCreatedSummary = registration.collectionsCreated
+          .slice(0, MAX_SUMMARY_COLLECTIONS)
+          .map((col) => ({ type: col.type, id: col.id, name: col.name }))
+
+        scope.setTarget({ targetType, targetId, targetLabel })
+        scope.setSummary({
+          ...(studyShortCodes.length === 1 ? { studyShortCode: studyShortCodes[0] } : {}),
+          ...(studyShortCodes.length > 0 ? { studyShortCodes } : {}),
+          containerType: inferBulkSpecimenContainerType(rows),
+          specimensCreated: createdSpecimenIds.size,
+          specimensReused: reusedSpecimenIds.size,
+          containersCreated,
+          ...(collectionsCreatedSummary.length > 0
+            ? { collectionsCreated: collectionsCreatedSummary }
+            : {}),
+          ...(trimmedFileName !== undefined ? { fileName: trimmedFileName } : {}),
+        })
+
+        return registration
+      }),
+    )
     return {
       success: true,
       result: {
