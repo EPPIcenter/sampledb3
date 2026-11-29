@@ -75,6 +75,8 @@ const bulkCombinedRequestObjectSchema = z.object({
   /** Default study for subjects that do not set their own studyShortCode. */
   studyShortCode: z.string().min(1).optional(),
   atomicMode: atomicModeEnum,
+  /** Optional uploaded CSV file name for Activity event summaries. */
+  fileName: z.string().min(1).optional(),
   subjects: z.array(bulkCombinedSubjectSchema),
 })
 
