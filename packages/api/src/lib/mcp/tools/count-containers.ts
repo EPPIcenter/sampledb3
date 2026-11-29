@@ -1,0 +1,48 @@
+import { z } from 'zod'
+import { runContainerExportCount } from '../../export/container-export'
+import {
+  containerSelectionInputSchema,
+  formatMcpExportSummary,
+  mcpExportSummarySchema,
+  resolveMcpContainerSelection,
+} from '../container-selection-input'
+import { defineMcpTool } from '../types'
+
+export const countContainersInputSchema = z.object({
+  selection: containerSelectionInputSchema.describe(
+    'Container selection: a Study with optional filters, an inline Subject list (up to 500 entries) with optional per-Subject dates and filters, or an inline micronix barcode list (up to 500 entries, no filters).',
+  ),
+})
+
+export const countContainersOutputSchema = z.object({
+  count: z.number(),
+  summary: mcpExportSummarySchema,
+})
+
+export const countContainersTool = defineMcpTool({
+  name: 'count_containers',
+  title: 'Count Containers',
+  description:
+    'Count matching Containers and return the Export summary for a Container selection (Study, Subject list, or micronix barcode list), with no rows. Reports Subjects or barcodes not found and Subjects with no matching Containers.',
+  access: 'read',
+  inputSchema: countContainersInputSchema,
+  outputSchema: countContainersOutputSchema,
+  annotations: {
+    readOnlyHint: true,
+    idempotentHint: true,
+  },
+  handler: async (args, ctx) => {
+    const resolvedSelection = await resolveMcpContainerSelection(ctx.db, args.selection)
+    const result = await runContainerExportCount(ctx.db, resolvedSelection)
+
+    const payload: z.infer<typeof countContainersOutputSchema> = {
+      count: result.count,
+      summary: formatMcpExportSummary(result.summary),
+    }
+
+    return {
+      content: [{ type: 'text', text: JSON.stringify(payload, null, 2) }],
+      structuredContent: payload,
+    }
+  },
+})

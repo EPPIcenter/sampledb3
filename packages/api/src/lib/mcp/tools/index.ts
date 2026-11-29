@@ -1,12 +1,16 @@
 import type { CallToolResult, McpServer, ToolAnnotations } from '@modelcontextprotocol/server'
+import { ValidationError } from '../../error-handler'
 import { UnknownNameError } from '../name-resolvers'
 import type { McpConnectionContext, McpToolDefinition } from '../types'
+import { countContainersTool } from './count-containers'
 import { createLocationTool } from './create-location'
 import { describeImportFormatTool } from './describe-import-format'
 import { findCollectionsTool } from './find-collections'
+import { listExportColumnsTool } from './list-export-columns'
 import { listLocationsTool } from './list-locations'
 import { listReferenceDataTool } from './list-reference-data'
 import { listStudiesTool } from './list-studies'
+import { previewContainersTool } from './preview-containers'
 import { searchTool } from './search'
 import { whoamiTool } from './whoami'
 
@@ -22,6 +26,9 @@ export function getDefaultMcpTools(): readonly McpToolDefinition[] {
     listLocationsTool,
     findCollectionsTool,
     searchTool,
+    listExportColumnsTool,
+    countContainersTool,
+    previewContainersTool,
     describeImportFormatTool,
     createLocationTool,
   ]
@@ -43,6 +50,12 @@ async function runToolHandler(
   } catch (error) {
     if (error instanceof UnknownNameError) {
       return error.toToolResult()
+    }
+    if (error instanceof ValidationError) {
+      return {
+        isError: true,
+        content: [{ type: 'text', text: error.message }],
+      }
     }
     throw error
   }

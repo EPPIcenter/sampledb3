@@ -1,5 +1,6 @@
 import {
   addSubjectDates,
+  DEFAULT_EXPORT_COLUMN_KEYS,
   subjectDateSelections,
   type ContainerExportData,
   type SubjectDateFilter,
@@ -16,6 +17,8 @@ import {
   type SubjectSelectionEntry,
 } from '../container-selection'
 import { ExpectedNotFoundError, RouteError } from '../error-handler'
+import { getDefaultExportConfiguration } from '../settings'
+import { filterContainerExportColumns, resolveExportColumnKeys } from './columns'
 import { enrichContainerData } from './enrich'
 import { formatAsCSV, formatAsExcel, formatAsJSON } from './format'
 import { resolveMicronixBarcodesToContainers } from './query'
@@ -26,13 +29,19 @@ import {
   resolveSubjectsByStudyGrouped,
 } from '../identifier-resolution'
 import type {
+  BarcodeExportSummary,
+  ContainerExportSelection,
+  ContainerExportSelectionFilters,
+  ContainerExportSelectionSummary,
   CSVExportOptions,
   ExportFilters,
   ExportSummary,
   MultiStudyExportEntry,
   MultiStudyExportSummary,
+  StudyExportSummary,
   StudyRecord,
 } from './types'
+import type { SelectedContainer, SelectedSpecimen } from '../container-selection'
 
 export type ContainerExportFormat = 'csv' | 'xlsx' | 'json'
 
@@ -218,27 +227,36 @@ export async function runSingleStudyContainerExportGet(
   }
 ): Promise<{ kind: 'count'; count: number } | (FormattedContainerExport & { filename: string })> {
   const { filters, format, columns, csvOptions, userId, countOnly } = params
-  const studyRecord = await resolveStudyRecordByShortCode(database, filters.study)
-  if (!studyRecord) {
-    throw new ExpectedNotFoundError(`Study with short code '${filters.study}' not found`)
-  }
-  await requireLocationExists(database, filters.location_id)
+  let studyRecord: StudyRecord
+  let containers: SelectedContainer[]
 
-  const selectionFilters = exportSelectionFilters(filters)
-  const selection: ContainerSelection = filters.subject_ids?.length
-    ? {
-        kind: 'subjects',
-        subjects: filters.subject_ids.map((subjectId) => ({ studyId: studyRecord.id, subjectId })),
-        filters: selectionFilters,
-      }
-    : { kind: 'study', studyId: studyRecord.id, filters: selectionFilters }
-  const result = await selectContainers(database, selection)
+  if (filters.subject_ids?.length) {
+    const found = await resolveStudyRecordByShortCode(database, filters.study)
+    if (!found) {
+      throw new ExpectedNotFoundError(`Study with short code '${filters.study}' not found`)
+    }
+    await requireLocationExists(database, filters.location_id)
+    studyRecord = found
+    const selection: ContainerSelection = {
+      kind: 'subjects',
+      subjects: filters.subject_ids.map((subjectId) => ({ studyId: studyRecord.id, subjectId })),
+      filters: exportSelectionFilters(filters),
+    }
+    containers = (await selectContainers(database, selection)).containers
+  } else {
+    const selected = await selectStudyForExport(database, {
+      studyCode: filters.study,
+      filters,
+    })
+    studyRecord = selected.studyRecord
+    containers = selected.containers
+  }
 
   if (countOnly) {
-    return { kind: 'count', count: result.containers.length }
+    return { kind: 'count', count: containers.length }
   }
 
-  if (result.containers.length === 0) {
+  if (containers.length === 0) {
     throw new ExpectedNotFoundError('No containers found for this study')
   }
 
@@ -247,7 +265,7 @@ export async function runSingleStudyContainerExportGet(
     throw new RouteError(400, { error: 'Invalid format. Use csv, xlsx, or json.' })
   }
 
-  const enrichedData = await enrichContainerData(database, result.containers)
+  const enrichedData = await enrichContainerData(database, containers)
   const formatted = await formatContainerExport(database, enrichedData, {
     format,
     columns,
@@ -369,38 +387,126 @@ export async function runSingleStudyContainerExportPost(
   })
 }
 
-export async function runMultiStudyContainerExportPost(
+/**
+ * Build a Study's Export summary counts directly from Container selection rows,
+ * avoiding full read-view enrichment when only counts or a preview slice are needed.
+ */
+function summarizeStudySelection(
+  containers: readonly SelectedContainer[],
+  specimensById: ReadonlyMap<number, SelectedSpecimen>,
+  requestedSubjectNames: readonly string[],
+  subjectNameToId: ReadonlyMap<string, number>,
+  subjectIdToName: ReadonlyMap<number, string>,
+): {
+  containers: number
+  subjects_with_results: Array<{ name: string; count: number }>
+  subjects_no_results: string[]
+  subjects_not_found: string[]
+} {
+  const subjectCounts = new Map<number, number>()
+  let studyContainerCount = 0
+
+  for (const container of containers) {
+    const subjectId = specimensById.get(container.specimenId)?.studySubjectId
+    if (subjectId != null && subjectIdToName.has(subjectId)) {
+      subjectCounts.set(subjectId, (subjectCounts.get(subjectId) ?? 0) + 1)
+      studyContainerCount += 1
+    }
+  }
+
+  const subjects_with_results: Array<{ name: string; count: number }> = []
+  for (const [subjectId, count] of subjectCounts.entries()) {
+    const name = subjectIdToName.get(subjectId)
+    if (name) {
+      subjects_with_results.push({ name, count })
+    }
+  }
+
+  const uniqueRequestedNames = [...new Set(requestedSubjectNames)]
+  const subjects_not_found: string[] = []
+  const subjects_no_results: string[] = []
+  for (const subjectName of uniqueRequestedNames) {
+    const subjectId = subjectNameToId.get(subjectName)
+    if (subjectId === undefined) {
+      subjects_not_found.push(subjectName)
+    } else if (!subjectCounts.has(subjectId)) {
+      subjects_no_results.push(subjectName)
+    }
+  }
+
+  return {
+    containers: studyContainerCount,
+    subjects_with_results,
+    subjects_no_results,
+    subjects_not_found,
+  }
+}
+
+async function selectStudyForExport(
+  database: Database,
+  params: {
+    studyCode: string
+    filters: ContainerExportSelectionFilters
+  },
+): Promise<{
+  studyRecord: StudyRecord
+  containers: SelectedContainer[]
+  summary: StudyExportSummary
+}> {
+  const studyRecord = await resolveStudyRecordByShortCode(database, params.studyCode)
+  if (!studyRecord) {
+    throw new ExpectedNotFoundError(`Study with short code '${params.studyCode}' not found`)
+  }
+  await requireLocationExists(database, params.filters.location_id)
+
+  const result = await selectContainers(database, {
+    kind: 'study',
+    studyId: studyRecord.id,
+    filters: exportSelectionFilters(params.filters),
+  })
+
+  return {
+    studyRecord,
+    containers: result.containers,
+    summary: {
+      total_containers: result.containers.length,
+      study_code: studyRecord.shortCode,
+      study_title: studyRecord.title,
+      study_lead_person: studyRecord.leadPerson,
+    },
+  }
+}
+
+async function selectSubjectsForExport(
   database: Database,
   params: {
     entries: MultiStudyExportEntry[]
-    filters: Omit<ExportFilters, 'study' | 'subject_ids' | 'subject_dates'>
-    format: ContainerExportFormat
-    columns?: string[]
-    csvOptions?: CSVExportOptions
-    userId?: number | null
-    countOnly?: boolean
+    filters: ContainerExportSelectionFilters
     dateTolerance?: number
-  }
-): Promise<PostExportEnvelope | { count: number; summary: MultiStudyExportSummary }> {
-  const { entries, filters, format, columns, csvOptions, userId, countOnly, dateTolerance = 0 } = params
-  const filenameBase = `multi_study_export_${formatExportTimestamp()}`
-
+  },
+): Promise<{
+  containers: SelectedContainer[]
+  summary: MultiStudyExportSummary
+  invalidStudyCodes: boolean
+}> {
+  const { entries, filters, dateTolerance = 0 } = params
   await requireLocationExists(database, filters.location_id)
 
   const validation = await validateStudyCodes(
     database,
-    entries.map((entry) => entry.study_short_code)
+    entries.map((entry) => entry.study_short_code),
   )
   if (validation.invalid.length > 0) {
-    const summary: MultiStudyExportSummary = {
-      total_containers: 0,
-      studies: [],
-      invalid_study_codes: validation.invalid,
-      errors: [`Invalid study codes: ${validation.invalid.join(', ')}`],
+    return {
+      containers: [],
+      invalidStudyCodes: true,
+      summary: {
+        total_containers: 0,
+        studies: [],
+        invalid_study_codes: validation.invalid,
+        errors: [`Invalid study codes: ${validation.invalid.join(', ')}`],
+      },
     }
-    if (countOnly) return { count: 0, summary }
-    const formatted = await formatContainerExport(database, [], { format, columns, csvOptions, userId })
-    return buildPostExportEnvelope({ format, filenameBase, summary, ...postEnvelopeData(formatted) })
   }
 
   const entriesByStudy = new Map<number, MultiStudyExportEntry[]>()
@@ -415,7 +521,7 @@ export async function runMultiStudyContainerExportPost(
     entries.map((entry) => ({
       studyId: validation.valid.get(entry.study_short_code)!,
       subjectName: entry.subject_name,
-    }))
+    })),
   )
 
   // The whole upload is one subject-list selection. A Subject listed without a date matches
@@ -438,8 +544,9 @@ export async function runMultiStudyContainerExportPost(
           dateTolerance,
           filters: exportSelectionFilters(filters),
         })
-      : { containers: [] }
-  const enrichedData = await enrichContainerData(database, selected.containers)
+      : { containers: [] as SelectedContainer[], specimens: [] as SelectedSpecimen[] }
+
+  const specimensById = new Map(selected.specimens.map((s) => [s.id, s]))
 
   // The Export summary groups the one selection by Study.
   const studySummaries: MultiStudyExportSummary['studies'] = []
@@ -447,33 +554,180 @@ export async function runMultiStudyContainerExportPost(
     const studyRecord = validation.studies.get(studyId)!
     const subjectNameToId = subjectsByStudy.get(studyId) ?? new Map<string, number>()
     const subjectIdToName = subjectNamesById(subjectNameToId)
-    const studyData = enrichedData.filter((row) => row.study_id === studyId)
-    const studySummary = await buildExportSummary(
-      studyData,
+    const studySummary = summarizeStudySelection(
+      selected.containers,
+      specimensById,
       studyEntries.map((entry) => entry.subject_name),
       subjectNameToId,
-      subjectIdToName
+      subjectIdToName,
     )
     studySummaries.push({
       study_code: studyRecord.shortCode,
       study_title: studyRecord.title,
       study_lead_person: studyRecord.leadPerson,
-      containers: studyData.length,
+      containers: studySummary.containers,
       subjects_with_results: studySummary.subjects_with_results,
       subjects_no_results: studySummary.subjects_no_results,
       subjects_not_found: studySummary.subjects_not_found,
     })
   }
-  const summary: MultiStudyExportSummary = {
-    total_containers: enrichedData.length,
-    studies: studySummaries,
-    invalid_study_codes: [],
+
+  return {
+    containers: selected.containers,
+    invalidStudyCodes: false,
+    summary: {
+      total_containers: selected.containers.length,
+      studies: studySummaries,
+      invalid_study_codes: [],
+    },
   }
+}
+
+async function selectBarcodesForExport(
+  database: Database,
+  barcodes: string[],
+): Promise<{
+  containers: SelectedContainer[]
+  summary: BarcodeExportSummary
+}> {
+  // Selected Containers carry no barcode, so found and not found come from the tubes.
+  const barcodeToContainerId = await resolveMicronixBarcodesToContainers(database, barcodes)
+  const foundBarcodes = Array.from(barcodeToContainerId.keys())
+
+  const selected = await selectContainers(database, { kind: 'micronixBarcodes', barcodes: foundBarcodes })
+  const barcodesNotFound = [...new Set(barcodes)].filter((barcode) => !barcodeToContainerId.has(barcode))
+
+  return {
+    containers: selected.containers,
+    summary: {
+      total_containers: selected.containers.length,
+      barcodes_found: foundBarcodes,
+      barcodes_not_found: barcodesNotFound,
+    },
+  }
+}
+
+async function executeContainerExportSelection(
+  database: Database,
+  selection: ContainerExportSelection,
+): Promise<{
+  containers: SelectedContainer[]
+  summary: ContainerExportSelectionSummary
+}> {
+  switch (selection.kind) {
+    case 'study': {
+      const selected = await selectStudyForExport(database, {
+        studyCode: selection.studyCode,
+        filters: selection.filters,
+      })
+      return {
+        containers: selected.containers,
+        summary: { kind: 'study', ...selected.summary },
+      }
+    }
+    case 'subjects': {
+      const selected = await selectSubjectsForExport(database, {
+        entries: selection.entries,
+        filters: selection.filters,
+        dateTolerance: selection.dateTolerance,
+      })
+      return {
+        containers: selected.containers,
+        summary: { kind: 'subjects', ...selected.summary },
+      }
+    }
+    case 'micronix_barcodes': {
+      const selected = await selectBarcodesForExport(database, selection.barcodes)
+      return {
+        containers: selected.containers,
+        summary: { kind: 'micronix_barcodes', ...selected.summary },
+      }
+    }
+  }
+}
+
+/**
+ * Count Containers and return the Export summary for any of the three Container export
+ * selection kinds (study, subjects, micronix_barcodes), without loading read views or rows.
+ */
+export async function runContainerExportCount(
+  database: Database,
+  selection: ContainerExportSelection,
+): Promise<{ count: number; summary: ContainerExportSelectionSummary }> {
+  const { containers, summary } = await executeContainerExportSelection(database, selection)
+  return { count: containers.length, summary }
+}
+
+/**
+ * Preview the first `limit` rows of a Container export for any of the three selection kinds,
+ * enriching only the preview slice while returning the full count and Export summary.
+ */
+export async function runContainerExportPreview(
+  database: Database,
+  params: {
+    selection: ContainerExportSelection
+    limit: number
+    columns?: string[]
+    userId?: number | null
+  },
+): Promise<{
+  count: number
+  columns: string[]
+  rows: ContainerExportData[]
+  summary: ContainerExportSelectionSummary
+}> {
+  const { selection, limit, columns, userId } = params
+  const { containers, summary } = await executeContainerExportSelection(database, selection)
+  const previewContainers = containers.slice(0, limit)
+  const enrichedData =
+    previewContainers.length > 0 ? await enrichContainerData(database, previewContainers) : []
+
+  const columnKeys =
+    enrichedData.length > 0
+      ? await resolveExportColumnKeys(database, enrichedData, columns, userId)
+      : columns && columns.length > 0
+        ? [...columns]
+        : (await getDefaultExportConfiguration(database, userId))?.columns ?? [
+            ...DEFAULT_EXPORT_COLUMN_KEYS,
+          ]
+
+  const rows = filterContainerExportColumns(enrichedData, columnKeys)
+
+  return {
+    count: containers.length,
+    columns: columnKeys,
+    rows,
+    summary,
+  }
+}
+
+export async function runMultiStudyContainerExportPost(
+  database: Database,
+  params: {
+    entries: MultiStudyExportEntry[]
+    filters: Omit<ExportFilters, 'study' | 'subject_ids' | 'subject_dates'>
+    format: ContainerExportFormat
+    columns?: string[]
+    csvOptions?: CSVExportOptions
+    userId?: number | null
+    countOnly?: boolean
+    dateTolerance?: number
+  }
+): Promise<PostExportEnvelope | { count: number; summary: MultiStudyExportSummary }> {
+  const { entries, filters, format, columns, csvOptions, userId, countOnly, dateTolerance = 0 } = params
+  const filenameBase = `multi_study_export_${formatExportTimestamp()}`
+
+  const { containers, summary, invalidStudyCodes } = await selectSubjectsForExport(database, {
+    entries,
+    filters,
+    dateTolerance,
+  })
 
   if (countOnly) {
-    return { count: enrichedData.length, summary }
+    return { count: containers.length, summary }
   }
 
+  const enrichedData = invalidStudyCodes ? [] : await enrichContainerData(database, containers)
   const formatted = await formatContainerExport(database, enrichedData, { format, columns, csvOptions, userId })
 
   return buildPostExportEnvelope({ format, filenameBase, summary, ...postEnvelopeData(formatted) })
@@ -490,23 +744,15 @@ export async function runBarcodeContainerExportPost(
   }
 ): Promise<PostExportEnvelope> {
   const { barcodes, format, columns, csvOptions, userId } = params
-  // Selected Containers carry no barcode, so found and not found come from the tubes.
-  const barcodeToContainerId = await resolveMicronixBarcodesToContainers(database, barcodes)
-  const foundBarcodes = Array.from(barcodeToContainerId.keys())
-
-  const selected = await selectContainers(database, { kind: 'micronixBarcodes', barcodes: foundBarcodes })
-  const enrichedData = await enrichContainerData(database, selected.containers)
+  const { containers, summary } = await selectBarcodesForExport(database, barcodes)
+  const enrichedData = await enrichContainerData(database, containers)
 
   const formatted = await formatContainerExport(database, enrichedData, { format, columns, csvOptions, userId })
 
   return buildPostExportEnvelope({
     format,
     filenameBase: `barcode_export_${formatExportTimestamp()}`,
-    summary: {
-      total_containers: enrichedData.length,
-      barcodes_found: foundBarcodes,
-      barcodes_not_found: barcodes.filter((barcode) => !barcodeToContainerId.has(barcode)),
-    },
+    summary,
     ...postEnvelopeData(formatted),
   })
 }

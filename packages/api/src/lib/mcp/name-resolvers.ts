@@ -4,13 +4,21 @@ import { location, specimenType, study, tag } from '../../db/schema'
 import { buildCanonicalLocationPathMap } from '../locations/location-read'
 import { findClosestMatches } from './closest-matches'
 
-export type ResolvableEntityKind = 'study' | 'specimen_type' | 'tag' | 'location'
+export type ResolvableEntityKind =
+  | 'study'
+  | 'specimen_type'
+  | 'tag'
+  | 'location'
+  | 'export_configuration'
+  | 'export_column'
 
 const ENTITY_LABELS: Record<ResolvableEntityKind, string> = {
   study: 'Study short code',
   specimen_type: 'specimen type',
   tag: 'Tag',
   location: 'Location path',
+  export_configuration: 'Export configuration',
+  export_column: 'Export column',
 }
 
 export interface UnknownNameErrorPayload {
