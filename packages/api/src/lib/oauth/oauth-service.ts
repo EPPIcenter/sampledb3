@@ -1,7 +1,13 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { and, eq, isNull, lt, lte, notExists, or } from 'drizzle-orm'
 import type { Database } from '../../db/client'
-import { connectedApps, oauthAuthorizationCodes, oauthClients, users } from '../../db/schema'
+import {
+  connectedAppRotatedRefreshTokens,
+  connectedApps,
+  oauthAuthorizationCodes,
+  oauthClients,
+  users,
+} from '../../db/schema'
 import { withWriteTransaction } from '../../db/write-transaction'
 import { toStoredTimestamp } from '../datetime'
 import { RouteError } from '../error-handler'
@@ -735,6 +741,24 @@ export async function refreshConnectedAppToken(
     .get()
 
   if (!row) {
+    // Check full rotated refresh token history (catches reuse from any earlier rotation).
+    const rotatedRecord = await database
+      .select({ connectedAppId: connectedAppRotatedRefreshTokens.connectedAppId })
+      .from(connectedAppRotatedRefreshTokens)
+      .where(eq(connectedAppRotatedRefreshTokens.tokenHash, tokenHash))
+      .get()
+
+    if (rotatedRecord) {
+      await database
+        .update(connectedApps)
+        .set({ revokedAt: nowStamp })
+        .where(and(eq(connectedApps.id, rotatedRecord.connectedAppId), isNull(connectedApps.revokedAt)))
+      throw new RouteError(400, {
+        error: 'invalid_grant',
+        error_description: 'Refresh token reuse detected; connection revoked',
+      })
+    }
+
     throw new RouteError(400, {
       error: 'invalid_grant',
       error_description: 'Invalid refresh token',
@@ -787,7 +811,7 @@ export async function refreshConnectedAppToken(
   const newRefreshToken = randomBytes(32).toString('base64url')
   const scope = row.scope ?? OAUTH_SCOPE
 
-  await withWriteTransaction(database, async () => {
+  const rotated = await withWriteTransaction(database, async () => {
     const updated = await database
       .update(connectedApps)
       .set({
@@ -811,12 +835,27 @@ export async function refreshConnectedAppToken(
         .update(connectedApps)
         .set({ revokedAt: nowStamp })
         .where(and(eq(connectedApps.id, row.id), isNull(connectedApps.revokedAt)))
-      throw new RouteError(400, {
-        error: 'invalid_grant',
-        error_description: 'Refresh token reuse detected; connection revoked',
-      })
+      return false
     }
+
+    await database
+      .insert(connectedAppRotatedRefreshTokens)
+      .values({
+        tokenHash,
+        connectedAppId: row.id,
+        rotatedAt: nowStamp,
+      })
+      .onConflictDoNothing()
+
+    return true
   })
+
+  if (!rotated) {
+    throw new RouteError(400, {
+      error: 'invalid_grant',
+      error_description: 'Refresh token reuse detected; connection revoked',
+    })
+  }
 
   return {
     access_token: newAccessToken,

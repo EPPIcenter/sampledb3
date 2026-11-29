@@ -663,6 +663,17 @@ export const connectedApps = sqliteTable('connected_apps', {
   clientIdIdx: index('connected_apps_client_id_idx').on(table.clientId),
 }))
 
+// History of rotated refresh token hashes per Connected app for multi-rotation reuse detection.
+export const connectedAppRotatedRefreshTokens = sqliteTable('connected_app_rotated_refresh_tokens', {
+  tokenHash: text('token_hash').primaryKey(),
+  connectedAppId: text('connected_app_id')
+    .notNull()
+    .references(() => connectedApps.id, { onDelete: 'cascade' }),
+  rotatedAt: text('rotated_at').notNull().default(sql`current_timestamp`),
+}, (table) => ({
+  connectedAppIdIdx: index('connected_app_rotated_refresh_tokens_app_id_idx').on(table.connectedAppId),
+}))
+
 // Short-lived single-file transfer links for MCP export downloads (#153) and uploads (#154, #156).
 // Raw transfer tokens (>= 256 bits) are stored only as SHA-256 hex hashes; file bytes live in the
 // staging directory beside the database file, never in SQLite.

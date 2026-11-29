@@ -808,6 +808,67 @@ describe('OAuth 2.1 routes', () => {
       expect(((await t2AfterRevoke.json()) as { error: string }).error).toBe('invalid_grant')
     })
 
+    it('revokes the connection when a refresh token from earlier rotations is replayed (T1 -> T2 -> T3, replay T1)', async () => {
+      await setupOAuthTest()
+      const { clientId, redirectUri, codeVerifier, code } = await issueCodeFlow()
+
+      const initialRes = await postToken({
+        grant_type: 'authorization_code',
+        code,
+        redirect_uri: redirectUri,
+        client_id: clientId,
+        code_verifier: codeVerifier,
+        resource: MCP_RESOURCE,
+      })
+      expect(initialRes.status).toBe(200)
+      const t1 = (await initialRes.json()) as { access_token: string; refresh_token: string }
+
+      // Rotate T1 -> T2
+      now = new Date(now.getTime() + 30 * 60 * 1000)
+      const refresh1 = await postToken({
+        grant_type: 'refresh_token',
+        refresh_token: t1.refresh_token,
+        client_id: clientId,
+        resource: MCP_RESOURCE,
+      })
+      expect(refresh1.status).toBe(200)
+      const t2 = (await refresh1.json()) as { access_token: string; refresh_token: string }
+
+      // Rotate T2 -> T3
+      now = new Date(now.getTime() + 30 * 60 * 1000)
+      const refresh2 = await postToken({
+        grant_type: 'refresh_token',
+        refresh_token: t2.refresh_token,
+        client_id: clientId,
+        resource: MCP_RESOURCE,
+      })
+      expect(refresh2.status).toBe(200)
+      const t3 = (await refresh2.json()) as { access_token: string; refresh_token: string }
+
+      // Replay T1 (two rotations old) -> must be refused AND revoke the connection
+      const replayT1 = await postToken({
+        grant_type: 'refresh_token',
+        refresh_token: t1.refresh_token,
+        client_id: clientId,
+        resource: MCP_RESOURCE,
+      })
+      expect(replayT1.status).toBe(400)
+      expect(((await replayT1.json()) as { error: string }).error).toBe('invalid_grant')
+
+      const rows = await ctx.db.select().from(connectedApps)
+      expect(rows[0].revokedAt).not.toBeNull()
+
+      // Even the current refresh token T3 is now rejected
+      const t3AfterRevoke = await postToken({
+        grant_type: 'refresh_token',
+        refresh_token: t3.refresh_token,
+        client_id: clientId,
+        resource: MCP_RESOURCE,
+      })
+      expect(t3AfterRevoke.status).toBe(400)
+      expect(((await t3AfterRevoke.json()) as { error: string }).error).toBe('invalid_grant')
+    })
+
     it('expires a connection unused for 90 days and refuses refresh for soft-deleted users', async () => {
       await setupOAuthTest()
       const flow1 = await issueCodeFlow()

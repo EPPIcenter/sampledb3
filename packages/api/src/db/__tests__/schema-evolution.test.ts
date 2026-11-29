@@ -834,6 +834,40 @@ describe('schema evolution', () => {
     sqlite.close()
   })
 
+  it('migration 015 creates connected_app_rotated_refresh_tokens and backfills previous_refresh_token_hash', () => {
+    const sqlite = new Database(testDbPath)
+    sqlite.exec('CREATE TABLE schema_version (version INTEGER NOT NULL)')
+    sqlite.exec('INSERT INTO schema_version (version) VALUES (14)')
+    createTablesForLaterMigrations(sqlite)
+    const m13 = listNumberedMigrations().find((m) => m.version === 13)!
+    const m14 = listNumberedMigrations().find((m) => m.version === 14)!
+    runSqlMigration(sqlite, 13, m13.path)
+    runSqlMigration(sqlite, 14, m14.path)
+
+    sqlite.exec(`INSERT INTO users (id, email) VALUES (1, 'a@b.c')`)
+    sqlite.exec(`INSERT INTO oauth_clients (id, name, redirect_uris) VALUES ('c1', 'App', '["http://127.0.0.1/cb"]')`)
+    sqlite.exec(
+      `INSERT INTO connected_apps (id, user_id, client_id, access_token_hash, access_token_expires_at, refresh_token_hash, previous_refresh_token_hash)
+       VALUES ('conn_1', 1, 'c1', 'ah1', 9999999999, 'rh2', 'rh1')`,
+    )
+
+    evolveOperationalSchema(sqlite)
+
+    expect(getRecordedSchemaVersion(sqlite)).toBe(CURRENT_SCHEMA_VERSION)
+    expect(CURRENT_SCHEMA_VERSION).toBeGreaterThanOrEqual(15)
+
+    const rows = sqlite
+      .prepare('SELECT token_hash, connected_app_id FROM connected_app_rotated_refresh_tokens')
+      .all() as Array<{ token_hash: string; connected_app_id: string }>
+    expect(rows).toEqual([{ token_hash: 'rh1', connected_app_id: 'conn_1' }])
+
+    const migration = listNumberedMigrations().find((m) => m.version === 15)
+    expect(migration).toBeDefined()
+    // Re-running migration 015 must be a safe no-op
+    runSqlMigration(sqlite, 15, migration!.path)
+    sqlite.close()
+  })
+
   it('fail-hard: invalid migration leaves schema_version unchanged', () => {
     const sqlite = new Database(testDbPath)
     sqlite.exec('CREATE TABLE schema_version (version INTEGER NOT NULL)')

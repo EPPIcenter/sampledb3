@@ -297,7 +297,7 @@ CREATE TABLE IF NOT EXISTS storage_type (
 CREATE TABLE IF NOT EXISTS schema_version (
   version INTEGER NOT NULL
 );--> statement-breakpoint
-INSERT INTO schema_version (version) VALUES (14);--> statement-breakpoint
+INSERT INTO schema_version (version) VALUES (15);--> statement-breakpoint
 CREATE TABLE IF NOT EXISTS settings (
   key TEXT NOT NULL,
   user_id INTEGER REFERENCES users(id),
@@ -501,4 +501,10 @@ CREATE UNIQUE INDEX IF NOT EXISTS transfers_token_hash_idx ON transfers(token_ha
 CREATE INDEX IF NOT EXISTS transfers_expires_at_idx ON transfers(expires_at);--> statement-breakpoint
 CREATE INDEX IF NOT EXISTS transfers_user_id_idx ON transfers(user_id);--> statement-breakpoint
 CREATE INDEX IF NOT EXISTS transfers_connected_app_id_idx ON transfers(connected_app_id);--> statement-breakpoint
+CREATE TABLE IF NOT EXISTS connected_app_rotated_refresh_tokens (
+  token_hash TEXT PRIMARY KEY,
+  connected_app_id TEXT NOT NULL REFERENCES connected_apps(id) ON DELETE CASCADE,
+  rotated_at TEXT NOT NULL DEFAULT current_timestamp
+);--> statement-breakpoint
+CREATE INDEX IF NOT EXISTS connected_app_rotated_refresh_tokens_app_id_idx ON connected_app_rotated_refresh_tokens(connected_app_id);--> statement-breakpoint
 PRAGMA foreign_keys=ON;
