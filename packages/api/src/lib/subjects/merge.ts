@@ -1,9 +1,10 @@
 import type { Database } from '../../db/client'
 import { withWriteTransaction } from '../../db/write-transaction'
-import { studySubject, specimen, storageContainer } from '../../db/schema'
-import { eq, and, isNull, sql } from 'drizzle-orm'
+import { study, studySubject, specimen, storageContainer } from '../../db/schema'
+import { eq, and, isNull } from 'drizzle-orm'
 import { utcNow } from '../datetime'
 import { ValidationError } from '../error-handler'
+import { recordActivity, type ActivityTarget } from '../activity'
 
 export interface MergeSubjectsResult {
   specimensTransferred: number
@@ -67,6 +68,11 @@ export async function mergeSubjects(
     let specimensMerged = 0
     let containersMerged = 0
     let totalContainersTransferred = 0
+    const activityTargets: ActivityTarget[] = [
+      { entityType: 'subject', entityId: targetId, relation: 'merged_into' },
+      { entityType: 'subject', entityId: sourceId, relation: 'merged_from' },
+      { entityType: 'study', entityId: validation.targetSubject!.studyId, relation: 'study' },
+    ]
 
     for (const sourceSpecimen of sourceSpecimens) {
       const matchingSpecimen = tx
@@ -83,14 +89,14 @@ export async function mergeSubjects(
         )
         .get()
 
-      if (matchingSpecimen) {
-        const containerCountResult = tx
-          .select({ count: sql<number>`COUNT(*)`.as('count') })
-          .from(storageContainer)
-          .where(eq(storageContainer.specimenId, sourceSpecimen.id))
-          .get()
+      const containerRows = tx
+        .select({ id: storageContainer.id })
+        .from(storageContainer)
+        .where(eq(storageContainer.specimenId, sourceSpecimen.id))
+        .all()
+      const containerCount = containerRows.length
 
-        const containerCount = containerCountResult?.count || 0
+      if (matchingSpecimen) {
         containersMerged += containerCount
         totalContainersTransferred += containerCount
 
@@ -99,18 +105,20 @@ export async function mergeSubjects(
             .set({ specimenId: matchingSpecimen.id, lastUpdated: now, updatedBy: userId })
             .where(eq(storageContainer.specimenId, sourceSpecimen.id))
             .run()
+          for (const row of containerRows) {
+            activityTargets.push({ entityType: 'container', entityId: row.id, relation: 'moved' })
+          }
         }
 
         tx.delete(specimen).where(eq(specimen.id, sourceSpecimen.id)).run()
+        activityTargets.push({ entityType: 'specimen', entityId: sourceSpecimen.id, relation: 'deleted' })
+        activityTargets.push({ entityType: 'specimen', entityId: matchingSpecimen.id, relation: 'updated' })
         specimensMerged++
       } else {
-        const containerCountResult = tx
-          .select({ count: sql<number>`COUNT(*)`.as('count') })
-          .from(storageContainer)
-          .where(eq(storageContainer.specimenId, sourceSpecimen.id))
-          .get()
-
-        totalContainersTransferred += containerCountResult?.count || 0
+        totalContainersTransferred += containerCount
+        for (const row of containerRows) {
+          activityTargets.push({ entityType: 'container', entityId: row.id, relation: 'moved' })
+        }
 
         tx.update(specimen)
           .set({
@@ -121,6 +129,7 @@ export async function mergeSubjects(
           .where(eq(specimen.id, sourceSpecimen.id))
           .run()
 
+        activityTargets.push({ entityType: 'specimen', entityId: sourceSpecimen.id, relation: 'moved' })
         specimensTransferred++
       }
     }
@@ -131,6 +140,28 @@ export async function mergeSubjects(
       .run()
 
     tx.delete(studySubject).where(eq(studySubject.id, sourceId)).run()
+
+    const studyRow = await tx
+      .select({ shortCode: study.shortCode })
+      .from(study)
+      .where(eq(study.id, validation.targetSubject!.studyId))
+      .get()
+
+    await recordActivity(tx, {
+      action: 'subject.merged',
+      targetType: 'subject',
+      targetId,
+      targetLabel: validation.targetSubject!.name,
+      summary: {
+        ...(studyRow?.shortCode ? { studyShortCode: studyRow.shortCode } : {}),
+        sourceSubjectName: validation.sourceSubject!.name,
+        targetSubjectName: validation.targetSubject!.name,
+        specimensMoved: specimensTransferred,
+        specimensMerged,
+        containersMoved: totalContainersTransferred,
+      },
+      targets: activityTargets,
+    })
 
     return {
       specimensTransferred,

@@ -29,6 +29,14 @@ import { insertedRow } from '../lib/inserted-row'
 import { timestampFilter } from '../lib/date-filters'
 import { likeContains } from '../lib/sql-like'
 import { collectionDateRangeOf, collectionTimeline, daysBetweenCalendarDates, enrollmentTimeline } from '../lib/studies/study-dates'
+import {
+  buildFieldChanges,
+  capDeleteCascadeTargets,
+  exemptCurrentRequestFromActivityGuard,
+  recordActivity,
+  truncateFreeText,
+  type ActivityTarget,
+} from '../lib/activity'
 
 /** Short code prefix for tutorial namespace. Any study whose short code starts with this (case-insensitive) may be deleted by any member. Only admins may rename a study into or out of this namespace. */
 const TUTORIAL_SHORT_CODE_PREFIX = 'TUT'
@@ -527,19 +535,38 @@ studies.post('/', memberMiddleware, async (c) => {
     const data = schema.parse(body)
     const user = c.get('user')
     
-    const newStudy = insertedRow(
-      await database
-        .insert(study)
-        .values({
-          ...data,
-          created: utcNow(),
-          lastUpdated: utcNow(),
-          createdBy: user?.id,
-          updatedBy: user?.id,
-        })
-        .returning(),
-      'study',
-    )
+    const newStudy = await withWriteTransaction(database, async (tx) => {
+      const created = insertedRow(
+        await tx
+          .insert(study)
+          .values({
+            ...data,
+            created: utcNow(),
+            lastUpdated: utcNow(),
+            createdBy: user?.id,
+            updatedBy: user?.id,
+          })
+          .returning(),
+        'study',
+      )
+
+      await recordActivity(tx, {
+        action: 'study.created',
+        targetType: 'study',
+        targetId: created.id,
+        targetLabel: created.shortCode,
+        summary: {
+          shortCode: created.shortCode,
+          title: created.title,
+          isLongitudinal: Boolean(created.isLongitudinal),
+          leadPerson: created.leadPerson,
+          ...(created.description != null ? { description: truncateFreeText(created.description) } : {}),
+        },
+        targets: [{ entityType: 'study', entityId: created.id, relation: 'created' }],
+      })
+
+      return created
+    })
     const userMap = await loadUserAttributions(database, collectAuditUserIds([newStudy]))
     return c.json({ study: withUserAttribution(newStudy, userMap) }, 201)
   } catch (error) {
@@ -617,17 +644,47 @@ studies.put('/:id', memberMiddleware, async (c) => {
     }
     
     // Update study (isLongitudinal cannot be changed after creation)
-    const [updatedStudy] = await database
-      .update(study)
-      .set({
-        ...data,
-        lastUpdated: utcNow(),
-        updatedBy: user?.id,
-      })
-      .where(eq(study.id, id))
-      .returning()
+    const updatedStudy = await withWriteTransaction(database, async (tx) => {
+      const [row] = await tx
+        .update(study)
+        .set({
+          ...data,
+          lastUpdated: utcNow(),
+          updatedBy: user?.id,
+        })
+        .where(eq(study.id, id))
+        .returning()
 
-    // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- runtime invariant per avoid-masking-bugs: update must return row
+      // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- runtime invariant per avoid-masking-bugs: update must return row
+      if (!row) {
+        return null
+      }
+
+      const changes = buildFieldChanges(
+        existingStudy as Record<string, unknown>,
+        row as Record<string, unknown>,
+        ['title', 'shortCode', 'leadPerson', 'description'],
+        { freeTextFields: new Set(['description']) },
+      )
+      if (Object.keys(changes).length > 0) {
+        await recordActivity(tx, {
+          action: 'study.updated',
+          targetType: 'study',
+          targetId: id,
+          targetLabel: row.shortCode,
+          summary: {
+            shortCode: row.shortCode,
+            changes,
+          },
+          targets: [{ entityType: 'study', entityId: id, relation: 'updated' }],
+        })
+      } else {
+        exemptCurrentRequestFromActivityGuard('No study fields changed')
+      }
+
+      return row
+    })
+
     if (!updatedStudy) {
       return c.json({ error: 'Study not found' }, 404)
     }
@@ -728,6 +785,34 @@ studies.delete('/:id', memberMiddleware, async (c) => {
       if (deleted.length === 0) {
         throw new NotFoundError('Study', id)
       }
+
+      const isTutorial = isTutorialShortCode(existingStudy.shortCode)
+      const descendants: ActivityTarget[] = [
+        ...subjectIds.map((subjectId): ActivityTarget => ({ entityType: 'subject', entityId: subjectId, relation: 'deleted' })),
+        ...specimenIds.map((specimenId): ActivityTarget => ({ entityType: 'specimen', entityId: specimenId, relation: 'deleted' })),
+        ...containerIds.map((containerId): ActivityTarget => ({ entityType: 'container', entityId: containerId, relation: 'deleted' })),
+      ]
+      const { targets: cappedDescendants, targetsTruncated } = capDeleteCascadeTargets(descendants)
+
+      await recordActivity(tx, {
+        action: 'study.deleted',
+        targetType: 'study',
+        targetId: id,
+        targetLabel: existingStudy.shortCode,
+        summary: {
+          shortCode: existingStudy.shortCode,
+          isTutorial,
+          subjectsDeleted: subjectIds.length,
+          specimensDeleted: specimenIds.length,
+          containersDeleted: containerIds.length,
+          ...(targetsTruncated ? { targetsTruncated: true } : {}),
+          destructive: !isTutorial,
+        },
+        targets: [
+          { entityType: 'study', entityId: id, relation: 'deleted' },
+          ...cappedDescendants,
+        ],
+      })
     })
 
     return c.json({ message: 'Study deleted successfully' })

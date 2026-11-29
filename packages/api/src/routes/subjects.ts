@@ -36,6 +36,11 @@ import {
   getSubjectWithStudy,
 } from '../lib/subjects/subject-read'
 import { stripRawAuditColumns } from '../lib/user-attribution'
+import {
+  buildFieldChanges,
+  exemptCurrentRequestFromActivityGuard,
+  recordActivity,
+} from '../lib/activity'
 
 /**
  * Create subjects routes with database injection
@@ -161,17 +166,41 @@ subjects.post('/', memberMiddleware, async (c) => {
     const now = utcNow()
     const user = c.get('user')
     
-    const [newSubject] = await dbInstance
-      .insert(studySubject)
-      .values({
-        studyId,
-        name: trimmedName,
-        created: now,
-        lastUpdated: now,
-        createdBy: user?.id,
-        updatedBy: user?.id,
+    const newSubject = await withWriteTransaction(dbInstance, async (tx) => {
+      const [created] = await tx
+        .insert(studySubject)
+        .values({
+          studyId,
+          name: trimmedName,
+          created: now,
+          lastUpdated: now,
+          createdBy: user?.id,
+          updatedBy: user?.id,
+        })
+        .returning()
+
+      const studyRow = await tx
+        .select({ shortCode: study.shortCode })
+        .from(study)
+        .where(eq(study.id, studyId))
+        .get()
+
+      await recordActivity(tx, {
+        action: 'subject.created',
+        targetType: 'subject',
+        targetId: created.id,
+        targetLabel: created.name,
+        summary: {
+          ...(studyRow?.shortCode ? { studyShortCode: studyRow.shortCode } : {}),
+        },
+        targets: [
+          { entityType: 'subject', entityId: created.id, relation: 'created' },
+          { entityType: 'study', entityId: studyId, relation: 'study' },
+        ],
       })
-      .returning()
+
+      return created
+    })
     
     return c.json({ subject: stripRawAuditColumns(newSubject) }, 201)
   } catch (error) {
@@ -437,15 +466,49 @@ subjects.put('/:id', memberMiddleware, async (c) => {
     
     // Update subject
     const user = c.get('user')
-    const [updatedSubject] = await dbInstance
-      .update(studySubject)
-      .set({
-        name: trimmedName,
-        lastUpdated: utcNow(),
-        updatedBy: user?.id,
-      })
-      .where(eq(studySubject.id, id))
-      .returning()
+    const updatedSubject = await withWriteTransaction(dbInstance, async (tx) => {
+      const [row] = await tx
+        .update(studySubject)
+        .set({
+          name: trimmedName,
+          lastUpdated: utcNow(),
+          updatedBy: user?.id,
+        })
+        .where(eq(studySubject.id, id))
+        .returning()
+
+      const changes = buildFieldChanges(
+        existingSubject as Record<string, unknown>,
+        row as Record<string, unknown>,
+        ['name'],
+      )
+      if (Object.keys(changes).length > 0) {
+        const studyRow = await tx
+          .select({ shortCode: study.shortCode })
+          .from(study)
+          .where(eq(study.id, existingSubject.studyId))
+          .get()
+
+        await recordActivity(tx, {
+          action: 'subject.updated',
+          targetType: 'subject',
+          targetId: id,
+          targetLabel: row.name,
+          summary: {
+            ...(studyRow?.shortCode ? { studyShortCode: studyRow.shortCode } : {}),
+            changes,
+          },
+          targets: [
+            { entityType: 'subject', entityId: id, relation: 'updated' },
+            { entityType: 'study', entityId: existingSubject.studyId, relation: 'study' },
+          ],
+        })
+      } else {
+        exemptCurrentRequestFromActivityGuard('No subject fields changed')
+      }
+
+      return row
+    })
     
     return c.json({ subject: stripRawAuditColumns(updatedSubject) })
   } catch (error) {

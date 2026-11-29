@@ -23,6 +23,11 @@ import { withWriteTransaction } from '../db/write-transaction'
 import { validateUnitForContainerType } from '../lib/validation'
 import { containerAtLocation, containerHasAllTags } from '../lib/container-selection'
 import { idListQueryParam, idQueryParam } from '../lib/query-params'
+import {
+  buildFieldChanges,
+  exemptCurrentRequestFromActivityGuard,
+  recordActivity,
+} from '../lib/activity'
 
 /**
  * Create containers routes with database injection
@@ -236,6 +241,28 @@ async function knownTagIds(database: Database, tagIds: number[]): Promise<number
   return unique
 }
 
+async function resolveContainerLabel(
+  tx: Database,
+  id: number,
+  containerType: ContainerSubtype | null,
+): Promise<string> {
+  const identifier = await currentIdentifier(tx, id, containerType)
+  if (identifier) return identifier
+  if (containerType === 'static_well') {
+    const well = await tx.select({ position: staticWell.position }).from(staticWell).where(eq(staticWell.id, id)).get()
+    if (well?.position) return `Static well ${well.position}`
+    return 'Static well'
+  }
+  if (containerType === 'cryovial_tube') {
+    const cryo = await tx.select({ position: cryovialTube.position }).from(cryovialTube).where(eq(cryovialTube.id, id)).get()
+    if (cryo?.position) return `Cryovial tube ${cryo.position}`
+    return 'Cryovial tube'
+  }
+  if (containerType === 'paper') return 'Paper'
+  if (containerType === 'micronix_tube') return 'Micronix tube'
+  return 'Container'
+}
+
 containers.patch('/:id', memberMiddleware, async (c) => {
   try {
     const id = parseInt(requireParam(c, 'id'))
@@ -249,7 +276,14 @@ containers.patch('/:id', memberMiddleware, async (c) => {
 
     const updated = await withWriteTransaction(database, async (tx) => {
       const container = await tx
-        .select({ id: storageContainer.id, totalQuantity: storageContainer.totalQuantity })
+        .select({
+          id: storageContainer.id,
+          specimenId: storageContainer.specimenId,
+          totalQuantity: storageContainer.totalQuantity,
+          remainingQuantity: storageContainer.remainingQuantity,
+          unitId: storageContainer.unitId,
+          comment: storageContainer.comment,
+        })
         .from(storageContainer)
         .where(eq(storageContainer.id, id))
         .get()
@@ -257,6 +291,7 @@ containers.patch('/:id', memberMiddleware, async (c) => {
         throw new NotFoundError('Container', id)
       }
       const containerType = await containerSubtypeOf(tx, id)
+      const prevIdentifier = await currentIdentifier(tx, id, containerType)
 
       // Check everything before the first write.
       if (remainingQuantity !== undefined) {
@@ -278,6 +313,21 @@ containers.patch('/:id', memberMiddleware, async (c) => {
       const newSublabel = rawSublabel === undefined ? undefined : nextSublabel(containerType, rawSublabel)
       if (newSublabel !== undefined) await assertIdentifierFree(tx, id, containerType, newSublabel, 'Sublabel')
       const newTagIds = tagIds === undefined ? undefined : await knownTagIds(tx, tagIds)
+
+      let prevTagNames: string | null = null
+      let nextTagNames: string | null = null
+      if (newTagIds !== undefined) {
+        const existingTags = await tx
+          .select({ name: tag.name })
+          .from(tag)
+          .innerJoin(storageContainerTag, eq(tag.id, storageContainerTag.tagId))
+          .where(eq(storageContainerTag.storageContainerId, id))
+        prevTagNames = existingTags.map((t) => t.name).sort().join(', ') || null
+        if (newTagIds.length > 0) {
+          const nextTags = await tx.select({ name: tag.name }).from(tag).where(inArray(tag.id, newTagIds))
+          nextTagNames = nextTags.map((t) => t.name).sort().join(', ') || null
+        }
+      }
 
       const [row] = await tx
         .update(storageContainer)
@@ -307,6 +357,54 @@ containers.patch('/:id', memberMiddleware, async (c) => {
       }
       if (newSublabel !== undefined) {
         await tx.update(paper).set({ sublabel: newSublabel }).where(eq(paper.id, id))
+      }
+
+      const beforeFields: Record<string, unknown> = {
+        comment: container.comment,
+        remainingQuantity: container.remainingQuantity,
+        unitId: container.unitId,
+        ...(newBarcode !== undefined ? { barcode: prevIdentifier } : {}),
+        ...(newSublabel !== undefined ? { sublabel: prevIdentifier } : {}),
+        ...(newTagIds !== undefined ? { tags: prevTagNames } : {}),
+      }
+      const afterFields: Record<string, unknown> = {
+        comment: row.comment,
+        remainingQuantity: row.remainingQuantity,
+        unitId: row.unitId,
+        ...(newBarcode !== undefined ? { barcode: newBarcode } : {}),
+        ...(newSublabel !== undefined ? { sublabel: newSublabel } : {}),
+        ...(newTagIds !== undefined ? { tags: nextTagNames } : {}),
+      }
+      const trackedFields = [
+        'comment',
+        'remainingQuantity',
+        'unitId',
+        ...(newBarcode !== undefined ? ['barcode'] : []),
+        ...(newSublabel !== undefined ? ['sublabel'] : []),
+        ...(newTagIds !== undefined ? ['tags'] : []),
+      ]
+      const changes = buildFieldChanges(beforeFields, afterFields, trackedFields, {
+        freeTextFields: new Set(['comment']),
+      })
+
+      if (Object.keys(changes).length > 0) {
+        const targetLabel = await resolveContainerLabel(tx, id, containerType)
+        await recordActivity(tx, {
+          action: 'container.updated',
+          targetType: 'container',
+          targetId: id,
+          targetLabel,
+          summary: {
+            ...(containerType ? { containerType } : {}),
+            changes,
+          },
+          targets: [
+            { entityType: 'container', entityId: id, relation: 'updated' },
+            { entityType: 'specimen', entityId: container.specimenId, relation: 'specimen' },
+          ],
+        })
+      } else {
+        exemptCurrentRequestFromActivityGuard('No container fields changed')
       }
 
       return row
@@ -391,6 +489,25 @@ containers.post('/:id/tags', memberMiddleware, async (c) => {
             updatedBy: userId,
           })
           .where(eq(storageContainer.id, id))
+
+        const containerType = await containerSubtypeOf(tx, id)
+        const targetLabel = await resolveContainerLabel(tx, id, containerType)
+        await recordActivity(tx, {
+          action: 'container.tag_added',
+          targetType: 'container',
+          targetId: id,
+          targetLabel,
+          summary: {
+            tagName: tagRecord.name,
+            tagId,
+          },
+          targets: [
+            { entityType: 'container', entityId: id, relation: 'updated' },
+            { entityType: 'tag', entityId: tagId, relation: 'affected' },
+          ],
+        })
+      } else {
+        exemptCurrentRequestFromActivityGuard('Tag already present on container')
       }
     })
 
@@ -433,6 +550,24 @@ containers.delete('/:id/tags/:tagId', memberMiddleware, async (c) => {
             updatedBy: userId,
           })
           .where(eq(storageContainer.id, id))
+
+        const tagRecord = await tx.select({ name: tag.name }).from(tag).where(eq(tag.id, tagId)).get()
+        const containerType = await containerSubtypeOf(tx, id)
+        const targetLabel = await resolveContainerLabel(tx, id, containerType)
+        await recordActivity(tx, {
+          action: 'container.tag_removed',
+          targetType: 'container',
+          targetId: id,
+          targetLabel,
+          summary: {
+            tagName: tagRecord?.name ?? String(tagId),
+            tagId,
+          },
+          targets: [
+            { entityType: 'container', entityId: id, relation: 'updated' },
+            { entityType: 'tag', entityId: tagId, relation: 'affected' },
+          ],
+        })
       }
 
       return rows

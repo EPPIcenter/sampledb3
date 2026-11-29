@@ -22,6 +22,13 @@ import { utcNow } from '../lib/datetime'
 import { requireParam } from '../lib/common-validators'
 import { listLocations } from '../lib/locations/location-read'
 import { stripRawAuditColumns } from '../lib/user-attribution'
+import { withWriteTransaction } from '../db/write-transaction'
+import {
+  buildFieldChanges,
+  exemptCurrentRequestFromActivityGuard,
+  recordActivity,
+  type ActivityTarget,
+} from '../lib/activity'
 
 /**
  * Create locations routes with database injection
@@ -369,23 +376,62 @@ locations.put('/:id', adminMiddleware, async (c) => {
       updateData.updatedBy = user.id
     }
 
-    const result = await database
-      .update(location)
-      .set(updateData)
-      .where(eq(location.id, id))
-      .returning()
+    const updated = await withWriteTransaction(database, async (tx) => {
+      await tx
+        .update(location)
+        .set(updateData)
+        .where(eq(location.id, id))
+        .returning()
 
-    // Update paths if parent or name changed
-    if (data.parentId !== undefined || data.name !== undefined) {
-      await updateLocationPath(database, sqliteDatabase, id)
-    }
+      // Update paths if parent or name changed
+      if (data.parentId !== undefined || data.name !== undefined) {
+        await updateLocationPath(tx, sqliteDatabase, id)
+      }
 
-    // Fetch updated location
-    const updated = await database
-      .select()
-      .from(location)
-      .where(eq(location.id, id))
-      .get()
+      // Fetch updated location
+      const row = await tx
+        .select()
+        .from(location)
+        .where(eq(location.id, id))
+        .get()
+
+      if (row) {
+        const changes = buildFieldChanges(
+          existing as Record<string, unknown>,
+          row as Record<string, unknown>,
+          ['name', 'parentId', 'storageTypeId', 'description', 'canContainCollections', 'path'],
+          { freeTextFields: new Set(['description']) },
+        )
+        if (Object.keys(changes).length > 0) {
+          const targets: ActivityTarget[] = [
+            { entityType: 'location', entityId: id, relation: 'updated' },
+          ]
+          if (existing.parentId !== row.parentId) {
+            if (existing.parentId != null) {
+              targets.push({ entityType: 'location', entityId: existing.parentId, relation: 'source_location' })
+            }
+            if (row.parentId != null) {
+              targets.push({ entityType: 'location', entityId: row.parentId, relation: 'target_location' })
+            }
+          }
+          await recordActivity(tx, {
+            action: 'location.updated',
+            targetType: 'location',
+            targetId: id,
+            targetLabel: row.path || row.name,
+            summary: {
+              path: row.path || row.name,
+              changes,
+            },
+            targets,
+          })
+        } else {
+          exemptCurrentRequestFromActivityGuard('No location fields changed')
+        }
+      }
+
+      return row
+    })
 
     return c.json({ location: updated ? stripRawAuditColumns(updated) : updated })
   } catch (error) {
@@ -411,14 +457,51 @@ locations.delete('/:id', memberMiddleware, async (c) => {
       throw new ValidationError('Cannot delete location: it holds collections. Move them to another location first.')
     }
 
-    const deleted = await database
-      .delete(location)
-      .where(eq(location.id, id))
-      .returning()
+    await withWriteTransaction(database, async (tx) => {
+      const deleted = await tx
+        .delete(location)
+        .where(eq(location.id, id))
+        .returning()
 
-    if (deleted.length === 0) {
-      throw new NotFoundError('Location', id)
-    }
+      if (deleted.length === 0) {
+        throw new NotFoundError('Location', id)
+      }
+
+      const deletedRow = deleted[0]
+      let storageTypeLabel: string | null = deletedRow.storageTypeId ?? null
+      if (deletedRow.storageTypeId) {
+        const numericId = Number(deletedRow.storageTypeId)
+        if (Number.isInteger(numericId)) {
+          const st = await tx
+            .select({ name: storageType.name })
+            .from(storageType)
+            .where(eq(storageType.id, numericId))
+            .get()
+          if (st?.name) {
+            storageTypeLabel = st.name
+          }
+        }
+      }
+
+      const targets: ActivityTarget[] = [
+        { entityType: 'location', entityId: id, relation: 'deleted' },
+      ]
+      if (deletedRow.parentId != null) {
+        targets.push({ entityType: 'location', entityId: deletedRow.parentId, relation: 'source_location' })
+      }
+
+      await recordActivity(tx, {
+        action: 'location.deleted',
+        targetType: 'location',
+        targetId: id,
+        targetLabel: deletedRow.path || deletedRow.name,
+        summary: {
+          path: deletedRow.path || deletedRow.name,
+          storageType: storageTypeLabel,
+        },
+        targets,
+      })
+    })
 
     return c.json({ message: 'Location deleted successfully' })
   } catch (error) {
