@@ -4,7 +4,6 @@ import type { ConnectedAppsSettings } from '../lib/api/settings'
 
 interface ConnectedAppsSettingsFormProps {
   data: ConnectedAppsSettings | null
-  onSave?: () => void
   onError?: (error: string) => void
   onSuccess?: () => void
 }

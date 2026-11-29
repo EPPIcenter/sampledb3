@@ -372,7 +372,6 @@ export default function Settings() {
         return (
           <ConnectedAppsSettingsForm
             data={settings.connected_apps}
-            onSave={handleSave}
             onError={(err) => setMutationError(err)}
             onSuccess={() => {
               setSuccess('Connected apps setting saved successfully')
