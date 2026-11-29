@@ -6,6 +6,7 @@ import {
   type AuthenticatedRouteTestContext,
 } from '../../../__tests__/helpers/authenticated-route-test'
 import { setupMcpTest } from '../../../__tests__/helpers/mcp-test-client'
+import { withRolledBackTransaction, withWriteTransaction } from '../../../db/write-transaction'
 import { handleRouteError } from '../../error-handler'
 import { defineMcpTool, jsonToolResult } from '../../mcp/types'
 import { exemptCurrentRequestFromActivityGuard } from '../context'
@@ -72,6 +73,55 @@ describe('activity test-mode guard (HTTP)', () => {
       headers: { Cookie: ctx.cookie },
     })
     expect(res.status).toBe(201)
+  })
+
+  it('does not count recordActivity inside withRolledBackTransaction or a rolled-back withWriteTransaction as recorded (S8)', async () => {
+    const app = ctx.createRequestApp((hono, { db }) => {
+      hono.post('/api/test-rolled-back-precheck', async (c) => {
+        await withRolledBackTransaction(db, async (tx) => {
+          await recordActivity(tx, {
+            action: 'study.created',
+            targetType: 'study',
+            targetId: 1,
+            targetLabel: 'PRE',
+            summary: { shortCode: 'PRE' },
+          })
+        })
+        return c.json({ ok: true }, 200)
+      })
+
+      hono.post('/api/test-caught-tx-rollback', async (c) => {
+        try {
+          await withWriteTransaction(db, async (tx) => {
+            await recordActivity(tx, {
+              action: 'study.created',
+              targetType: 'study',
+              targetId: 2,
+              targetLabel: 'RB',
+              summary: { shortCode: 'RB' },
+            })
+            throw new Error('force rollback')
+          })
+        } catch {
+          // Route swallows error and returns 200 without recording a committed event.
+        }
+        return c.json({ ok: true }, 200)
+      })
+    })
+
+    await expect(
+      app.request('http://localhost/api/test-rolled-back-precheck', {
+        method: 'POST',
+        headers: { Cookie: ctx.cookie },
+      }),
+    ).rejects.toThrow(UnrecordedActivityError)
+
+    await expect(
+      app.request('http://localhost/api/test-caught-tx-rollback', {
+        method: 'POST',
+        headers: { Cookie: ctx.cookie },
+      }),
+    ).rejects.toThrow(UnrecordedActivityError)
   })
 
   it('ignores GET routes and non-2xx write responses', async () => {

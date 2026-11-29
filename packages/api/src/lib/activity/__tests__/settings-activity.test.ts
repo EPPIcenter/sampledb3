@@ -338,4 +338,60 @@ describe('Settings Activity events (#173)', () => {
     const targets = await ctx.db.select().from(activityEventTargets).all()
     expect(targets.some((t) => t.entityType === 'unit' && t.entityId === String(ml.id))).toBe(true)
   })
+
+  it('skips recording on idempotent container_type_unit inserts and no-op settings writes (S11)', async () => {
+    const ul = await createTestUnit(ctx.db, { name: 'microliter', symbol: 'uL', category: 'volume' })
+
+    // First insert records container_type_unit.added
+    const add1 = await ctx.request('/api/settings/container-types/micronix_tube/units', {
+      method: 'POST',
+      json: { unitId: ul.id },
+    })
+    expect(add1.status).toBe(200)
+
+    // Duplicate insert succeeds (guard passes) and records nothing
+    const add2 = await ctx.request('/api/settings/container-types/micronix_tube/units', {
+      method: 'POST',
+      json: { unitId: ul.id },
+    })
+    expect(add2.status).toBe(200)
+
+    const unitEvents = await ctx.db
+      .select()
+      .from(activityEvents)
+      .where(eq(activityEvents.action, 'container_type_unit.added'))
+      .all()
+    expect(unitEvents).toHaveLength(1)
+
+    // Scalar setting: first write changes minLength (records), second identical write records nothing
+    const pw1 = await ctx.request('/api/settings/password_requirements', {
+      method: 'PUT',
+      json: { minLength: 14 },
+    })
+    expect(pw1.status).toBe(200)
+    const pw2 = await ctx.request('/api/settings/password_requirements', {
+      method: 'PUT',
+      json: { minLength: 14 },
+    })
+    expect(pw2.status).toBe(200)
+
+    // JSON setting: first write records, second identical write (even with reordered keys) records nothing
+    const exp1 = await ctx.request('/api/settings/export_configurations', {
+      method: 'PUT',
+      json: { configurations: [{ name: 'Shared Export', columns: ['barcode', 'position'] }] },
+    })
+    expect(exp1.status).toBe(200)
+    const exp2 = await ctx.request('/api/settings/export_configurations', {
+      method: 'PUT',
+      json: { configurations: [{ columns: ['barcode', 'position'], name: 'Shared Export' }] },
+    })
+    expect(exp2.status).toBe(200)
+
+    const settingEvents = await ctx.db
+      .select()
+      .from(activityEvents)
+      .where(eq(activityEvents.action, 'setting.updated'))
+      .all()
+    expect(settingEvents).toHaveLength(2)
+  })
 })

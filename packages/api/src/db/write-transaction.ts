@@ -55,6 +55,25 @@ type OpenTransaction = { sqlite: SQLiteDatabase; open: boolean }
 
 const currentTransaction = new AsyncLocalStorage<OpenTransaction>()
 
+/** Deferred callbacks that run only if the active transaction (and all enclosing scopes) commits. */
+type CommitFrame = { callbacks: Array<() => void> }
+
+const currentCommitFrame = new AsyncLocalStorage<CommitFrame>()
+
+/**
+ * Register a side-effect callback to run only once the enclosing `withWriteTransaction`
+ * commits. If called inside `withRolledBackTransaction`, or if any enclosing transaction or
+ * savepoint rolls back, the callback is discarded. Outside any transaction, runs immediately.
+ */
+export function onTransactionCommit(callback: () => void): void {
+  const frame = currentCommitFrame.getStore()
+  if (frame) {
+    frame.callbacks.push(callback)
+  } else {
+    callback()
+  }
+}
+
 function joinedTransaction(sqlite: SQLiteDatabase): OpenTransaction | undefined {
   const current = currentTransaction.getStore()
   return current && current.open && current.sqlite === sqlite ? current : undefined
@@ -72,11 +91,13 @@ async function inSavepoint<T>(
   keep: boolean,
   fn: () => Promise<T>,
 ): Promise<T> {
+  const parentFrame = currentCommitFrame.getStore()
+  const childFrame: CommitFrame = { callbacks: [] }
   const name = `sp_${++savepointCounter}`
   sqlite.exec(`SAVEPOINT ${name}`)
   let result: T
   try {
-    result = await fn()
+    result = await currentCommitFrame.run(childFrame, fn)
   } catch (error) {
     sqlite.exec(`ROLLBACK TO ${name}`)
     sqlite.exec(`RELEASE ${name}`)
@@ -84,6 +105,13 @@ async function inSavepoint<T>(
   }
   if (!keep) sqlite.exec(`ROLLBACK TO ${name}`)
   sqlite.exec(`RELEASE ${name}`)
+  if (keep) {
+    if (parentFrame) {
+      parentFrame.callbacks.push(...childFrame.callbacks)
+    } else {
+      for (const cb of childFrame.callbacks) cb()
+    }
+  }
   return result
 }
 
@@ -111,10 +139,13 @@ async function runTransaction<T>(
     }
 
     const transaction: OpenTransaction = { sqlite, open: true }
+    const rootFrame: CommitFrame = { callbacks: [] }
     sqlite.exec('BEGIN')
     let result: T
     try {
-      result = await currentTransaction.run(transaction, fn)
+      result = await currentTransaction.run(transaction, () =>
+        currentCommitFrame.run(rootFrame, fn),
+      )
     } catch (error) {
       transaction.open = false
       if (inTransaction(sqlite)) sqlite.exec('ROLLBACK')
@@ -122,6 +153,9 @@ async function runTransaction<T>(
     }
     transaction.open = false
     sqlite.exec(keep ? 'COMMIT' : 'ROLLBACK')
+    if (keep) {
+      for (const cb of rootFrame.callbacks) cb()
+    }
     return result
   } finally {
     release()

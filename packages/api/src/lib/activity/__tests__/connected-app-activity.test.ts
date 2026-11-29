@@ -404,6 +404,27 @@ describe('Connected app and Transfer refusal Activity events + privacy (#173)', 
         { transferId: ul.id, reason: 'wrong_user', purpose: 'bulk_import' },
         { transferId: dl.id, reason: 'expired', purpose: 'export_containers' },
       ])
+
+      // S7: token-verified refusal (expired) carries actorName and member-capped actorRole;
+      // bad_token remains anonymous.
+      const expiredRefusal = refusalEvents.find(
+        (e) => (e.summary as Record<string, unknown> | null)?.reason === 'expired',
+      )
+      expect(expiredRefusal).toMatchObject({
+        actorType: 'user',
+        actorUserId: user.id,
+        actorName: user.name,
+        actorRole: 'member',
+      })
+      const badTokenRefusal = refusalEvents.find(
+        (e) => (e.summary as Record<string, unknown> | null)?.reason === 'bad_token',
+      )
+      expect(badTokenRefusal).toMatchObject({
+        actorType: 'anonymous',
+        actorUserId: null,
+        actorName: null,
+        actorRole: null,
+      })
     } finally {
       warnSpy.mockRestore()
       logSpy.mockRestore()

@@ -609,4 +609,73 @@ describe('Security, user, session, setup, and error-log Activity events (#173)',
     })
     expect(JSON.stringify(events)).not.toContain('SetupAdminPassword1!')
   })
+
+  it('keeps the signed-in actor on failed POST /auth/switch and skips no-op user updates (S7, S11)', async () => {
+    const admin = await createTestUser(db, {
+      email: 'switch-admin@lab.org',
+      name: 'Admin Switcher',
+      password: 'Password123!',
+      role: 'admin',
+    })
+    const target = await createTestUser(db, {
+      email: 'switch-target@lab.org',
+      name: 'Target User',
+      password: 'Password123!',
+      role: 'member',
+    })
+    const { cookieHeader: adminCookie } = await createAuthenticatedSession(db, admin.id)
+
+    const app = createApp()
+
+    // S7: failed POST /api/auth/switch keeps the signed-in actor
+    const failedSwitch = await app.request('/api/auth/switch', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+      body: JSON.stringify({ userId: target.id, password: 'WrongPassword!' }),
+    })
+    expect(failedSwitch.status).toBe(401)
+
+    const failedEvents = await db
+      .select()
+      .from(activityEvents)
+      .where(eq(activityEvents.action, 'auth.login_failed'))
+      .all()
+    expect(failedEvents).toHaveLength(1)
+    expect(failedEvents[0]).toMatchObject({
+      actorType: 'user',
+      actorUserId: admin.id,
+      actorName: 'Admin Switcher',
+      actorRole: 'admin',
+      targetType: 'user',
+      targetId: String(target.id),
+      targetLabel: 'Target User',
+      summary: { reason: 'invalid_password', unknownAccount: false },
+    })
+
+    // S11: no-op PATCH /api/auth/me and no-op PUT /api/auth/users/:id succeed and record no user.updated event
+    const noopMe = await app.request('/api/auth/me', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+      body: JSON.stringify({ name: 'Admin Switcher', email: 'switch-admin@lab.org' }),
+    })
+    expect(noopMe.status).toBe(200)
+
+    const noopUser = await app.request(`/api/auth/users/${target.id}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+      body: JSON.stringify({
+        name: 'Target User',
+        email: 'switch-target@lab.org',
+        role: 'member',
+      }),
+    })
+    expect(noopUser.status).toBe(200)
+
+    const userUpdatedEvents = await db
+      .select()
+      .from(activityEvents)
+      .where(eq(activityEvents.action, 'user.updated'))
+      .all()
+    expect(userUpdatedEvents).toHaveLength(0)
+  })
 })

@@ -26,10 +26,10 @@ import {
 } from '../lib/auth/auth-service'
 import { withWriteTransaction } from '../db/write-transaction'
 import {
+  buildFieldChanges,
   exemptCurrentRequestFromActivityGuard,
   recordActivity,
   updateActorContext,
-  type FieldChange,
 } from '../lib/activity'
 import { listUserConnectedApps, revokeConnectedApp } from '../lib/mcp/connected-apps'
 
@@ -348,25 +348,24 @@ auth.patch('/me', authMiddleware, async (c) => {
         return null
       }
 
-      const changes: Record<string, FieldChange> = {}
-      if (data.name !== undefined && data.name !== existing.name) {
-        changes.name = { from: existing.name, to: row.name }
-      }
-      if (data.email !== undefined && data.email !== existing.email) {
-        changes.email = { from: existing.email, to: row.email }
-      }
-      if (data.username !== undefined && (data.username ?? null) !== (existing.username ?? null)) {
-        changes.username = { from: existing.username ?? null, to: row.username ?? null }
-      }
+      const changes = buildFieldChanges(
+        existing as Record<string, unknown>,
+        row as Record<string, unknown>,
+        ['name', 'email', 'username'],
+      )
 
-      await recordActivity(tx, {
-        action: 'user.updated',
-        targetType: 'user',
-        targetId: row.id,
-        targetLabel: row.name,
-        summary: { changes },
-        targets: [{ entityType: 'user', entityId: row.id, relation: 'updated' }],
-      })
+      if (Object.keys(changes).length > 0) {
+        await recordActivity(tx, {
+          action: 'user.updated',
+          targetType: 'user',
+          targetId: row.id,
+          targetLabel: row.name,
+          summary: { changes },
+          targets: [{ entityType: 'user', entityId: row.id, relation: 'updated' }],
+        })
+      } else {
+        exemptCurrentRequestFromActivityGuard('No profile fields changed')
+      }
 
       return row
     })
@@ -555,11 +554,19 @@ auth.post('/switch', rateLimit(10, 60 * 1000), authMiddleware, async (c) => {
     // which accounts exist; approval status is only reported after the password checks out.
     const now = getNow()
     const valid = await verifyPasswordConstantTime(password, targetUser?.passwordHash)
+    const switchActor = {
+      actorType: 'user' as const,
+      userId: currentUser.id,
+      actorName: currentUser.name,
+      actorRole: toActorRole(currentUser.role),
+      channel: 'web' as const,
+    }
     if (!targetUser || !valid) {
       await recordFailedLoginAttempt(database, {
         targetUser,
         reason: 'invalid_password',
         now,
+        actor: switchActor,
       })
       return c.json({ error: 'Invalid password' }, 401)
     }
@@ -569,6 +576,7 @@ auth.post('/switch', rateLimit(10, 60 * 1000), authMiddleware, async (c) => {
         targetUser,
         reason: 'pending_approval',
         now,
+        actor: switchActor,
       })
       return c.json({ error: 'Account pending approval' }, 401)
     }
@@ -703,28 +711,24 @@ auth.put('/users/:id', adminMiddleware, async (c) => {
         return null
       }
 
-      const changes: Record<string, FieldChange> = {}
-      if (data.name !== undefined && data.name !== existing.name) {
-        changes.name = { from: existing.name, to: row.name }
-      }
-      if (data.email !== undefined && data.email !== existing.email) {
-        changes.email = { from: existing.email, to: row.email }
-      }
-      if (data.username !== undefined && (data.username ?? null) !== (existing.username ?? null)) {
-        changes.username = { from: existing.username ?? null, to: row.username ?? null }
-      }
-      if (data.role !== undefined && data.role !== existing.role) {
-        changes.role = { from: existing.role, to: row.role }
-      }
+      const changes = buildFieldChanges(
+        existing as Record<string, unknown>,
+        row as Record<string, unknown>,
+        ['name', 'email', 'username', 'role'],
+      )
 
-      await recordActivity(tx, {
-        action: 'user.updated',
-        targetType: 'user',
-        targetId: row.id,
-        targetLabel: row.name,
-        summary: { changes },
-        targets: [{ entityType: 'user', entityId: row.id, relation: 'updated' }],
-      })
+      if (Object.keys(changes).length > 0) {
+        await recordActivity(tx, {
+          action: 'user.updated',
+          targetType: 'user',
+          targetId: row.id,
+          targetLabel: row.name,
+          summary: { changes },
+          targets: [{ entityType: 'user', entityId: row.id, relation: 'updated' }],
+        })
+      } else {
+        exemptCurrentRequestFromActivityGuard('No user fields changed')
+      }
 
       return row
     })

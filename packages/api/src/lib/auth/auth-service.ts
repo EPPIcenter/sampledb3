@@ -15,7 +15,7 @@ import { getSessionSettings } from '../settings'
 import { ConflictError, UnauthorizedError, ValidationError } from '../error-handler'
 import { toStoredTimestamp, utcNow } from '../datetime'
 import { revokeAllUserConnectedApps } from '../mcp/connected-apps'
-import { recordActivity, type ActorRole } from '../activity'
+import { recordActivity, type ActorOverride, type ActorRole } from '../activity'
 
 export type PublicUser = {
   id: number
@@ -87,6 +87,7 @@ export async function recordFailedLoginAttempt(
     targetUser: Pick<typeof usersTable.$inferSelect, 'id' | 'name'> | null | undefined
     reason: 'invalid_credentials' | 'invalid_password' | 'pending_approval'
     now?: Date
+    actor?: ActorOverride
   },
 ): Promise<void> {
   const nowDate = params.now ?? new Date()
@@ -95,6 +96,13 @@ export async function recordFailedLoginAttempt(
   const minuteStart = `${minutePrefix}:00`
   const minuteEnd = `${minutePrefix}:59`
   const targetUser = params.targetUser ?? null
+  const actor: ActorOverride = params.actor ?? {
+    actorType: 'anonymous',
+    userId: null,
+    actorName: null,
+    actorRole: null,
+    channel: 'web',
+  }
 
   await withWriteTransaction(database, async (tx) => {
     const existing = await tx
@@ -105,6 +113,9 @@ export async function recordFailedLoginAttempt(
           eq(activityEvents.action, 'auth.login_failed'),
           gte(activityEvents.occurredAt, minuteStart),
           lte(activityEvents.occurredAt, minuteEnd),
+          actor.userId != null
+            ? eq(activityEvents.actorUserId, actor.userId)
+            : isNull(activityEvents.actorUserId),
           targetUser
             ? and(
                 eq(activityEvents.targetType, 'user'),
@@ -134,13 +145,7 @@ export async function recordFailedLoginAttempt(
         unknownAccount: targetUser === null,
       },
       occurredAt: timestamp,
-      actor: {
-        actorType: 'anonymous',
-        userId: null,
-        actorName: null,
-        actorRole: null,
-        channel: 'web',
-      },
+      actor,
     })
   })
 }

@@ -9,7 +9,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
 import type { Database } from '../../db/client'
 import { activityEvents, activityEventTargets } from '../../db/schema'
-import { withWriteTransaction } from '../../db/write-transaction'
+import { onTransactionCommit, withWriteTransaction } from '../../db/write-transaction'
 import { utcNow } from '../datetime'
 import { insertedRow } from '../inserted-row'
 import { logWarn } from '../observability'
@@ -357,10 +357,10 @@ async function insertActivityEventAndTargets(
         .onConflictDoNothing()
     }
 
+    onTransactionCommit(markActivityRecorded)
     return row.id
   })
 
-  markActivityRecorded()
   return eventId
 }
 

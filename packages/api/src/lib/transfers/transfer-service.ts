@@ -10,7 +10,8 @@ import { connectedApps, oauthClients, transfers, users } from '../../db/schema'
 import { withWriteTransaction } from '../../db/write-transaction'
 import { toStoredTimestamp } from '../datetime'
 import { ConflictError, ValidationError } from '../error-handler'
-import { getActorContext, recordActivity, type ActorOverride } from '../activity'
+import { getActorContext, recordActivity, type ActorOverride, type ActorRole } from '../activity'
+import { resolveMcpEffectiveRole } from '../mcp/auth'
 import { logInfo, logWarn } from '../observability'
 
 /** Download transfer links live 10 minutes. */
@@ -147,6 +148,8 @@ export async function recordTransferRefusal(
     reason: TransferRefusalReason
     purpose?: string
     userId?: number
+    actorName?: string
+    actorRole?: ActorRole
     connectedAppId?: string
     connectedAppName?: string
     requestId?: string
@@ -177,7 +180,12 @@ export async function recordTransferRefusal(
     : {
         channel: currentActor?.channel ?? (params.url === '/api/mcp' ? 'mcp' : 'transfer'),
         ...(currentActor?.userId === undefined && params.userId !== undefined
-          ? { actorType: 'user', userId: params.userId }
+          ? {
+              actorType: 'user',
+              userId: params.userId,
+              ...(params.actorName !== undefined ? { actorName: params.actorName } : {}),
+              ...(params.actorRole !== undefined ? { actorRole: params.actorRole } : {}),
+            }
           : currentActor === undefined
             ? { actorType: 'anonymous' }
             : {}),
@@ -627,6 +635,11 @@ export async function lookupTransferByIdAndToken(
     return null
   }
 
+  const tokenVerifiedActor = {
+    actorName: row.userName,
+    actorRole: resolveMcpEffectiveRole(row.userRole),
+  }
+
   if (row.expiresAt <= nowSeconds) {
     if (params.stagingDir) {
       await expireTransfer(database, row.id, params.stagingDir)
@@ -636,6 +649,7 @@ export async function lookupTransferByIdAndToken(
       reason: 'expired',
       purpose: row.purpose,
       userId: row.userId,
+      ...tokenVerifiedActor,
       connectedAppId: row.connectedAppId,
       connectedAppName: row.connectedAppName,
       requestId: params.requestId,
@@ -650,6 +664,7 @@ export async function lookupTransferByIdAndToken(
       reason: 'consumed',
       purpose: row.purpose,
       userId: row.userId,
+      ...tokenVerifiedActor,
       connectedAppId: row.connectedAppId,
       connectedAppName: row.connectedAppName,
       requestId: params.requestId,
@@ -663,6 +678,7 @@ export async function lookupTransferByIdAndToken(
       reason: 'wrong_direction',
       purpose: row.purpose,
       userId: row.userId,
+      ...tokenVerifiedActor,
       connectedAppId: row.connectedAppId,
       connectedAppName: row.connectedAppName,
       requestId: params.requestId,
@@ -676,6 +692,7 @@ export async function lookupTransferByIdAndToken(
       reason: 'revoked_connection',
       purpose: row.purpose,
       userId: row.userId,
+      ...tokenVerifiedActor,
       connectedAppId: row.connectedAppId,
       connectedAppName: row.connectedAppName,
       requestId: params.requestId,
@@ -689,6 +706,7 @@ export async function lookupTransferByIdAndToken(
       reason: 'inactive_user',
       purpose: row.purpose,
       userId: row.userId,
+      ...tokenVerifiedActor,
       connectedAppId: row.connectedAppId,
       connectedAppName: row.connectedAppName,
       requestId: params.requestId,

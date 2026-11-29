@@ -96,6 +96,25 @@ function diffScalarSettingFields(
   return changes
 }
 
+function areSettingValuesEqual(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) return true
+  if (a === null || b === null || typeof a !== 'object' || typeof b !== 'object') {
+    return false
+  }
+  if (Array.isArray(a) || Array.isArray(b)) {
+    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) {
+      return false
+    }
+    return a.every((item, idx) => areSettingValuesEqual(item, b[idx]))
+  }
+  const objA = a as Record<string, unknown>
+  const objB = b as Record<string, unknown>
+  const keysA = Object.keys(objA).filter((k) => objA[k] !== undefined)
+  const keysB = Object.keys(objB).filter((k) => objB[k] !== undefined)
+  if (keysA.length !== keysB.length) return false
+  return keysA.every((key) => key in objB && areSettingValuesEqual(objA[key], objB[key]))
+}
+
 /**
  * Keep `before`/`after` snapshots comfortably within the 4 KB Activity summary cap
  * while preserving exact values for typical configurations.
@@ -398,6 +417,10 @@ const tableViewConfigurationsSchema = z.object({
         await withWriteTransaction(database, async (tx) => {
           const previous = await readSystemSettingRaw<ContainerDefaults>(tx, 'container_defaults')
           await setContainerDefaults(tx, validated as ContainerDefaults)
+          if (areSettingValuesEqual(previous, validated)) {
+            exemptCurrentRequestFromActivityGuard('Setting value unchanged')
+            return
+          }
           await recordActivity(tx, {
             action: 'setting.updated',
             targetType: 'setting',
@@ -428,6 +451,10 @@ const tableViewConfigurationsSchema = z.object({
               validated,
               ['defaultPageSize', 'maxPageSize'],
             )
+            if (Object.keys(changes).length === 0) {
+              exemptCurrentRequestFromActivityGuard('Setting value unchanged')
+              return
+            }
             await recordActivity(tx, {
               action: 'setting.updated',
               targetType: 'setting',
@@ -460,6 +487,10 @@ const tableViewConfigurationsSchema = z.object({
             validated,
             ['minLength'],
           )
+          if (Object.keys(changes).length === 0) {
+            exemptCurrentRequestFromActivityGuard('Setting value unchanged')
+            return
+          }
           await recordActivity(tx, {
             action: 'setting.updated',
             targetType: 'setting',
@@ -488,6 +519,10 @@ const tableViewConfigurationsSchema = z.object({
             validated,
             ['maxAgeSeconds'],
           )
+          if (Object.keys(changes).length === 0) {
+            exemptCurrentRequestFromActivityGuard('Setting value unchanged')
+            return
+          }
           await recordActivity(tx, {
             action: 'setting.updated',
             targetType: 'setting',
@@ -522,6 +557,10 @@ const tableViewConfigurationsSchema = z.object({
           const previous: ConnectedAppsSettings = { enabled: previousRaw?.enabled === true }
           await setConnectedAppsSettings(tx, validated as ConnectedAppsSettings)
           const changes = diffScalarSettingFields(previous, validated, ['enabled'])
+          if (Object.keys(changes).length === 0) {
+            exemptCurrentRequestFromActivityGuard('Setting value unchanged')
+            return
+          }
           await recordActivity(tx, {
             action: 'setting.updated',
             targetType: 'setting',
@@ -552,6 +591,10 @@ const tableViewConfigurationsSchema = z.object({
           await withWriteTransaction(database, async (tx) => {
             const previous = await readSystemSettingRaw<ExportConfigurations>(tx, 'export_configurations')
             await setExportConfigurations(tx, validated as ExportConfigurations, null)
+            if (areSettingValuesEqual(previous, validated)) {
+              exemptCurrentRequestFromActivityGuard('Setting value unchanged')
+              return
+            }
             await recordActivity(tx, {
               action: 'setting.updated',
               targetType: 'setting',
@@ -580,6 +623,10 @@ const tableViewConfigurationsSchema = z.object({
           await withWriteTransaction(database, async (tx) => {
             const previous = await readSystemSettingRaw<ScannerConfigurations>(tx, 'scanner_configurations')
             await setScannerConfigurations(tx, validated as ScannerConfigurations, null)
+            if (areSettingValuesEqual(previous, validated)) {
+              exemptCurrentRequestFromActivityGuard('Setting value unchanged')
+              return
+            }
             await recordActivity(tx, {
               action: 'setting.updated',
               targetType: 'setting',
@@ -606,6 +653,10 @@ const tableViewConfigurationsSchema = z.object({
         await withWriteTransaction(database, async (tx) => {
           const previous = await readSystemSettingRaw<TableViewConfigurations>(tx, 'table_view_configurations')
           await setTableViewConfigurations(tx, validated as TableViewConfigurations)
+          if (areSettingValuesEqual(previous, validated)) {
+            exemptCurrentRequestFromActivityGuard('Setting value unchanged')
+            return
+          }
           await recordActivity(tx, {
             action: 'setting.updated',
             targetType: 'setting',
@@ -839,13 +890,19 @@ const containerTypeSchema = z.enum(['paper', 'cryovial_tube', 'micronix_tube', '
       }
 
       await withWriteTransaction(database, async (tx) => {
-        await tx
+        const inserted = await tx
           .insert(containerTypeUnit)
           .values({
             containerType: containerType as any,
             unitId,
           })
           .onConflictDoNothing()
+          .returning()
+
+        if (inserted.length === 0) {
+          exemptCurrentRequestFromActivityGuard('Container type unit already allowed')
+          return
+        }
 
         const settingTargetId = `container_type_unit:${containerType}:${unitId}`
         await recordActivity(tx, {
