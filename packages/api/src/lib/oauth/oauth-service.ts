@@ -699,7 +699,6 @@ export async function exchangeAuthorizationCode(
       accessTokenHash: hashConnectedAppToken(accessToken),
       accessTokenExpiresAt: nowSeconds + ACCESS_TOKEN_TTL_SECONDS,
       refreshTokenHash: hashConnectedAppToken(refreshToken),
-      previousRefreshTokenHash: null,
       refreshTokenExpiresAt: nowSeconds + REFRESH_TOKEN_TTL_SECONDS,
       scope,
       createdAt: nowStamp,
@@ -726,8 +725,8 @@ export interface RefreshTokenInput {
 
 /**
  * Rotate a Connected app's refresh token and issue a fresh 1-hour access token.
- * Presenting an already-rotated refresh token (`previous_refresh_token_hash`) revokes the
- * connection immediately. Connections unused for 90 days expire.
+ * Presenting an already-rotated refresh token (tracked in `connected_app_rotated_refresh_tokens`)
+ * revokes the connection immediately. Connections unused for 90 days expire.
  */
 export async function refreshConnectedAppToken(
   database: Database,
@@ -754,16 +753,11 @@ export async function refreshConnectedAppToken(
   const row = await database
     .select()
     .from(connectedApps)
-    .where(
-      or(
-        eq(connectedApps.refreshTokenHash, tokenHash),
-        eq(connectedApps.previousRefreshTokenHash, tokenHash),
-      ),
-    )
+    .where(eq(connectedApps.refreshTokenHash, tokenHash))
     .get()
 
   if (!row) {
-    // Check full rotated refresh token history (catches reuse from any earlier rotation).
+    // Check rotated refresh token history (catches reuse from any earlier rotation).
     const rotatedRecord = await database
       .select({ connectedAppId: connectedAppRotatedRefreshTokens.connectedAppId })
       .from(connectedAppRotatedRefreshTokens)
@@ -784,20 +778,6 @@ export async function refreshConnectedAppToken(
     throw new RouteError(400, {
       error: 'invalid_grant',
       error_description: 'Invalid refresh token',
-    })
-  }
-
-  // Reuse detection: presenting an already-rotated refresh token revokes the connection!
-  if (row.previousRefreshTokenHash === tokenHash) {
-    if (row.revokedAt === null) {
-      await database
-        .update(connectedApps)
-        .set({ revokedAt: nowStamp })
-        .where(and(eq(connectedApps.id, row.id), isNull(connectedApps.revokedAt)))
-    }
-    throw new RouteError(400, {
-      error: 'invalid_grant',
-      error_description: 'Refresh token reuse detected; connection revoked',
     })
   }
 
@@ -839,7 +819,6 @@ export async function refreshConnectedAppToken(
       .set({
         accessTokenHash: hashConnectedAppToken(newAccessToken),
         accessTokenExpiresAt: nowSeconds + ACCESS_TOKEN_TTL_SECONDS,
-        previousRefreshTokenHash: tokenHash,
         refreshTokenHash: hashConnectedAppToken(newRefreshToken),
         refreshTokenExpiresAt: nowSeconds + REFRESH_TOKEN_TTL_SECONDS,
       })

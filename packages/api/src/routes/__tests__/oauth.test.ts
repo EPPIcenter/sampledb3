@@ -868,6 +868,146 @@ describe('OAuth 2.1 routes', () => {
       })
       expect(t3AfterRevoke.status).toBe(400)
       expect(((await t3AfterRevoke.json()) as { error: string }).error).toBe('invalid_grant')
+      // B4: reuse detection relies solely on connected_app_rotated_refresh_tokens (previous_refresh_token_hash stays null)
+      expect(rows[0].previousRefreshTokenHash).toBeNull()
+    })
+
+    it('rate limits POST /api/oauth/token by client IP and enforces 64 KiB bodyLimit on OAuth routes (A7)', async () => {
+      const originalNodeEnv = process.env.NODE_ENV
+      const originalTrustProxy = process.env.TRUST_PROXY
+      process.env.NODE_ENV = 'development'
+      process.env.TRUST_PROXY = 'true'
+      clearRateLimitStoreForTesting()
+
+      try {
+        await setupOAuthTest({
+          oauthOptions: {
+            tokenRateLimit: { maxRequests: 2, windowMs: 60_000 },
+          },
+        })
+
+        const app = ctx.createRequestApp()
+        const formBody = new URLSearchParams({
+          grant_type: 'refresh_token',
+          refresh_token: 'invalid',
+          client_id: 'unknown',
+        }).toString()
+        const ipHeaders = {
+          'Content-Type': 'application/x-www-form-urlencoded',
+          'x-forwarded-for': '198.51.100.77',
+        }
+
+        expect((await app.request('/api/oauth/token', { method: 'POST', headers: ipHeaders, body: formBody })).status).toBe(400)
+        expect((await app.request('/api/oauth/token', { method: 'POST', headers: ipHeaders, body: formBody })).status).toBe(400)
+        expect((await app.request('/api/oauth/token', { method: 'POST', headers: ipHeaders, body: formBody })).status).toBe(429)
+
+        // Different IP is unaffected and hits bodyLimit (> 64 KiB -> 413) on /token, /register, and /authorize
+        const oversizedForm = `grant_type=refresh_token&refresh_token=${'a'.repeat(70 * 1024)}`
+        const tokenBig = await app.request('/api/oauth/token', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/x-www-form-urlencoded',
+            'x-forwarded-for': '198.51.100.78',
+          },
+          body: oversizedForm,
+        })
+        expect(tokenBig.status).toBe(413)
+
+        const registerBig = await app.request('/api/oauth/register', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-forwarded-for': '198.51.100.78',
+          },
+          body: JSON.stringify({
+            client_name: 'x'.repeat(70 * 1024),
+            redirect_uris: ['http://127.0.0.1:43210/cb'],
+          }),
+        })
+        expect(registerBig.status).toBe(413)
+
+        const authorizeBig = await app.request('/api/oauth/authorize', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Cookie: ctx.cookie,
+          },
+          body: JSON.stringify({
+            decision: 'allow',
+            padding: 'x'.repeat(70 * 1024),
+          }),
+        })
+        expect(authorizeBig.status).toBe(413)
+      } finally {
+        process.env.NODE_ENV = originalNodeEnv
+        if (originalTrustProxy !== undefined) {
+          process.env.TRUST_PROXY = originalTrustProxy
+        } else {
+          delete process.env.TRUST_PROXY
+        }
+        clearRateLimitStoreForTesting()
+      }
+    })
+
+    it('deletes unused authorization codes when user changes password so pre-change codes cannot be exchanged (A8)', async () => {
+      await setupOAuthTest()
+      const { clientId, redirectUri, codeVerifier, code } = await issueCodeFlow()
+
+      expect(await ctx.db.select().from(oauthAuthorizationCodes)).toHaveLength(1)
+
+      // User changes password -> deleteUserSessions runs
+      const pwRes = await ctx.request('/api/auth/me/password', {
+        method: 'PATCH',
+        json: {
+          currentPassword: 'password123',
+          newPassword: 'new-password-456',
+        },
+      })
+      expect(pwRes.status).toBe(200)
+
+      // Unused authorization code was deleted in the same transaction
+      expect(await ctx.db.select().from(oauthAuthorizationCodes)).toHaveLength(0)
+
+      // Attempting to exchange the pre-change code fails with invalid_grant
+      const tokenRes = await postToken({
+        grant_type: 'authorization_code',
+        code,
+        redirect_uri: redirectUri,
+        client_id: clientId,
+        code_verifier: codeVerifier,
+        resource: MCP_RESOURCE,
+      })
+      expect(tokenRes.status).toBe(400)
+      expect(((await tokenRes.json()) as { error: string }).error).toBe('invalid_grant')
+    })
+
+    it('returns 400 for non-object JSON body and non-JSON Content-Type on POST /api/oauth/authorize (A10)', async () => {
+      await setupOAuthTest()
+      const app = ctx.createRequestApp()
+
+      for (const nonObjectBody of ['null', '[]', '"hello"', '123']) {
+        const res = await app.request('/api/oauth/authorize', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Cookie: ctx.cookie,
+          },
+          body: nonObjectBody,
+        })
+        expect(res.status).toBe(400)
+        expect(((await res.json()) as { error: string }).error).toBe('invalid_request')
+      }
+
+      const textPlainRes = await app.request('/api/oauth/authorize', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'text/plain',
+          Cookie: ctx.cookie,
+        },
+        body: JSON.stringify({ decision: 'deny' }),
+      })
+      expect(textPlainRes.status).toBe(400)
+      expect(((await textPlainRes.json()) as { error: string }).error).toBe('invalid_request')
     })
 
     it('expires a connection unused for 90 days and refuses refresh for soft-deleted users', async () => {

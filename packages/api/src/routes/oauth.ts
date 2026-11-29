@@ -1,7 +1,9 @@
 import { Hono, type Context, type Next } from 'hono'
+import { bodyLimit } from 'hono/body-limit'
 import type { Database } from '../db/client'
 import {
   ExpectedNotFoundError,
+  PayloadTooLargeError,
   RouteError,
   UnauthorizedError,
   handleRouteError,
@@ -26,6 +28,8 @@ import { rateLimit } from '../middleware/rate-limit'
 export { OAUTH_SCOPE }
 
 const DEFAULT_REGISTER_RATE_LIMIT = { maxRequests: 20, windowMs: 15 * 60 * 1000 }
+const DEFAULT_TOKEN_RATE_LIMIT = { maxRequests: 30, windowMs: 60 * 1000 }
+const OAUTH_MAX_BODY_BYTES = 64 * 1024
 
 export interface CreateOAuthRoutesOptions {
   /** Override configured public origin (defaults to getPublicOrigin()). */
@@ -34,6 +38,8 @@ export interface CreateOAuthRoutesOptions {
   now?: () => Date
   /** Rate limit for Dynamic Client Registration. */
   registerRateLimit?: { maxRequests: number; windowMs: number }
+  /** Rate limit for token exchange and refresh requests (`POST /api/oauth/token`). */
+  tokenRateLimit?: { maxRequests: number; windowMs: number }
   /** How long unattached OAuth clients survive before pruning (defaults to 24 hours). */
   orphanClientRetentionMs?: number
 }
@@ -120,8 +126,15 @@ export function createOAuthRoutes(
   const resolveOrigin = createPublicOriginResolver(options.publicOrigin)
   const getNow = options.now ?? (() => new Date())
   const registerLimit = options.registerRateLimit ?? DEFAULT_REGISTER_RATE_LIMIT
+  const tokenLimit = options.tokenRateLimit ?? DEFAULT_TOKEN_RATE_LIMIT
   const orphanRetentionMs = options.orphanClientRetentionMs ?? DEFAULT_ORPHAN_CLIENT_RETENTION_MS
   const authMiddleware = createAuthMiddleware(database)
+  const oauthBodyLimit = bodyLimit({
+    maxSize: OAUTH_MAX_BODY_BYTES,
+    onError: () => {
+      throw new PayloadTooLargeError(`OAuth request body exceeds ${OAUTH_MAX_BODY_BYTES} bytes`)
+    },
+  })
 
   // Feature gate runs before auth middleware so disabled endpoints always answer 404.
   const requireConnectedAppsEnabled = async (c: Context, next: Next) => {
@@ -139,6 +152,7 @@ export function createOAuthRoutes(
     '/register',
     requireConnectedAppsEnabled,
     rateLimit(registerLimit.maxRequests, registerLimit.windowMs),
+    oauthBodyLimit,
     async (c) => {
       try {
         const now = getNow()
@@ -189,15 +203,29 @@ export function createOAuthRoutes(
     }
   })
 
-  oauth.post('/authorize', requireConnectedAppsEnabled, authMiddleware, async (c) => {
+  oauth.post('/authorize', requireConnectedAppsEnabled, authMiddleware, oauthBodyLimit, async (c) => {
     try {
       const sessionUser = c.get('user')
       if (!sessionUser) {
         throw new UnauthorizedError('User not authenticated')
       }
+      const contentType = c.req.header('content-type') ?? ''
+      if (!contentType.toLowerCase().startsWith('application/json')) {
+        throw new RouteError(400, {
+          error: 'invalid_request',
+          error_description: 'Authorization requests must use application/json',
+        })
+      }
       const origin = requirePublicOrigin(resolveOrigin)
       const user = await requireApprovedOAuthUser(database, sessionUser.id)
-      const rawBody = (await c.req.json()) as Record<string, unknown>
+      const parsedBody: unknown = await c.req.json()
+      if (!parsedBody || typeof parsedBody !== 'object' || Array.isArray(parsedBody)) {
+        throw new RouteError(400, {
+          error: 'invalid_request',
+          error_description: 'Authorization body must be a JSON object',
+        })
+      }
+      const rawBody = parsedBody as Record<string, unknown>
       const decision = rawBody.decision
       if (decision !== 'allow' && decision !== 'deny') {
         throw new RouteError(400, {
@@ -236,7 +264,12 @@ export function createOAuthRoutes(
     }
   })
 
-  oauth.post('/token', requireConnectedAppsEnabled, async (c) => {
+  oauth.post(
+    '/token',
+    requireConnectedAppsEnabled,
+    rateLimit(tokenLimit.maxRequests, tokenLimit.windowMs),
+    oauthBodyLimit,
+    async (c) => {
     c.header('Cache-Control', 'no-store')
     c.header('Pragma', 'no-cache')
     try {

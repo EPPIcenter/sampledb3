@@ -508,6 +508,38 @@ describe('MCP endpoint', () => {
       expect(preflightRes.headers.get('access-control-allow-methods')).toBeNull()
     })
 
+    it('enforces a 1 MiB body limit on /api/mcp while accepting 500 pasted identifiers (A7)', async () => {
+      ctx = await setupMcpTest()
+
+      // Over 1 MiB body -> 413 PAYLOAD_TOO_LARGE
+      const hugePayload = JSON.stringify({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'tools/call',
+        params: { name: 'whoami', arguments: { padding: 'x'.repeat(1024 * 1024 + 1024) } },
+      })
+      const tooBigRes = await ctx.app.request('/api/mcp', {
+        method: 'POST',
+        headers: mcpPostHeaders(ctx.connection.accessToken),
+        body: hugePayload,
+      })
+      expect(tooBigRes.status).toBe(413)
+      expect(((await tooBigRes.json()) as { errorCode: string }).errorCode).toBe('PAYLOAD_TOO_LARGE')
+
+      // 500 pasted identifiers fit well under 1 MiB and succeed
+      const barcodes = Array.from({ length: 500 }, (_, i) => `BARCODE-LONG-IDENTIFIER-${String(i).padStart(5, '0')}`)
+      const largeLegitRes = await ctx.client.callTool({
+        name: 'count_containers',
+        arguments: {
+          selection: {
+            kind: 'micronix_barcodes',
+            barcodes,
+          },
+        },
+      })
+      expect(largeLegitRes.isError).not.toBe(true)
+    })
+
     it('enforces its own rate limit independently of other routes', async () => {
       const originalNodeEnv = process.env.NODE_ENV
       const originalTrustProxy = process.env.TRUST_PROXY

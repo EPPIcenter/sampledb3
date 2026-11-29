@@ -4,7 +4,7 @@ import bcrypt from 'bcryptjs'
 import { nanoid } from 'nanoid'
 import type { Database } from '../../db/client'
 import { withWriteTransaction } from '../../db/write-transaction'
-import { users, sessions, type users as usersTable } from '../../db/schema'
+import { oauthAuthorizationCodes, sessions, users, type users as usersTable } from '../../db/schema'
 import { getSessionSettings } from '../settings'
 import { ConflictError, UnauthorizedError, ValidationError } from '../error-handler'
 import { utcNow } from '../datetime'
@@ -152,6 +152,9 @@ export async function deleteUserSessions(
       .where(keepToken
         ? and(eq(sessions.userId, userId), ne(sessions.tokenHash, hashSessionToken(keepToken)))
         : eq(sessions.userId, userId))
+    await tx
+      .delete(oauthAuthorizationCodes)
+      .where(and(eq(oauthAuthorizationCodes.userId, userId), isNull(oauthAuthorizationCodes.usedAt)))
     await revokeAllUserConnectedApps(tx, userId)
   })
 }

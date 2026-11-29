@@ -1,8 +1,15 @@
 import { Hono } from 'hono'
+import { bodyLimit } from 'hono/body-limit'
 import { McpServer, WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/server'
 import type { Database } from '../db/client'
 import { getAppBuildId } from '../lib/app-build-id'
-import { ExpectedNotFoundError, RouteError, UnauthorizedError, handleRouteError } from '../lib/error-handler'
+import {
+  ExpectedNotFoundError,
+  PayloadTooLargeError,
+  RouteError,
+  UnauthorizedError,
+  handleRouteError,
+} from '../lib/error-handler'
 import {
   authenticateMcpToken,
   extractBearerToken,
@@ -26,6 +33,7 @@ import { rateLimit } from '../middleware/rate-limit'
 
 const API_VERSION = '1.1.0'
 const DEFAULT_MCP_RATE_LIMIT = { maxRequests: 120, windowMs: 60 * 1000 }
+const MCP_MAX_BODY_BYTES = 1024 * 1024
 
 export interface CreateMcpRoutesOptions {
   /** Override the full tool list (defaults to getDefaultMcpTools()). */
@@ -74,6 +82,15 @@ export function createMcpRoutes(database: Database, options: CreateMcpRoutesOpti
   ]
 
   mcp.use('*', rateLimit(limitConfig.maxRequests, limitConfig.windowMs))
+  mcp.use(
+    '*',
+    bodyLimit({
+      maxSize: MCP_MAX_BODY_BYTES,
+      onError: () => {
+        throw new PayloadTooLargeError(`MCP request body exceeds ${MCP_MAX_BODY_BYTES} bytes`)
+      },
+    }),
+  )
 
   mcp.all('/', async (c) => {
     try {
@@ -163,9 +180,19 @@ export function createMcpRoutes(database: Database, options: CreateMcpRoutesOpti
         enableJsonResponse: true,
       })
 
+      // Drain the body through Hono's bodyLimit stream before handing off to the MCP transport,
+      // so oversized chunked bodies without Content-Length raise BodyLimitError (413) instead of
+      // being swallowed by the transport as a 400 parse error.
+      const rawBody = await c.req.text()
+      const boundedRequest = new Request(c.req.raw.url, {
+        method: c.req.raw.method,
+        headers: c.req.raw.headers,
+        body: rawBody,
+      })
+
       await server.connect(transport)
       try {
-        return await transport.handleRequest(c.req.raw)
+        return await transport.handleRequest(boundedRequest)
       } finally {
         await server.close().catch(() => {})
       }
