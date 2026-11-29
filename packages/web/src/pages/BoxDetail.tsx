@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { useParams, Link, useNavigate } from 'react-router-dom'
 import EntityBreadcrumbs from '../components/EntityBreadcrumbs'
+import RecordAuthorship from '../components/RecordAuthorship'
 import CollectionTableWithExport from '../components/CollectionTableWithExport'
 import { useBox } from '../hooks/useCollections'
 import { DetailPageSkeleton, PageError, fromQuery, getQueryErrorMessage } from '../ui'
@@ -142,6 +143,13 @@ export default function BoxDetail() {
         {box.locationPath && (
           <p className="mt-1 text-xs font-mono" style={{ color: 'rgb(var(--app-text-muted))' }}>{box.locationPath}</p>
         )}
+        <RecordAuthorship
+          created={box.created}
+          lastUpdated={box.lastUpdated}
+          createdByUser={box.createdByUser}
+          updatedByUser={box.updatedByUser}
+          className="mt-1"
+        />
       </div>
 
       {/* Summary Statistics Bar */}

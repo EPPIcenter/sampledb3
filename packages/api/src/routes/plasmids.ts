@@ -5,6 +5,7 @@ import { eq } from 'drizzle-orm'
 import { createAuthMiddleware } from '../middleware/auth'
 import { requireParam } from '../lib/common-validators'
 import { handleRouteError } from '../lib/error-handler'
+import { stripRawAuditColumns } from '../lib/user-attribution'
 
 /**
  * Create plasmids routes with database injection
@@ -18,7 +19,7 @@ export function createPlasmidsRoutes(database: Database): Hono {
   plasmids.get('/', authMiddleware, async (c) => {
     try {
       const plasmidsList = await database.select().from(plasmid).orderBy(plasmid.name)
-      return c.json({ plasmids: plasmidsList })
+      return c.json({ plasmids: plasmidsList.map(stripRawAuditColumns) })
     } catch (error) {
       return handleRouteError(error, c)
     }
@@ -43,7 +44,7 @@ export function createPlasmidsRoutes(database: Database): Hono {
         return c.json({ error: 'Plasmid not found' }, 404)
       }
 
-      return c.json({ plasmid: plasmidRecord })
+      return c.json({ plasmid: stripRawAuditColumns(plasmidRecord) })
     } catch (error) {
       return handleRouteError(error, c)
     }

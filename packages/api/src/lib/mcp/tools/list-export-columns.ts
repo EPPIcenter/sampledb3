@@ -26,7 +26,7 @@ export const listExportColumnsTool = defineMcpTool({
   name: 'list_export_columns',
   title: 'List Export Columns',
   description:
-    'Return the available Container export columns with their kinds (identifier, numeric, date, timestamp, text) and the signed-in user Export configurations (shared and personal, indicating the default).',
+    'Return the available Container export columns (including opt-in created_by and updated_by user names) with their kinds (identifier, numeric, date, timestamp, text) and the signed-in user Export configurations (shared and personal, indicating the default).',
   access: 'read',
   outputSchema: listExportColumnsOutputSchema,
   annotations: {

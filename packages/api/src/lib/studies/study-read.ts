@@ -1,10 +1,17 @@
+import type { UserAttributionWire } from '@sampledb/contract/wire'
 import type { Database } from '../../db/client'
 import type { Database as SQLiteDatabase } from 'bun:sqlite'
 import { study, studySubject } from '../../db/schema'
 import { and, eq, inArray, or, sql } from 'drizzle-orm'
 import { SQL_IN_CHUNK_SIZE, dateRangeConditions } from '../sql-helpers'
 import { likeContains } from '../sql-like'
+import { collectAuditUserIds, loadUserAttributions, withUserAttribution } from '../user-attribution'
 import { collectionDateRangeOf } from './study-dates'
+
+export type StudyWithAuthorship = Omit<typeof study.$inferSelect, 'createdBy' | 'updatedBy'> & {
+  createdByUser?: UserAttributionWire
+  updatedByUser?: UserAttributionWire
+}
 
 export type ListStudiesParams = {
   search?: string
@@ -17,7 +24,7 @@ export type ListStudiesParams = {
 }
 
 export type ListStudiesResult = {
-  studies: (typeof study.$inferSelect)[]
+  studies: StudyWithAuthorship[]
   pagination: {
     page: number
     limit: number
@@ -64,9 +71,10 @@ export async function listStudies(database: Database, params: ListStudiesParams)
   ])
 
   const total = countResult[0]?.count || 0
+  const userMap = await loadUserAttributions(database, collectAuditUserIds(studiesList))
 
   return {
-    studies: studiesList,
+    studies: studiesList.map((row) => withUserAttribution(row, userMap)),
     pagination: {
       page,
       limit,
@@ -76,13 +84,16 @@ export async function listStudies(database: Database, params: ListStudiesParams)
   }
 }
 
-/** Look up a single study by its primary key. */
+/** Look up a single study by its primary key, with resolved Record authorship. */
 export async function getStudyById(
   database: Database,
   id: number,
-): Promise<typeof study.$inferSelect | null> {
+): Promise<StudyWithAuthorship | null> {
   const rows = await database.select().from(study).where(eq(study.id, id)).limit(1)
-  return rows.at(0) ?? null
+  const row = rows.at(0)
+  if (!row) return null
+  const userMap = await loadUserAttributions(database, collectAuditUserIds([row]))
+  return withUserAttribution(row, userMap)
 }
 
 /** Get lightweight batch summaries for multiple studies. */

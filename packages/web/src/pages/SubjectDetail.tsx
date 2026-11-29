@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useParams, Link, useSearchParams } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
 import EntityBreadcrumbs from '../components/EntityBreadcrumbs'
+import RecordAuthorship from '../components/RecordAuthorship'
 import SimpleTimeline from '../components/SimpleTimeline'
 import { getContainerTypeName, getSpecimenTypeIcon } from '../lib/icons'
 import { formatDate } from '../lib/date-utils'
@@ -148,6 +149,13 @@ export default function SubjectDetail() {
                   </Link>
                 </p>
               )}
+              <RecordAuthorship
+                created={subject.created}
+                lastUpdated={subject.lastUpdated}
+                createdByUser={subject.createdByUser}
+                updatedByUser={subject.updatedByUser}
+                className="mt-1"
+              />
             </div>
             {canWrite && (
               <div className="flex gap-3">

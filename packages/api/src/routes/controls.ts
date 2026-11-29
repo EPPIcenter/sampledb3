@@ -15,6 +15,7 @@ import {
   isControlDefinitionNameTaken,
 } from '../lib/control-name-generation'
 import { ConflictError, handleRouteError, ValidationError } from '../lib/error-handler'
+import { stripRawAuditColumns } from '../lib/user-attribution'
 import type { BloodControlProperties } from '../types/properties'
 import { createAdminMiddleware, createAuthMiddleware, createMemberMiddleware } from '../middleware/auth'
 import { utcNow } from '../lib/datetime'
@@ -144,7 +145,7 @@ controls.patch('/batches/:id', memberMiddleware, async (c) => {
       .where(eq(controlBatch.id, id))
       .returning()
 
-    return c.json({ batch: updated })
+    return c.json({ batch: stripRawAuditColumns(updated) })
   } catch (error) {
     return handleRouteError(error, c)
   }
@@ -235,7 +236,7 @@ controls.post('/check-unique', memberMiddleware, async (c) => {
     }, { densityMode: 'optional' })
 
     if (existing) {
-      return c.json({ exists: true, controlDefinition: existing })
+      return c.json({ exists: true, controlDefinition: stripRawAuditColumns(existing) })
     }
     return c.json({ exists: false })
   } catch (error) {
@@ -286,7 +287,7 @@ controls.post('/suggest-name', memberMiddleware, async (c) => {
     return c.json({
       suggestedName,
       exists: existingMatch !== null,
-      existingDefinition: existingMatch?.definition,
+      existingDefinition: existingMatch?.definition ? stripRawAuditColumns(existingMatch.definition) : undefined,
     })
   } catch (error) {
     return handleRouteError(error, c)
@@ -326,7 +327,7 @@ controls.post('/definitions/find', memberMiddleware, async (c) => {
       const parsed = parseControlProperties(match.properties, strainNameMap)
       return c.json({
         control: {
-          ...match.definition,
+          ...stripRawAuditColumns(match.definition),
           strains: parsed.strains,
           targetDensity: parsed.targetDensity,
           targetDensityUnitId: parsed.targetDensityUnitId,
@@ -372,7 +373,7 @@ controls.post('/definitions/bulk', memberMiddleware, async (c) => {
       .where(eq(controlDefinition.controlType, controlType))
 
     const user = c.get('user')
-    const results: Array<ReturnType<typeof parseControlProperties> & { id: number; name: string; controlType: string; properties: unknown; created: string | null; lastUpdated: string | null; createdBy: number | null; updatedBy: number | null }> = []
+    const results: Array<ReturnType<typeof parseControlProperties> & { id: number; name: string; controlType: string; properties: unknown; created: string | null; lastUpdated: string | null }> = []
     const providedNames = data.names
 
     for (let i = 0; i < targetDensities.length; i++) {
@@ -385,7 +386,7 @@ controls.post('/definitions/bulk', memberMiddleware, async (c) => {
       if (existing) {
         const parsed = parseControlProperties(existing.properties, strainNameMap)
         results.push({
-          ...existing.definition,
+          ...stripRawAuditColumns(existing.definition),
           strains: parsed.strains,
           targetDensity: parsed.targetDensity,
           targetDensityUnitId: parsed.targetDensityUnitId,
@@ -435,7 +436,7 @@ controls.post('/definitions/bulk', memberMiddleware, async (c) => {
         .returning()
       const parsed = parseControlProperties(newControl.properties, strainNameMap)
       results.push({
-        ...newControl,
+        ...stripRawAuditColumns(newControl),
         strains: parsed.strains,
         targetDensity: parsed.targetDensity,
         targetDensityUnitId: parsed.targetDensityUnitId,
@@ -522,7 +523,7 @@ controls.post('/', memberMiddleware, async (c) => {
       .returning()
 
     const newControl = insertedRow(result, 'control definition')
-    return c.json({ control: newControl }, 201)
+    return c.json({ control: stripRawAuditColumns(newControl) }, 201)
   } catch (error) {
     return handleRouteError(error, c)
   }
@@ -658,7 +659,7 @@ controls.patch('/:id', memberMiddleware, async (c) => {
     if (!updatedControl) {
       return c.json({ error: 'Blood control definition not found' }, 404)
     }
-    return c.json({ control: updatedControl })
+    return c.json({ control: stripRawAuditColumns(updatedControl) })
   } catch (error) {
     return handleRouteError(error, c)
   }
@@ -735,7 +736,7 @@ controls.post('/:id/batches', memberMiddleware, async (c) => {
     const data = createBloodControlBatchSchema.parse(body)
     const user = c.get('user')
     const batch = await createBloodControlBatch(dbInstance, definitionId, data, user?.id)
-    return c.json({ batch }, 201)
+    return c.json({ batch: stripRawAuditColumns(batch) }, 201)
   } catch (error) {
     return handleRouteError(error, c)
   }
@@ -746,7 +747,7 @@ controls.post('/batches/create-many-with-specimens', memberMiddleware, async (c)
   try {
     const body = await c.req.json()
     const data = createBatchesWithSpecimensSchema.parse(body)
-    const results = await createBatchesWithSpecimens(dbInstance, data.batches)
+    const results = await createBatchesWithSpecimens(dbInstance, data.batches, c.get('user')?.id)
     return c.json({ batches: results }, 201)
   } catch (error) {
     return handleRouteError(error, c)
@@ -758,7 +759,7 @@ controls.post('/batches/create-with-specimens', memberMiddleware, async (c) => {
   try {
     const body = await c.req.json()
     const data = createBatchWithSpecimensSchema.parse(body)
-    const result = await createBatchWithSpecimens(dbInstance, data)
+    const result = await createBatchWithSpecimens(dbInstance, data, c.get('user')?.id)
     return c.json(result, 201)
   } catch (error) {
     return handleRouteError(error, c)
@@ -773,7 +774,7 @@ controls.post('/batches/:id/specimens/bulk', memberMiddleware, async (c) => {
 
     const body = await c.req.json()
     const data = addSpecimensToBatchSchema.parse(body)
-    const result = await addSpecimensToBatch(dbInstance, batchId, data)
+    const result = await addSpecimensToBatch(dbInstance, batchId, data, c.get('user')?.id)
     return c.json(result, 201)
   } catch (error) {
     return handleRouteError(error, c)

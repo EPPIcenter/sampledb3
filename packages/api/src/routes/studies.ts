@@ -18,7 +18,8 @@ import { eq, and, like, sql, or, inArray } from 'drizzle-orm'
 import { z } from 'zod'
 import { validatePage, validateLimit } from '../lib/constants'
 import { handleRouteError, NotFoundError, ConflictError, ValidationError } from '../lib/error-handler'
-import { getStudySummaries, listStudies } from '../lib/studies/study-read'
+import { getStudyById, getStudySummaries, listStudies } from '../lib/studies/study-read'
+import { collectAuditUserIds, loadUserAttributions, withUserAttribution } from '../lib/user-attribution'
 import { createAuthMiddleware, createMemberMiddleware, createAdminMiddleware } from '../middleware/auth'
 import { utcNow } from '../lib/datetime'
 import { requireParam } from '../lib/common-validators'
@@ -106,11 +107,7 @@ studies.get('/:id', authMiddleware, async (c) => {
       return c.json({ error: 'Invalid study ID' }, 400)
     }
 
-    const studyRecord = await database
-      .select()
-      .from(study)
-      .where(eq(study.id, id))
-      .get()
+    const studyRecord = await getStudyById(database, id)
 
     if (!studyRecord) {
       throw new NotFoundError('Study', id)
@@ -238,12 +235,8 @@ studies.get('/:id/summary', authMiddleware, async (c) => {
       return c.json({ error: 'Invalid study ID' }, 400)
     }
 
-    // Get study
-    const studyRecord = await database
-      .select()
-      .from(study)
-      .where(eq(study.id, id))
-      .get()
+    // Get study with resolved Record authorship
+    const studyRecord = await getStudyById(database, id)
 
     if (!studyRecord) {
       return c.json({ error: 'Study not found' }, 404)
@@ -547,7 +540,8 @@ studies.post('/', memberMiddleware, async (c) => {
         .returning(),
       'study',
     )
-    return c.json({ study: newStudy }, 201)
+    const userMap = await loadUserAttributions(database, collectAuditUserIds([newStudy]))
+    return c.json({ study: withUserAttribution(newStudy, userMap) }, 201)
   } catch (error) {
     return handleRouteError(error, c)
   }
@@ -637,7 +631,8 @@ studies.put('/:id', memberMiddleware, async (c) => {
     if (!updatedStudy) {
       return c.json({ error: 'Study not found' }, 404)
     }
-    return c.json({ study: updatedStudy })
+    const userMap = await loadUserAttributions(database, collectAuditUserIds([updatedStudy]))
+    return c.json({ study: withUserAttribution(updatedStudy, userMap) })
   } catch (error) {
     return handleRouteError(error, c)
   }

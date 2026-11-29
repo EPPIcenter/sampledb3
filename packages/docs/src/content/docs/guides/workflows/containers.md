@@ -54,6 +54,8 @@ On the specimen detail page, in **Containers**, click **Add container**. Choose 
 
 Shows type, barcode or sublabel, grid position or sheet, collection, location, and status. Status is **In Use** when remaining quantity is greater than zero, and **Exhausted** when it is zero. Notes appear here and on the specimen and subject pages.
 
+The footer shows who created and last updated the container (`Created <date> by <name> · Updated <date> by <name>`). Older records created before SampleDB recorded creators show **Not recorded**. Deactivated accounts show `(deactivated)` after the user's name.
+
 ## Position and barcode rules
 
 Micronix and static wells: letter plus two digits. `A01` is stored; `A1` is padded to `A01`. Cryovial: match the box and stay consistent inside it.
@@ -64,7 +66,7 @@ Micronix barcodes must be unique across the system. Paper uses **sheet name** an
 
 Open **Browse Data → Collections**. Tabs: **All**, **Micronix Plates**, **Cryovial Boxes**, **Boxes**, **Bags**. See [Browsing collections](/docs/guides/features/browse-collections/).
 
-Micronix plate and cryovial box pages include a grid of occupied and empty cells. The grid always shows the whole plate (A–H, 1–12) or box (A–J, 1–10). Tubes that belong to the plate or box but have no position, or a stored position that is not a cell of the grid, appear below the grid in an **Unplaced** section, labelled with the stored value. Box and bag pages list sheets. Every collection type has a **Table** view and **Export CSV**, which downloads the rows currently shown; on plates and boxes this includes unplaced tubes after the grid rows.
+Micronix plate and cryovial box pages include a grid of occupied and empty cells. The grid always shows the whole plate (A–H, 1–12) or box (A–J, 1–10). Tubes that belong to the plate or box but have no position, or a stored position that is not a cell of the grid, appear below the grid in an **Unplaced** section, labelled with the stored value. Box and bag pages list sheets. Every collection detail page (plate, cryovial box, box, bag, and sheet) shows who created and last updated it in the header. Every collection type has a **Table** view and **Export CSV**, which downloads the rows currently shown; on plates and boxes this includes unplaced tubes after the grid rows.
 
 ## Delete a collection
 

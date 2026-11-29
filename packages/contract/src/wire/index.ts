@@ -9,8 +9,10 @@ export {
   parseContainerDetailWire,
   parseContainersListWire,
   specimenSummaryWireSchema,
+  userAttributionWireSchema,
   type EnrichedContainerWire,
   type ContainerDetailWire,
   type ContainersListWire,
   type SpecimenSummaryWire,
+  type UserAttributionWire,
 } from './container-wire'

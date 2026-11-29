@@ -225,7 +225,9 @@ const initSchema = z.object({
               canContainCollections: false, // Root locations typically don't hold collections directly
               path: location.name, // Root location path is just its name
               created: now,
-              lastUpdated: now
+              lastUpdated: now,
+              createdBy: 1,
+              updatedBy: 1,
             }
           })
           await database.insert(location).values(locationValues).onConflictDoNothing()

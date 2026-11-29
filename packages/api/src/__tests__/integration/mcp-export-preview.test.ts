@@ -1,8 +1,9 @@
 import { describe, it, expect, afterEach } from 'vitest'
 import { eq } from 'drizzle-orm'
 import { EXPORT_ENTRY_COLUMNS } from '@sampledb/contract'
-import { specimen as specimenTable, storageContainer, storageContainerTag } from '../../db/schema'
+import { specimen as specimenTable, storageContainer, storageContainerTag, users } from '../../db/schema'
 import { setExportConfigurations } from '../../lib/settings'
+import { createTestUser } from '../helpers/auth-helpers'
 import {
   createTestBox,
   createTestControlBatch,
@@ -108,6 +109,16 @@ describe('MCP Container export count & preview tools', () => {
       expect(payload.columns.find((c) => c.key === 'target_density')?.kind).toBe('numeric')
       expect(payload.columns.find((c) => c.key === 'created')?.kind).toBe('timestamp')
       expect(payload.columns.find((c) => c.key === 'specimen_type')?.kind).toBe('text')
+      expect(payload.columns.find((c) => c.key === 'created_by')).toEqual({
+        key: 'created_by',
+        label: 'Created By',
+        kind: 'text',
+      })
+      expect(payload.columns.find((c) => c.key === 'updated_by')).toEqual({
+        key: 'updated_by',
+        label: 'Updated By',
+        kind: 'text',
+      })
 
       // Personal default overrides shared default
       expect(payload.defaultConfiguration).toBe('My Favorite')
@@ -1409,6 +1420,108 @@ describe('MCP Container export count & preview tools', () => {
       expect(sharedPayload.columns).toEqual(['container_id', 'study_code'])
       expect(sharedPayload.rows).toHaveLength(1)
       expect(Object.keys(sharedPayload.rows[0])).toEqual(['container_id', 'study_code'])
+    })
+
+    it('keeps created_by and updated_by opt-in and returns user names (or omits unset values) when requested (#164)', async () => {
+      ctx = await setupMcpTest({
+        seed: async ({ db }) => {
+          const alice = await createTestUser(db, {
+            email: 'alice-exp@lab.org',
+            name: 'Alice Export',
+            password: 'password123',
+            role: 'member',
+          })
+          const retired = await createTestUser(db, {
+            email: 'retired-exp@lab.org',
+            name: 'Retired Export',
+            password: 'password123',
+            role: 'member',
+          })
+          await db
+            .update(users)
+            .set({ deletedAt: '2026-01-12 00:00:00' })
+            .where(eq(users.id, retired.id))
+
+          const st = await createTestStorageType(db, { name: '-80C Freezer' })
+          const loc = await createTestLocation(db, {
+            name: 'Freezer 1',
+            storageTypeId: String(st.id),
+            canContainCollections: true,
+          })
+          const plate = await createTestMicronixPlate(db, { name: 'P-AUTH', locationId: loc.id })
+          const study = await createTestStudy(db, { shortCode: 'AU1', title: 'Auth Export Study' })
+          const subj = await createTestStudySubject(db, { studyId: study.id, name: 'S01' })
+          const plasma = await createTestSpecimenType(db, { name: 'Plasma' })
+          const ul = await createTestUnit(db, { symbol: 'µL', name: 'Microliters', category: 'volume' })
+          const sp = await createTestSpecimen(db, plasma.id, { studySubjectId: subj.id })
+
+          const cAuth = await createTestStorageContainer(db, { specimenId: sp.id, unitId: ul.id })
+          await db
+            .update(storageContainer)
+            .set({ createdBy: alice.id, updatedBy: retired.id })
+            .where(eq(storageContainer.id, cAuth.id))
+          await createTestMicronixTube(db, {
+            containerId: cAuth.id,
+            collectionId: plate.id,
+            barcode: 'AU-BC-1',
+            position: 'A01',
+          })
+
+          const cLegacy = await createTestStorageContainer(db, { specimenId: sp.id, unitId: ul.id })
+          await db
+            .update(storageContainer)
+            .set({ createdBy: null, updatedBy: null })
+            .where(eq(storageContainer.id, cLegacy.id))
+          await createTestMicronixTube(db, {
+            containerId: cLegacy.id,
+            collectionId: plate.id,
+            barcode: 'AU-BC-2',
+            position: 'A02',
+          })
+        },
+      })
+
+      const tools = await ctx.client.listTools()
+      const previewDef = tools.tools.find((t) => t.name === 'preview_containers')
+      expect(previewDef?.description).toContain('not recorded')
+
+      // Default columns omit created_by and updated_by
+      const defaultRes = await ctx.client.callTool({
+        name: 'preview_containers',
+        arguments: { selection: { kind: 'study', studyShortCode: 'AU1' } },
+      })
+      expect(defaultRes.isError).not.toBe(true)
+      const defaultPayload = parseToolTextJson(defaultRes) as {
+        columns: string[]
+        rows: Array<Record<string, unknown>>
+      }
+      expect(defaultPayload.columns).not.toContain('created_by')
+      expect(defaultPayload.columns).not.toContain('updated_by')
+
+      // Explicit opt-in columns resolve active & deactivated user names and omit null legacy rows
+      const optInRes = await ctx.client.callTool({
+        name: 'preview_containers',
+        arguments: {
+          selection: { kind: 'study', studyShortCode: 'AU1' },
+          columns: ['barcode', 'created_by', 'updated_by'],
+        },
+      })
+      expect(optInRes.isError).not.toBe(true)
+      const optInPayload = parseToolTextJson(optInRes) as {
+        columns: string[]
+        rows: Array<Record<string, unknown>>
+      }
+      expect(optInPayload.columns).toEqual(['barcode', 'created_by', 'updated_by'])
+      const authRow = optInPayload.rows.find((r) => r.barcode === 'AU-BC-1')
+      expect(authRow).toEqual({
+        barcode: 'AU-BC-1',
+        created_by: 'Alice Export',
+        updated_by: 'Retired Export (deactivated)',
+      })
+      const legacyRow = optInPayload.rows.find((r) => r.barcode === 'AU-BC-2')
+      expect(legacyRow).toEqual({ barcode: 'AU-BC-2' })
+      expect(legacyRow && 'created_by' in legacyRow).toBe(false)
+      expect(legacyRow && 'updated_by' in legacyRow).toBe(false)
     })
   })
 })

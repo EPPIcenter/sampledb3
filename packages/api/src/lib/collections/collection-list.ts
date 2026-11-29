@@ -15,6 +15,7 @@ import {
 import { formatLocationPath } from '../container-enrichment'
 import { collectDescendantLocationIds } from '../locations/location-read'
 import { likeContains } from '../sql-like'
+import { collectAuditUserIds, formatUserAttributionName, loadUserAttributions } from '../user-attribution'
 import type { CollectionListAllEntry, CollectionListEntry, CollectionType } from './types'
 
 function toLocationSummary(loc: typeof location.$inferSelect | null): CollectionListEntry['location'] {
@@ -275,6 +276,16 @@ export interface FoundCollectionEntry {
   sheetCount?: number
   /** Grid capacity (96 for micronix plates, 100 for cryovial boxes; omitted for boxes, bags, and sheets). */
   capacity?: number
+  created?: string
+  lastUpdated?: string
+  createdBy?: string
+  updatedBy?: string
+}
+
+interface RawFoundCollectionEntry {
+  entry: FoundCollectionEntry
+  createdBy: number | null
+  updatedBy: number | null
 }
 
 export interface FindCollectionsResult {
@@ -324,7 +335,7 @@ export async function findCollections(
   const matchesLocation = (locId: number | null) =>
     allowedLocationIds === undefined || (locId !== null && allowedLocationIds.has(locId))
 
-  const entries: FoundCollectionEntry[] = []
+  const entries: RawFoundCollectionEntry[] = []
 
   if (includeType('micronix_plate')) {
     const plates = await database
@@ -333,6 +344,10 @@ export async function findCollections(
         name: micronixPlate.name,
         barcode: micronixPlate.barcode,
         locationId: micronixPlate.locationId,
+        created: micronixPlate.created,
+        lastUpdated: micronixPlate.lastUpdated,
+        createdBy: micronixPlate.createdBy,
+        updatedBy: micronixPlate.updatedBy,
       })
       .from(micronixPlate)
       .where(
@@ -372,13 +387,19 @@ export async function findCollections(
     for (const p of filteredPlates) {
       const locPath = locationPathMap.get(p.locationId)
       entries.push({
-        id: p.id,
-        type: 'micronix_plate',
-        name: p.name,
-        ...(p.barcode ? { barcode: p.barcode } : {}),
-        ...(locPath ? { locationPath: locPath } : {}),
-        containerCount: (tubeMap.get(p.id) ?? 0) + (wellMap.get(p.id) ?? 0),
-        capacity: MICRONIX_PLATE_CAPACITY,
+        entry: {
+          id: p.id,
+          type: 'micronix_plate',
+          name: p.name,
+          ...(p.barcode ? { barcode: p.barcode } : {}),
+          ...(locPath ? { locationPath: locPath } : {}),
+          containerCount: (tubeMap.get(p.id) ?? 0) + (wellMap.get(p.id) ?? 0),
+          capacity: MICRONIX_PLATE_CAPACITY,
+          ...(p.created ? { created: p.created } : {}),
+          ...(p.lastUpdated ? { lastUpdated: p.lastUpdated } : {}),
+        },
+        createdBy: p.createdBy,
+        updatedBy: p.updatedBy,
       })
     }
   }
@@ -390,6 +411,10 @@ export async function findCollections(
         name: cryovialBox.name,
         barcode: cryovialBox.barcode,
         locationId: cryovialBox.locationId,
+        created: cryovialBox.created,
+        lastUpdated: cryovialBox.lastUpdated,
+        createdBy: cryovialBox.createdBy,
+        updatedBy: cryovialBox.updatedBy,
       })
       .from(cryovialBox)
       .where(
@@ -417,13 +442,19 @@ export async function findCollections(
     for (const b of filteredBoxes) {
       const locPath = locationPathMap.get(b.locationId)
       entries.push({
-        id: b.id,
-        type: 'cryovial_box',
-        name: b.name,
-        ...(b.barcode ? { barcode: b.barcode } : {}),
-        ...(locPath ? { locationPath: locPath } : {}),
-        containerCount: tubeMap.get(b.id) ?? 0,
-        capacity: CRYOVIAL_BOX_CAPACITY,
+        entry: {
+          id: b.id,
+          type: 'cryovial_box',
+          name: b.name,
+          ...(b.barcode ? { barcode: b.barcode } : {}),
+          ...(locPath ? { locationPath: locPath } : {}),
+          containerCount: tubeMap.get(b.id) ?? 0,
+          capacity: CRYOVIAL_BOX_CAPACITY,
+          ...(b.created ? { created: b.created } : {}),
+          ...(b.lastUpdated ? { lastUpdated: b.lastUpdated } : {}),
+        },
+        createdBy: b.createdBy,
+        updatedBy: b.updatedBy,
       })
     }
   }
@@ -436,7 +467,15 @@ export async function findCollections(
   for (const spec of paperParentSpecs) {
     if (!includeType(spec.type)) continue
     const parents = await database
-      .select({ id: spec.table.id, name: spec.table.name, locationId: spec.table.locationId })
+      .select({
+        id: spec.table.id,
+        name: spec.table.name,
+        locationId: spec.table.locationId,
+        created: spec.table.created,
+        lastUpdated: spec.table.lastUpdated,
+        createdBy: spec.table.createdBy,
+        updatedBy: spec.table.updatedBy,
+      })
       .from(spec.table)
       .where(query ? likeContains(spec.table.name, query) : undefined)
 
@@ -466,12 +505,18 @@ export async function findCollections(
     for (const p of filteredParents) {
       const locPath = locationPathMap.get(p.locationId)
       entries.push({
-        id: p.id,
-        type: spec.type,
-        name: p.name,
-        ...(locPath ? { locationPath: locPath } : {}),
-        containerCount: paperMap.get(p.id) ?? 0,
-        sheetCount: sheetMap.get(p.id) ?? 0,
+        entry: {
+          id: p.id,
+          type: spec.type,
+          name: p.name,
+          ...(locPath ? { locationPath: locPath } : {}),
+          containerCount: paperMap.get(p.id) ?? 0,
+          sheetCount: sheetMap.get(p.id) ?? 0,
+          ...(p.created ? { created: p.created } : {}),
+          ...(p.lastUpdated ? { lastUpdated: p.lastUpdated } : {}),
+        },
+        createdBy: p.createdBy,
+        updatedBy: p.updatedBy,
       })
     }
   }
@@ -483,6 +528,10 @@ export async function findCollections(
         name: sheet.name,
         boxId: sheet.boxId,
         bagId: sheet.bagId,
+        created: sheet.created,
+        lastUpdated: sheet.lastUpdated,
+        createdBy: sheet.createdBy,
+        updatedBy: sheet.updatedBy,
         boxName: box.name,
         boxLocationId: box.locationId,
         bagName: bag.name,
@@ -519,12 +568,18 @@ export async function findCollections(
             : undefined
 
       entries.push({
-        id: s.id,
-        type: 'sheet',
-        name: s.name,
-        ...(locPath ? { locationPath: locPath } : {}),
-        ...(parentCollection ? { parentCollection } : {}),
-        containerCount: paperMap.get(s.id) ?? 0,
+        entry: {
+          id: s.id,
+          type: 'sheet',
+          name: s.name,
+          ...(locPath ? { locationPath: locPath } : {}),
+          ...(parentCollection ? { parentCollection } : {}),
+          containerCount: paperMap.get(s.id) ?? 0,
+          ...(s.created ? { created: s.created } : {}),
+          ...(s.lastUpdated ? { lastUpdated: s.lastUpdated } : {}),
+        },
+        createdBy: s.createdBy,
+        updatedBy: s.updatedBy,
       })
     }
   }
@@ -533,20 +588,37 @@ export async function findCollections(
   entries.sort((a, b) => {
     if (normalizedQuery) {
       const aExact =
-        a.name.toLowerCase() === normalizedQuery ||
-        a.barcode?.toLowerCase() === normalizedQuery
+        a.entry.name.toLowerCase() === normalizedQuery ||
+        a.entry.barcode?.toLowerCase() === normalizedQuery
       const bExact =
-        b.name.toLowerCase() === normalizedQuery ||
-        b.barcode?.toLowerCase() === normalizedQuery
+        b.entry.name.toLowerCase() === normalizedQuery ||
+        b.entry.barcode?.toLowerCase() === normalizedQuery
       if (aExact !== bExact) return aExact ? -1 : 1
     }
-    return a.name.localeCompare(b.name) || a.type.localeCompare(b.type) || a.id - b.id
+    return (
+      a.entry.name.localeCompare(b.entry.name) ||
+      a.entry.type.localeCompare(b.entry.type) ||
+      a.entry.id - b.entry.id
+    )
   })
 
   const total = entries.length
   const totalPages = total === 0 ? 0 : Math.ceil(total / limit)
   const offset = (page - 1) * limit
-  const paged = entries.slice(offset, offset + limit)
+  const pagedRaw = entries.slice(offset, offset + limit)
+
+  const userMap = await loadUserAttributions(database, collectAuditUserIds(pagedRaw))
+  const paged: FoundCollectionEntry[] = pagedRaw.map(({ entry, createdBy, updatedBy }) => {
+    const createdByName =
+      createdBy !== null ? formatUserAttributionName(userMap.get(createdBy)) : undefined
+    const updatedByName =
+      updatedBy !== null ? formatUserAttributionName(userMap.get(updatedBy)) : undefined
+    return {
+      ...entry,
+      ...(createdByName ? { createdBy: createdByName } : {}),
+      ...(updatedByName ? { updatedBy: updatedByName } : {}),
+    }
+  })
 
   return {
     collections: paged,

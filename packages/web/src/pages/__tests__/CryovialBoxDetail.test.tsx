@@ -179,4 +179,22 @@ describe('CryovialBoxDetail', () => {
       downloadSpy.mockRestore()
     })
   })
+
+  it('shows cryovial box Record authorship in the header (#164)', async () => {
+    vi.mocked(collectionsApi.getCryovialBox).mockResolvedValueOnce({
+      box: {
+        ...mockBox,
+        created: '2026-07-01 10:00:00',
+        lastUpdated: '2026-07-02 10:00:00',
+        createdByUser: { id: 1, name: 'Alice Cryo' },
+        updatedByUser: { id: 2, name: 'Bob Cryo', deactivated: true },
+      },
+      positions: mockPositions,
+      unplaced: [],
+    })
+
+    await render(<CryovialBoxDetail />)
+    expect(await screen.findByText(/Created Jul 1, 2026 by Alice Cryo/i)).toBeInTheDocument()
+    expect(screen.getByText(/Updated Jul 2, 2026 by Bob Cryo \(deactivated\)/i)).toBeInTheDocument()
+  })
 })

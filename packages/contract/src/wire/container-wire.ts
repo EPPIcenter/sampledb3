@@ -1,5 +1,16 @@
 import { z } from 'zod'
 
+/** Resolved user attribution for Record authorship; raw createdBy/updatedBy integers stay off the wire. */
+export const userAttributionWireSchema = z
+  .object({
+    id: z.number(),
+    name: z.string(),
+    deactivated: z.boolean().optional(),
+  })
+  .strict()
+
+export type UserAttributionWire = z.infer<typeof userAttributionWireSchema>
+
 const sheetPlacementWireSchema = z
   .object({
     type: z.literal('sheet'),
@@ -36,6 +47,8 @@ const sharedContainerFieldsSchema = {
   locationPath: z.string().optional(),
   created: z.string().optional(),
   lastUpdated: z.string().optional(),
+  createdByUser: userAttributionWireSchema.optional(),
+  updatedByUser: userAttributionWireSchema.optional(),
 }
 
 const tagWireSchema = z.object({ id: z.number(), name: z.string() })
@@ -118,6 +131,8 @@ export const specimenSummaryWireSchema = z
     collectionDate: z.string().nullable().optional(),
     created: z.string(),
     lastUpdated: z.string(),
+    createdByUser: userAttributionWireSchema.optional(),
+    updatedByUser: userAttributionWireSchema.optional(),
     specimenType: z.object({ id: z.number(), name: z.string() }).nullable().optional(),
   })
   .strict()

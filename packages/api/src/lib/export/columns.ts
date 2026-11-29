@@ -1,4 +1,4 @@
-import type { ContainerExportData } from '@sampledb/contract'
+import { OPT_IN_EXPORT_COLUMN_KEYS, type ContainerExportData } from '@sampledb/contract'
 import type { Database } from '../../db/client'
 import { getDefaultExportConfiguration } from '../settings'
 
@@ -11,20 +11,21 @@ export async function resolveExportColumnKeys(
   if (data.length === 0) return []
 
   const availableKeys = Object.keys(data[0] ?? {})
+  const defaultAvailableKeys = availableKeys.filter((col) => !OPT_IN_EXPORT_COLUMN_KEYS.has(col))
 
   if (columns && columns.length > 0) {
     const filtered = columns.filter((col) => availableKeys.includes(col))
-    return filtered.length > 0 ? filtered : availableKeys
+    return filtered.length > 0 ? filtered : defaultAvailableKeys
   }
 
   const defaultConfig = await getDefaultExportConfiguration(database, userId)
   const defaultColumns = defaultConfig?.columns ?? []
   if (defaultColumns.length > 0) {
     const filtered = defaultColumns.filter((col) => availableKeys.includes(col))
-    return filtered.length > 0 ? filtered : availableKeys
+    return filtered.length > 0 ? filtered : defaultAvailableKeys
   }
 
-  return availableKeys
+  return defaultAvailableKeys
 }
 
 export function filterContainerExportColumns(

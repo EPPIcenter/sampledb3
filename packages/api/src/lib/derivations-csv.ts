@@ -474,6 +474,7 @@ function buildCreateDerivationInput(
   parentContainerId: number,
   container: CreateDerivationInput['container'],
   settings?: BulkDerivationSettings,
+  userId?: number,
 ): CreateDerivationInput {
   return {
     parentContainerId,
@@ -488,6 +489,7 @@ function buildCreateDerivationInput(
     derivationDate: settings?.derivationDate || row.derivation_date || undefined,
     protocol: settings?.protocol || row.protocol!,
     notes: row.notes,
+    userId,
   }
 }
 
@@ -496,7 +498,7 @@ async function executeDerivationCsvRow(
   row: DerivationCsvRow,
   settings: BulkDerivationSettings | undefined,
   createdInThisRun: Set<string>,
-  options?: { defaultLocationId?: number },
+  options?: { defaultLocationId?: number; userId?: number },
 ) {
   const valueError = rowValueError(row)
   if (valueError) throw new ValidationError(valueError)
@@ -517,7 +519,7 @@ async function executeDerivationCsvRow(
     throw new ValidationError(missingPaperParentError(childCollection))
   }
 
-  const input = buildCreateDerivationInput(row, parentContainerId, containerParsed.data, settings)
+  const input = buildCreateDerivationInput(row, parentContainerId, containerParsed.data, settings, options?.userId)
   const result = await createDerivation(tx, input)
   if (collectionInfo.id === undefined) {
     await recordCreatedCollection(tx, childContainerType, childCollection, createdInThisRun)
@@ -903,7 +905,7 @@ export async function validateDerivationsCsv(
 export async function importDerivationsFromCsv(
   database: Database,
   text: string,
-  options: { dryRun?: boolean; settings?: BulkDerivationSettings } = {},
+  options: { dryRun?: boolean; settings?: BulkDerivationSettings; userId?: number } = {},
 ): Promise<{ rows: DerivationCsvResultRow[] }> {
   const rows = parseCsv(text)
   const results: DerivationCsvResultRow[] = []
@@ -948,7 +950,9 @@ export async function importDerivationsFromCsv(
         for (let i = 0; i < rows.length; i++) {
           const row = rows[i]
           try {
-            const executed = await executeDerivationCsvRow(tx, row, settings, createdInThisRun)
+            const executed = await executeDerivationCsvRow(tx, row, settings, createdInThisRun, {
+              userId: options.userId,
+            })
             results.push({
               index: i,
               success: true,

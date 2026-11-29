@@ -1,4 +1,4 @@
-import type { SpecimenSummaryWire } from '@sampledb/contract/wire'
+import type { SpecimenSummaryWire, UserAttributionWire } from '@sampledb/contract/wire'
 import type { SpecimenSource } from '../specimens/provenance'
 
 export type ContainerSource = SpecimenSource | null
@@ -12,6 +12,8 @@ export type EnrichedStorageContainer = {
   comment: string | null
   created: string
   lastUpdated: string
+  createdByUser?: UserAttributionWire
+  updatedByUser?: UserAttributionWire
   specimen: SpecimenSummaryWire | null
   specimenTypeName: string | null
   source: ContainerSource

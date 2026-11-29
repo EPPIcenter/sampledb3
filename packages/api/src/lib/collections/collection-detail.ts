@@ -14,6 +14,12 @@ import {
 } from '../../db/schema'
 import { gridPositionKey } from '@sampledb/contract'
 import { formatLocationPath } from '../container-enrichment'
+import {
+  collectAuditUserIds,
+  loadUserAttributions,
+  stripRawAuditColumns,
+  withUserAttribution,
+} from '../user-attribution'
 import { enrichPaperContainers, enrichStorageContainers } from './container-detail'
 
 const naturalOrder = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
@@ -36,10 +42,11 @@ export async function getMicronixPlateDetail(database: Database, id: number) {
   const plate = await database.select().from(micronixPlate).where(eq(micronixPlate.id, id)).get()
   if (!plate) return null
 
-  const [loc, tubes, wells] = await Promise.all([
+  const [loc, tubes, wells, userMap] = await Promise.all([
     database.select().from(location).where(eq(location.id, plate.locationId)).get(),
     database.select().from(micronixTube).where(eq(micronixTube.collectionId, id)),
     database.select().from(staticWell).where(eq(staticWell.collectionId, id)),
+    loadUserAttributions(database, collectAuditUserIds([plate])),
   ])
 
   const enrichedById = await enrichStorageContainers(database, [
@@ -76,8 +83,8 @@ export async function getMicronixPlateDetail(database: Database, id: number) {
 
   return {
     plate: {
-      ...plate,
-      location: loc || null,
+      ...withUserAttribution(plate, userMap),
+      location: loc ? stripRawAuditColumns(loc) : null,
       locationPath: formatLocationPath(loc),
     },
     wells: wellsByPosition,
@@ -89,8 +96,11 @@ export async function getCryovialBoxDetail(database: Database, id: number) {
   const boxRecord = await database.select().from(cryovialBox).where(eq(cryovialBox.id, id)).get()
   if (!boxRecord) return null
 
-  const loc = await database.select().from(location).where(eq(location.id, boxRecord.locationId)).get()
-  const tubes = await database.select().from(cryovialTube).where(eq(cryovialTube.collectionId, id))
+  const [loc, tubes, userMap] = await Promise.all([
+    database.select().from(location).where(eq(location.id, boxRecord.locationId)).get(),
+    database.select().from(cryovialTube).where(eq(cryovialTube.collectionId, id)),
+    loadUserAttributions(database, collectAuditUserIds([boxRecord])),
+  ])
 
   const cryovialEnrichedById = await enrichStorageContainers(database, tubes.map((t) => t.id))
   const tubeEntries = tubes.map((t) => ({
@@ -111,8 +121,8 @@ export async function getCryovialBoxDetail(database: Database, id: number) {
 
   return {
     box: {
-      ...boxRecord,
-      location: loc || null,
+      ...withUserAttribution(boxRecord, userMap),
+      location: loc ? stripRawAuditColumns(loc) : null,
       locationPath: formatLocationPath(loc),
     },
     positions,
@@ -124,7 +134,11 @@ export async function getCryovialBoxDetail(database: Database, id: number) {
  * The Sheets of one box or bag, each with its papers. Papers load in one query joined to
  * their Sheet's parent, so the number of queries does not grow with the number of Sheets.
  */
-async function getSheetContentsForParent(database: Database, parent: { boxId: number } | { bagId: number }) {
+async function getSheetContentsForParent(
+  database: Database,
+  parent: { boxId: number } | { bagId: number },
+  parentRow: { createdBy: number | null; updatedBy: number | null },
+) {
   const parentMatches = 'boxId' in parent ? eq(sheet.boxId, parent.boxId) : eq(sheet.bagId, parent.bagId)
   const [sheets, papers] = await Promise.all([
     database.select().from(sheet).where(parentMatches),
@@ -136,27 +150,35 @@ async function getSheetContentsForParent(database: Database, parent: { boxId: nu
       .orderBy(paper.id),
   ])
 
-  const paperEntries = await enrichPaperContainers(database, papers)
+  const [paperEntries, userMap] = await Promise.all([
+    enrichPaperContainers(database, papers),
+    loadUserAttributions(database, collectAuditUserIds([parentRow, ...sheets])),
+  ])
   const entriesBySheetId = new Map<number, typeof paperEntries>()
   papers.forEach((p, i) => {
     const entries = entriesBySheetId.get(p.sheetId) ?? []
     entries.push(paperEntries[i])
     entriesBySheetId.set(p.sheetId, entries)
   })
-  return sheets.map((s) => ({ ...s, papers: entriesBySheetId.get(s.id) ?? [] }))
+  return {
+    sheets: sheets.map((s) => ({ ...withUserAttribution(s, userMap), papers: entriesBySheetId.get(s.id) ?? [] })),
+    userMap,
+  }
 }
 
 export async function getGenericBoxDetail(database: Database, id: number) {
   const boxRecord = await database.select().from(box).where(eq(box.id, id)).get()
   if (!boxRecord) return null
 
-  const loc = await database.select().from(location).where(eq(location.id, boxRecord.locationId)).get()
-  const sheetContents = await getSheetContentsForParent(database, { boxId: id })
+  const [loc, { sheets: sheetContents, userMap }] = await Promise.all([
+    database.select().from(location).where(eq(location.id, boxRecord.locationId)).get(),
+    getSheetContentsForParent(database, { boxId: id }, boxRecord),
+  ])
 
   return {
     box: {
-      ...boxRecord,
-      location: loc || null,
+      ...withUserAttribution(boxRecord, userMap),
+      location: loc ? stripRawAuditColumns(loc) : null,
       locationPath: formatLocationPath(loc),
     },
     contents: { sheets: sheetContents },
@@ -167,13 +189,15 @@ export async function getBagDetail(database: Database, id: number) {
   const bagRecord = await database.select().from(bag).where(eq(bag.id, id)).get()
   if (!bagRecord) return null
 
-  const loc = await database.select().from(location).where(eq(location.id, bagRecord.locationId)).get()
-  const contents = await getSheetContentsForParent(database, { bagId: id })
+  const [loc, { sheets: contents, userMap }] = await Promise.all([
+    database.select().from(location).where(eq(location.id, bagRecord.locationId)).get(),
+    getSheetContentsForParent(database, { bagId: id }, bagRecord),
+  ])
 
   return {
     bag: {
-      ...bagRecord,
-      location: loc || null,
+      ...withUserAttribution(bagRecord, userMap),
+      location: loc ? stripRawAuditColumns(loc) : null,
       locationPath: formatLocationPath(loc),
     },
     contents: { sheets: contents },
@@ -212,13 +236,16 @@ export async function getSheetDetail(database: Database, id: number) {
   }
 
   // By id: paper_sheet_id_sublabel_idx would otherwise return them in sublabel order.
-  const papers = await database.select().from(paper).where(eq(paper.sheetId, id)).orderBy(paper.id)
+  const [papers, userMap] = await Promise.all([
+    database.select().from(paper).where(eq(paper.sheetId, id)).orderBy(paper.id),
+    loadUserAttributions(database, collectAuditUserIds([sheetRecord])),
+  ])
   const paperEntries = await enrichPaperContainers(database, papers)
 
   return {
     sheet: {
-      ...sheetRecord,
-      location: locationInfo,
+      ...withUserAttribution(sheetRecord, userMap),
+      location: locationInfo ? stripRawAuditColumns(locationInfo) : null,
       locationPath,
       box: parentBox,
       bag: parentBag,

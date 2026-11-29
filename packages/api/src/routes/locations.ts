@@ -21,6 +21,7 @@ import { createAdminMiddleware, createAuthMiddleware, createMemberMiddleware } f
 import { utcNow } from '../lib/datetime'
 import { requireParam } from '../lib/common-validators'
 import { listLocations } from '../lib/locations/location-read'
+import { stripRawAuditColumns } from '../lib/user-attribution'
 
 /**
  * Create locations routes with database injection
@@ -153,18 +154,18 @@ locations.get('/:id', authMiddleware, async (c) => {
 
   return c.json({
     location: {
-      ...locationRecord,
+      ...stripRawAuditColumns(locationRecord),
       path: locationRecord.path || computedPath,
       effectiveStorageTypeId: effectiveStorageTypeId || locationRecord.storageTypeId, // Include effective storage type
       effectiveStorageTypeName: storageTypeName, // Include storage type name
     },
-    children,
-    ancestors,
+    children: children.map(stripRawAuditColumns),
+    ancestors: ancestors.map((a) => stripRawAuditColumns(a as unknown as Record<string, unknown>)),
     contents: {
-      micronixPlates: plates,
-      cryovialBoxes: cryovialBoxes,
-      boxes: regularBoxes,
-      bags: bags,
+      micronixPlates: plates.map(stripRawAuditColumns),
+      cryovialBoxes: cryovialBoxes.map(stripRawAuditColumns),
+      boxes: regularBoxes.map(stripRawAuditColumns),
+      bags: bags.map(stripRawAuditColumns),
     },
     pagination: {
       micronixPlates: {
@@ -233,7 +234,7 @@ locations.post('/', memberMiddleware, async (c) => {
       createdBy: user?.id ?? null,
     })
 
-    return c.json({ location: created }, 201)
+    return c.json({ location: stripRawAuditColumns(created) }, 201)
   } catch (error) {
     return handleRouteError(error, c)
   }
@@ -386,7 +387,7 @@ locations.put('/:id', adminMiddleware, async (c) => {
       .where(eq(location.id, id))
       .get()
 
-    return c.json({ location: updated })
+    return c.json({ location: updated ? stripRawAuditColumns(updated) : updated })
   } catch (error) {
     return handleRouteError(error, c)
   }

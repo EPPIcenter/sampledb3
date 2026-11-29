@@ -9,8 +9,8 @@ vi.mock('../../lib/api/studies', async () => {
   studiesApi: {
     list: vi.fn().mockResolvedValue({
       studies: [
-        { id: 1, title: 'Study A', shortCode: 'SA', description: null, isLongitudinal: false, leadPerson: 'Lead', created: '', lastUpdated: '', createdBy: null, updatedBy: null },
-        { id: 2, title: 'Study B', shortCode: 'SB', description: null, isLongitudinal: false, leadPerson: 'Lead', created: '', lastUpdated: '', createdBy: null, updatedBy: null },
+        { id: 1, title: 'Study A', shortCode: 'SA', description: null, isLongitudinal: false, leadPerson: 'Lead', created: '', lastUpdated: '' },
+        { id: 2, title: 'Study B', shortCode: 'SB', description: null, isLongitudinal: false, leadPerson: 'Lead', created: '', lastUpdated: '' },
       ],
     }),
   }

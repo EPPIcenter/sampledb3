@@ -1,10 +1,11 @@
-import type { EnrichedContainerWire, SpecimenSummaryWire } from '@sampledb/contract/wire'
+import type { EnrichedContainerWire, SpecimenSummaryWire, UserAttributionWire } from '@sampledb/contract/wire'
 import type { Specimen } from '../db/schema'
 import type { EnrichedContainerApi } from './container-api-enrichment'
 import {
   mapCollectionInfoToWire,
   projectContainerIdentity,
 } from './container-projection'
+import { stripRawAuditColumns } from './user-attribution'
 
 function sharedFields(enriched: EnrichedContainerApi): Record<string, unknown> {
   return {
@@ -16,10 +17,12 @@ function sharedFields(enriched: EnrichedContainerApi): Record<string, unknown> {
     unitId: enriched.unitId,
     unit: enriched.unit,
     tags: enriched.tags,
-    location: enriched.location,
+    location: enriched.location ? stripRawAuditColumns(enriched.location) : enriched.location,
     locationPath: enriched.locationPath,
     created: enriched.created,
     lastUpdated: enriched.lastUpdated,
+    ...(enriched.createdByUser ? { createdByUser: enriched.createdByUser } : {}),
+    ...(enriched.updatedByUser ? { updatedByUser: enriched.updatedByUser } : {}),
   }
 }
 
@@ -79,11 +82,14 @@ export function mapEnrichedContainersToWire(enriched: EnrichedContainerApi[]): E
   return enriched.map(mapEnrichedContainerToWire)
 }
 
-/** Map a Specimen row to SpecimenSummaryWire so audit columns (createdBy, updatedBy) stay off the wire. */
+/** Map a Specimen row to SpecimenSummaryWire so raw audit columns (createdBy, updatedBy) stay off the wire. */
 export function toSpecimenSummaryWire(
   spec: Specimen,
   specimenTypeInfo?: { id: number; name: string },
+  userMap?: ReadonlyMap<number, UserAttributionWire>,
 ): SpecimenSummaryWire {
+  const createdByUser = userMap && spec.createdBy != null ? userMap.get(spec.createdBy) : undefined
+  const updatedByUser = userMap && spec.updatedBy != null ? userMap.get(spec.updatedBy) : undefined
   return {
     id: spec.id,
     studySubjectId: spec.studySubjectId,
@@ -92,6 +98,8 @@ export function toSpecimenSummaryWire(
     collectionDate: spec.collectionDate,
     created: spec.created,
     lastUpdated: spec.lastUpdated,
+    ...(createdByUser ? { createdByUser } : {}),
+    ...(updatedByUser ? { updatedByUser } : {}),
     ...(specimenTypeInfo ? { specimenType: { id: specimenTypeInfo.id, name: specimenTypeInfo.name } } : {}),
   }
 }

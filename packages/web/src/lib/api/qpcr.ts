@@ -26,8 +26,6 @@ export interface QpcrExperiment {
   instrumentType?: string | null
   created: string
   lastUpdated: string
-  createdBy: number | null
-  updatedBy: number | null
   /** Targets (multiplex); present on detail and list. */
   targets?: QpcrExperimentTarget[]
   /** Present when listing experiments (GET /qpcr-experiments). */

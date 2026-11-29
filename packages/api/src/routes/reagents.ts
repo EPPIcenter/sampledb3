@@ -9,6 +9,7 @@ import { shiftCalendarDate, utcNow } from '../lib/datetime'
 import { requireParam } from '../lib/common-validators'
 import { handleRouteError } from '../lib/error-handler'
 import { insertedRow } from '../lib/inserted-row'
+import { stripRawAuditColumns } from '../lib/user-attribution'
 
 /**
  * Create reagents routes with database injection
@@ -49,7 +50,7 @@ export function createReagentsRoutes(database: Database): Hono {
   
   const reagents = await query
   
-  return c.json({ reagents })
+  return c.json({ reagents: reagents.map(stripRawAuditColumns) })
 })
 
 // Get reagent by ID
@@ -70,7 +71,7 @@ reagents.get('/:id', authMiddleware, async (c) => {
     return c.json({ error: 'Reagent not found' }, 404)
   }
 
-  return c.json({ reagent: reagentRecord })
+  return c.json({ reagent: stripRawAuditColumns(reagentRecord) })
 })
 
 // Create reagent
@@ -103,7 +104,7 @@ reagents.post('/', memberMiddleware, async (c) => {
         .returning(),
       'reagent',
     )
-    return c.json({ reagent: newReagent }, 201)
+    return c.json({ reagent: stripRawAuditColumns(newReagent) }, 201)
   } catch (error) {
     return handleRouteError(error, c)
   }
@@ -147,7 +148,7 @@ reagents.patch('/:id', memberMiddleware, async (c) => {
     if (!updated) {
       return c.json({ error: 'Reagent not found' }, 404)
     }
-    return c.json({ reagent: updated })
+    return c.json({ reagent: stripRawAuditColumns(updated) })
   } catch (error) {
     return handleRouteError(error, c)
   }

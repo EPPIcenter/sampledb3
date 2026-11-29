@@ -154,4 +154,30 @@ describe('StudyDetail page', () => {
     await user.click(nameHeader)
     expect(shownNames()[0]).toBe('350')
   })
+
+  it('displays Study Record authorship in the header (#164)', async () => {
+    vi.mocked(studiesApi.get).mockResolvedValueOnce({
+      study: {
+        id: 1,
+        title: 'Test Study',
+        shortCode: 'ST1',
+        description: 'Description',
+        isLongitudinal: false,
+        leadPerson: 'Dr. Lead',
+        created: '2026-01-10 10:00:00',
+        lastUpdated: '2026-01-12 12:00:00',
+        createdByUser: { id: 1, name: 'Alice Study' },
+        updatedByUser: { id: 2, name: 'Bob Study', deactivated: true },
+      },
+    })
+
+    await render(
+      <DateFilterProvider>
+        <StudyDetail />
+      </DateFilterProvider>
+    )
+
+    expect(await screen.findByText(/Created Jan 10, 2026 by Alice Study/i)).toBeInTheDocument()
+    expect(screen.getByText(/Updated Jan 12, 2026 by Bob Study \(deactivated\)/i)).toBeInTheDocument()
+  })
 })

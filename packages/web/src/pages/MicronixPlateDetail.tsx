@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom'
 import EntityBreadcrumbs from '../components/EntityBreadcrumbs'
+import RecordAuthorship from '../components/RecordAuthorship'
 import CollectionGrid from '../components/CollectionGrid'
 import CollectionTableWithExport from '../components/CollectionTableWithExport'
 import { useMicronixPlate } from '../hooks/useCollections'
@@ -214,6 +215,13 @@ export default function MicronixPlateDetail() {
         {plate.locationPath && (
           <p className="mt-1 text-sm font-mono" style={{ color: 'rgb(var(--app-text-muted))' }}>{plate.locationPath}</p>
         )}
+        <RecordAuthorship
+          created={plate.created}
+          lastUpdated={plate.lastUpdated}
+          createdByUser={plate.createdByUser}
+          updatedByUser={plate.updatedByUser}
+          className="mt-1"
+        />
       </div>
 
       <div className="storage-card p-4 mb-6 storage-reveal storage-reveal-2">

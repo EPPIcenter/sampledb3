@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'bun:test'
-import { enrichedContainerWireSchema } from '../container-wire'
+import {
+  enrichedContainerWireSchema,
+  specimenSummaryWireSchema,
+  userAttributionWireSchema,
+} from '../container-wire'
 
 describe('enrichedContainerWireSchema', () => {
   it('accepts paper container with omit-on-wire optional fields', () => {
@@ -51,5 +55,44 @@ describe('enrichedContainerWireSchema', () => {
       collection: { type: 'sheet', id: 2, name: 'S1', position: 'A01' },
     })
     expect(result.success).toBe(false)
+  })
+
+  it('accepts resolved createdByUser/updatedByUser and still rejects raw createdBy/updatedBy', () => {
+    const valid = enrichedContainerWireSchema.safeParse({
+      id: 9,
+      containerType: 'micronix_tube',
+      barcode: 'MTX-001',
+      createdByUser: { id: 1, name: 'Maya Chen' },
+      updatedByUser: { id: 2, name: 'Jane Doe', deactivated: true },
+    })
+    expect(valid.success).toBe(true)
+
+    const rawContainer = enrichedContainerWireSchema.safeParse({
+      id: 9,
+      containerType: 'micronix_tube',
+      barcode: 'MTX-001',
+      createdBy: 1,
+    })
+    expect(rawContainer.success).toBe(false)
+
+    const validSpecimen = specimenSummaryWireSchema.safeParse({
+      id: 10,
+      specimenTypeId: 1,
+      created: '2026-01-01 00:00:00',
+      lastUpdated: '2026-01-01 00:00:00',
+      createdByUser: { id: 1, name: 'Maya Chen' },
+    })
+    expect(validSpecimen.success).toBe(true)
+
+    const rawSpecimen = specimenSummaryWireSchema.safeParse({
+      id: 10,
+      specimenTypeId: 1,
+      created: '2026-01-01 00:00:00',
+      lastUpdated: '2026-01-01 00:00:00',
+      createdBy: 1,
+    })
+    expect(rawSpecimen.success).toBe(false)
+
+    expect(userAttributionWireSchema.safeParse({ id: 1, name: 'A', extra: true }).success).toBe(false)
   })
 })

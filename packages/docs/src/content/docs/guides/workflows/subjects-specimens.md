@@ -48,7 +48,7 @@ Click **Create**. SampleDB creates the specimen, the subject if you asked for on
 
 ## Subject detail page
 
-The header shows the subject name, study, **Edit Subject**, and **Add Specimen**.
+The header shows the subject name, study, who created and last updated the subject, **Edit Subject**, and **Add Specimen**.
 
 Below that, specimens are grouped by collection date. Each entry shows specimen type and container information, with links to the records. Container notes appear under the specimen when they exist.
 
@@ -56,7 +56,7 @@ Statistics show specimen count, collection date range, and a breakdown by specim
 
 ## Specimen detail page
 
-The page shows specimen type, collection date, source, and study when the source is a subject.
+The page shows specimen type, collection date, source, study when the source is a subject, and who created and last updated the specimen. Older records with no stored creator show **Not recorded**. Deactivated accounts show `(deactivated)` after the name.
 
 For each container: type, barcode or sublabel, position for grid containers, collection, location, and status. Status is **In Use** when remaining quantity is greater than zero, and **Exhausted** when remaining quantity is zero. Container notes appear on each container card.
 

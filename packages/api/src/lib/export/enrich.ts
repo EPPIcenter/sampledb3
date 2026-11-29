@@ -5,6 +5,7 @@ import {
   projectContainerPlacementFields,
 } from '../container-projection'
 import { loadContainerReadViews } from '../container-read-view'
+import { formatUserAttributionName } from '../user-attribution'
 import type { ContainerExportData } from './types'
 
 /**
@@ -80,6 +81,8 @@ export async function enrichContainerData(
       location_name: view.placement.location?.name,
       created: container.created,
       last_updated: container.lastUpdated,
+      created_by: formatUserAttributionName(view.createdByUser),
+      updated_by: formatUserAttributionName(view.updatedByUser),
     })
   }
 

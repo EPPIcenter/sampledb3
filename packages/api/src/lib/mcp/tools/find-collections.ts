@@ -61,6 +61,16 @@ const findCollectionsOutputSchema = z.object({
         .describe(
           'Grid capacity (96 for micronix plates, 100 for cryovial boxes; omitted for boxes, bags, and sheets).',
         ),
+      created: z.string().optional().describe('UTC timestamp when the Collection was created.'),
+      lastUpdated: z.string().optional().describe('UTC timestamp when the Collection was last updated.'),
+      createdBy: z
+        .string()
+        .optional()
+        .describe('Name of the user who created the Collection (omitted when not recorded).'),
+      updatedBy: z
+        .string()
+        .optional()
+        .describe('Name of the user who last updated the Collection (omitted when not recorded).'),
     }),
   ),
   pagination: z.object({
@@ -76,7 +86,7 @@ export const findCollectionsTool = defineMcpTool({
   name: 'find_collections',
   title: 'Find Collections',
   description:
-    'Find SampleDB Collections (micronix plates, cryovial boxes, paper boxes, bags, and sheets) by name or barcode, optionally filtered by type or Location path. Returns type, Location path, containerCount (papers across all Sheets for boxes/bags), sheetCount (for boxes/bags), and plate/box capacity.',
+    'Find SampleDB Collections (micronix plates, cryovial boxes, paper boxes, bags, and sheets) by name or barcode, optionally filtered by type or Location path. Returns type, Location path, containerCount (papers across all Sheets for boxes/bags), sheetCount (for boxes/bags), plate/box capacity, and created/lastUpdated timestamps with createdBy/updatedBy user names when recorded. Older records have no recorded creator; when createdBy or updatedBy is omitted, report it as "not recorded" and do not guess.',
   access: 'read',
   inputSchema: findCollectionsInputSchema,
   outputSchema: findCollectionsOutputSchema,

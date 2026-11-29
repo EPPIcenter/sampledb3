@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { useParams, Link, useNavigate } from 'react-router-dom'
 import EntityBreadcrumbs from '../components/EntityBreadcrumbs'
+import RecordAuthorship from '../components/RecordAuthorship'
 import CollectionTableWithExport from '../components/CollectionTableWithExport'
 import { useBag } from '../hooks/useCollections'
 import { DetailPageSkeleton, PageError, fromQuery, getQueryErrorMessage } from '../ui'
@@ -139,6 +140,13 @@ export default function BagDetail() {
         {bag.locationPath && (
           <p className="mt-1 text-xs font-mono" style={{ color: 'rgb(var(--app-text-muted))' }}>{bag.locationPath}</p>
         )}
+        <RecordAuthorship
+          created={bag.created}
+          lastUpdated={bag.lastUpdated}
+          createdByUser={bag.createdByUser}
+          updatedByUser={bag.updatedByUser}
+          className="mt-1"
+        />
       </div>
 
       {/* Summary Statistics Bar */}

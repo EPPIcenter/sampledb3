@@ -50,7 +50,7 @@ On this page, the study export modal, and barcode export, you can override CSV d
 
 Older container export CSVs wrapped some columns as `="..."`. Current files use plain strings. See [Release notes](/docs/guides/troubleshooting/release-notes/) if you update scripts.
 
-Column presets are **Export Configurations** in [Application Settings](/docs/guides/advanced/settings/) under **Data Management → Export Configurations**. For paper containers, use `sublabel` and `sheet_name`, not `barcode`, for spot identifiers.
+Column presets are **Export Configurations** in [Application Settings](/docs/guides/advanced/settings/) under **Data Management → Export Configurations**. For paper containers, use `sublabel` and `sheet_name`, not `barcode`, for spot identifiers. Two optional columns, **Created By** (`created_by`) and **Updated By** (`updated_by`), export user names when recorded and stay blank on older records. They are off by default; add them to an Export configuration or Table view configuration when you want them.
 
 Collection **Table** views use **Table View Configurations** (administrators create presets; lab staff pick them from **Columns**). **Export CSV** on a collection table is a snapshot of the rows on screen. It does not use export configurations and does not offer XLSX or JSON.
 

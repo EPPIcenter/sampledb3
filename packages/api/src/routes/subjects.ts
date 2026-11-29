@@ -34,6 +34,7 @@ import {
   getSubjectSummary,
   getSubjectWithStudy,
 } from '../lib/subjects/subject-read'
+import { stripRawAuditColumns } from '../lib/user-attribution'
 
 /**
  * Create subjects routes with database injection
@@ -67,7 +68,7 @@ subjects.get('/', authMiddleware, async (c) => {
     const total = countResult[0]?.count || 0
     
     return c.json({
-      subjects: subjectsList,
+      subjects: subjectsList.map(stripRawAuditColumns),
       pagination: {
         page,
         limit,
@@ -171,7 +172,7 @@ subjects.post('/', memberMiddleware, async (c) => {
       })
       .returning()
     
-    return c.json({ subject: newSubject }, 201)
+    return c.json({ subject: stripRawAuditColumns(newSubject) }, 201)
   } catch (error) {
     return handleRouteError(error, c)
   }
@@ -285,7 +286,7 @@ subjects.post('/bulk', memberMiddleware, async (c) => {
     })
 
     return c.json({
-      subjects: insertedSubjects,
+      subjects: insertedSubjects.map(stripRawAuditColumns),
       created: insertedSubjects.length,
     }, 201)
   } catch (error) {
@@ -388,7 +389,7 @@ subjects.post('/:targetId/merge', memberMiddleware, async (c) => {
       specimensMerged: result.specimensMerged,
       containersMerged: result.containersMerged,
       totalContainersTransferred: result.totalContainersTransferred,
-      targetSubject: result.targetSubject,
+      targetSubject: stripRawAuditColumns(result.targetSubject),
     })
   } catch (error) {
     if (error instanceof z.ZodError) {
@@ -445,7 +446,7 @@ subjects.put('/:id', memberMiddleware, async (c) => {
       .where(eq(studySubject.id, id))
       .returning()
     
-    return c.json({ subject: updatedSubject })
+    return c.json({ subject: stripRawAuditColumns(updatedSubject) })
   } catch (error) {
     return handleRouteError(error, c)
   }

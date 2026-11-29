@@ -39,6 +39,7 @@ derivations.post('/containers/:id/derive', memberMiddleware, async (c) => {
     const result = await createDerivation(database, {
       parentContainerId: id,
       ...input,
+      userId: c.get('user')?.id,
     })
 
     const views = await loadContainerReadViews(database, [result.parentContainer, result.childContainer])

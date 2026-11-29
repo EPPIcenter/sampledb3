@@ -311,6 +311,7 @@ export function createCollectionsRoutes(database: Database): Hono {
         data.sheetIds,
         data.targetCollectionId,
         data.targetCollectionType,
+        c.get('user')?.id,
       )
       return c.json({ success: true, moved: result.moved })
     } catch (error) {

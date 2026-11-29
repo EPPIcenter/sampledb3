@@ -1,5 +1,7 @@
+import type { UserAttributionWire } from '@sampledb/contract/wire'
 import { z } from 'zod'
 import { getStudyById, listStudies } from '../../studies/study-read'
+import { formatUserAttributionName } from '../../user-attribution'
 import { resolveStudyByShortCode } from '../name-resolvers'
 import { defineMcpTool, jsonToolResult } from '../types'
 
@@ -32,6 +34,16 @@ const studyItemSchema = z.object({
   leadPerson: z.string(),
   isLongitudinal: z.boolean(),
   description: z.string().optional(),
+  created: z.string().optional().describe('UTC timestamp when the Study was created.'),
+  lastUpdated: z.string().optional().describe('UTC timestamp when the Study was last updated.'),
+  createdBy: z
+    .string()
+    .optional()
+    .describe('Name of the user who created the Study (omitted when not recorded).'),
+  updatedBy: z
+    .string()
+    .optional()
+    .describe('Name of the user who last updated the Study (omitted when not recorded).'),
 })
 
 const listStudiesOutputSchema = z.object({
@@ -52,7 +64,13 @@ function mapStudyItem(row: {
   leadPerson: string
   isLongitudinal: boolean
   description: string | null
+  created?: string | null
+  lastUpdated?: string | null
+  createdByUser?: UserAttributionWire
+  updatedByUser?: UserAttributionWire
 }): z.infer<typeof studyItemSchema> {
+  const createdBy = formatUserAttributionName(row.createdByUser)
+  const updatedBy = formatUserAttributionName(row.updatedByUser)
   return {
     id: row.id,
     shortCode: row.shortCode,
@@ -60,6 +78,10 @@ function mapStudyItem(row: {
     leadPerson: row.leadPerson,
     isLongitudinal: row.isLongitudinal,
     ...(row.description ? { description: row.description } : {}),
+    ...(row.created ? { created: row.created } : {}),
+    ...(row.lastUpdated ? { lastUpdated: row.lastUpdated } : {}),
+    ...(createdBy ? { createdBy } : {}),
+    ...(updatedBy ? { updatedBy } : {}),
   }
 }
 
@@ -67,7 +89,7 @@ export const listStudiesTool = defineMcpTool({
   name: 'list_studies',
   title: 'List Studies',
   description:
-    'List SampleDB Studies with their short codes and titles. Supports substring search, pagination, or resolving one Study by exact studyShortCode (failing with closest matches if unknown).',
+    'List SampleDB Studies with their short codes, titles, and created/lastUpdated timestamps with createdBy/updatedBy user names when recorded. Supports substring search, pagination, or resolving one Study by exact studyShortCode (failing with closest matches if unknown). Older records have no recorded creator; when createdBy or updatedBy is omitted, report it as "not recorded" and do not guess.',
   access: 'read',
   inputSchema: listStudiesInputSchema,
   outputSchema: listStudiesOutputSchema,

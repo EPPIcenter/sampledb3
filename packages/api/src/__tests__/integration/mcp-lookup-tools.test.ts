@@ -1,6 +1,9 @@
 import { describe, it, expect, afterEach } from 'vitest'
+import { eq } from 'drizzle-orm'
+import { bag, box, cryovialBox, micronixPlate, sheet, study, users } from '../../db/schema'
 import { MCP_SERVER_INSTRUCTIONS } from '../../lib/mcp/instructions'
 import { setContainerDefaults } from '../../lib/settings'
+import { createTestUser } from '../helpers/auth-helpers'
 import {
   createTestBag,
   createTestBox,
@@ -179,6 +182,93 @@ describe('MCP lookup tools', () => {
         leadPerson: 'Dr. Exact',
         isLongitudinal: true,
         description: 'Must not fall back to blank fields',
+      })
+    })
+
+    it('returns creator/updater names and dates when recorded and omits them when unset (#164)', async () => {
+      ctx = await setupMcpTest({
+        seed: async ({ db }) => {
+          const alice = await createTestUser(db, {
+            email: 'alice-study@lab.org',
+            name: 'Alice Study',
+            password: 'password123',
+            role: 'member',
+          })
+          const bob = await createTestUser(db, {
+            email: 'bob-study@lab.org',
+            name: 'Bob Study',
+            password: 'password123',
+            role: 'member',
+          })
+          await db
+            .update(users)
+            .set({ deletedAt: '2026-01-10 00:00:00' })
+            .where(eq(users.id, bob.id))
+
+          const authored = await createTestStudy(db, { shortCode: 'AUTH1', title: 'Authored Study' })
+          await db
+            .update(study)
+            .set({
+              created: '2026-02-01 10:00:00',
+              lastUpdated: '2026-02-02 12:30:00',
+              createdBy: alice.id,
+              updatedBy: bob.id,
+            })
+            .where(eq(study.id, authored.id))
+
+          const legacy = await createTestStudy(db, { shortCode: 'LEG1', title: 'Legacy Study' })
+          await db
+            .update(study)
+            .set({
+              created: '2025-01-01 08:00:00',
+              lastUpdated: '2025-01-02 09:00:00',
+              createdBy: null,
+              updatedBy: null,
+            })
+            .where(eq(study.id, legacy.id))
+        },
+      })
+
+      const tools = await ctx.client.listTools()
+      const def = tools.tools.find((t) => t.name === 'list_studies')
+      expect(def?.description).toContain('not recorded')
+
+      const listRes = await ctx.client.callTool({ name: 'list_studies', arguments: {} })
+      expect(listRes.isError).not.toBe(true)
+      const listPayload = parseToolTextJson(listRes) as {
+        studies: Array<Record<string, unknown>>
+      }
+
+      const authoredItem = listPayload.studies.find((s) => s.shortCode === 'AUTH1')
+      expect(authoredItem).toMatchObject({
+        created: '2026-02-01 10:00:00',
+        lastUpdated: '2026-02-02 12:30:00',
+        createdBy: 'Alice Study',
+        updatedBy: 'Bob Study (deactivated)',
+      })
+
+      const legacyItem = listPayload.studies.find((s) => s.shortCode === 'LEG1')
+      expect(legacyItem).toMatchObject({
+        created: '2025-01-01 08:00:00',
+        lastUpdated: '2025-01-02 09:00:00',
+      })
+      expect(legacyItem && 'createdBy' in legacyItem).toBe(false)
+      expect(legacyItem && 'updatedBy' in legacyItem).toBe(false)
+
+      // Exact lookup also resolves authorship
+      const exactRes = await ctx.client.callTool({
+        name: 'list_studies',
+        arguments: { studyShortCode: 'AUTH1' },
+      })
+      expect(exactRes.isError).not.toBe(true)
+      const exactPayload = parseToolTextJson(exactRes) as {
+        studies: Array<Record<string, unknown>>
+      }
+      expect(exactPayload.studies[0]).toMatchObject({
+        created: '2026-02-01 10:00:00',
+        lastUpdated: '2026-02-02 12:30:00',
+        createdBy: 'Alice Study',
+        updatedBy: 'Bob Study (deactivated)',
       })
     })
   })
@@ -708,6 +798,115 @@ describe('MCP lookup tools', () => {
         closestMatches: expect.arrayContaining(['Freezer 1 → Shelf A']),
       })
     })
+
+    it('returns creator/updater names and dates across collection types and omits unset creators (#164)', async () => {
+      ctx = await setupMcpTest({
+        seed: async ({ db }) => {
+          const alice = await createTestUser(db, {
+            email: 'alice-col@lab.org',
+            name: 'Alice Col',
+            password: 'password123',
+            role: 'member',
+          })
+          const retired = await createTestUser(db, {
+            email: 'retired-col@lab.org',
+            name: 'Retired Col',
+            password: 'password123',
+            role: 'member',
+          })
+          await db
+            .update(users)
+            .set({ deletedAt: '2026-01-15 00:00:00' })
+            .where(eq(users.id, retired.id))
+
+          const st = await createTestStorageType(db, { name: '-80C Freezer' })
+          const loc = await createTestLocation(db, {
+            name: 'Freezer 1',
+            storageTypeId: String(st.id),
+            canContainCollections: true,
+          })
+
+          const plate = await createTestMicronixPlate(db, { name: 'AUTH-PLATE', locationId: loc.id })
+          await db
+            .update(micronixPlate)
+            .set({
+              created: '2026-03-01 09:00:00',
+              lastUpdated: '2026-03-02 10:00:00',
+              createdBy: alice.id,
+              updatedBy: retired.id,
+            })
+            .where(eq(micronixPlate.id, plate.id))
+
+          const cryo = await createTestCryovialBox(db, { name: 'LEG-CRYO', locationId: loc.id })
+          await db
+            .update(cryovialBox)
+            .set({
+              created: '2025-05-01 08:00:00',
+              lastUpdated: '2025-05-01 08:00:00',
+              createdBy: null,
+              updatedBy: null,
+            })
+            .where(eq(cryovialBox.id, cryo.id))
+
+          const pBox = await createTestBox(db, { name: 'AUTH-BOX', locationId: loc.id })
+          await db
+            .update(box)
+            .set({ createdBy: alice.id, updatedBy: alice.id })
+            .where(eq(box.id, pBox.id))
+
+          const pBag = await createTestBag(db, { name: 'AUTH-BAG', locationId: loc.id })
+          await db
+            .update(bag)
+            .set({ createdBy: retired.id, updatedBy: null })
+            .where(eq(bag.id, pBag.id))
+
+          const pSheet = await createTestSheet(db, { name: 'AUTH-SHEET', boxId: pBox.id })
+          await db
+            .update(sheet)
+            .set({ createdBy: alice.id, updatedBy: retired.id })
+            .where(eq(sheet.id, pSheet.id))
+        },
+      })
+
+      const tools = await ctx.client.listTools()
+      const def = tools.tools.find((t) => t.name === 'find_collections')
+      expect(def?.description).toContain('not recorded')
+
+      const res = await ctx.client.callTool({ name: 'find_collections', arguments: {} })
+      expect(res.isError).not.toBe(true)
+      const payload = parseToolTextJson(res) as {
+        collections: Array<Record<string, unknown>>
+      }
+
+      const plateEntry = payload.collections.find((c) => c.name === 'AUTH-PLATE')
+      expect(plateEntry).toMatchObject({
+        created: '2026-03-01 09:00:00',
+        lastUpdated: '2026-03-02 10:00:00',
+        createdBy: 'Alice Col',
+        updatedBy: 'Retired Col (deactivated)',
+      })
+
+      const cryoEntry = payload.collections.find((c) => c.name === 'LEG-CRYO')
+      expect(cryoEntry).toMatchObject({
+        created: '2025-05-01 08:00:00',
+        lastUpdated: '2025-05-01 08:00:00',
+      })
+      expect(cryoEntry && 'createdBy' in cryoEntry).toBe(false)
+      expect(cryoEntry && 'updatedBy' in cryoEntry).toBe(false)
+
+      const boxEntry = payload.collections.find((c) => c.name === 'AUTH-BOX')
+      expect(boxEntry).toMatchObject({ createdBy: 'Alice Col', updatedBy: 'Alice Col' })
+
+      const bagEntry = payload.collections.find((c) => c.name === 'AUTH-BAG')
+      expect(bagEntry).toMatchObject({ createdBy: 'Retired Col (deactivated)' })
+      expect(bagEntry && 'updatedBy' in bagEntry).toBe(false)
+
+      const sheetEntry = payload.collections.find((c) => c.name === 'AUTH-SHEET')
+      expect(sheetEntry).toMatchObject({
+        createdBy: 'Alice Col',
+        updatedBy: 'Retired Col (deactivated)',
+      })
+    })
   })
 
   describe('search', () => {
@@ -882,6 +1081,8 @@ describe('MCP lookup tools', () => {
         'Derivation',
         'Reference data',
         'Grid position',
+        'Record authorship',
+        'not recorded',
       ]) {
         expect(MCP_SERVER_INSTRUCTIONS).toContain(term)
       }
