@@ -7,6 +7,7 @@ import { createAdminMiddleware, createAuthMiddleware, createMemberMiddleware } f
 import { UnauthorizedError, ValidationError, handleRouteError } from '../lib/error-handler'
 import { clearDefaultsCache } from '../lib/defaults'
 import { getConfiguredPublicOrigin } from '../lib/mcp/origin'
+import { listAllowedUnitsForContainerType } from '../lib/reference-data'
 import {
   getContainerDefaults,
   setContainerDefaults,
@@ -559,23 +560,12 @@ const containerTypeSchema = z.enum(['paper', 'cryovial_tube', 'micronix_tube', '
   // GET /api/settings/container-types/:containerType/units - Get allowed units for a container type
   settings.get('/container-types/:containerType/units', authMiddleware, async (c) => {
     try {
-      const containerType = requireParam(c, 'containerType')
-      
-      if (!containerTypeSchema.safeParse(containerType).success) {
+      const parsed = containerTypeSchema.safeParse(requireParam(c, 'containerType'))
+      if (!parsed.success) {
         return c.json({ error: 'Invalid container type' }, 400)
       }
 
-      const relationships = await database
-        .select({
-          id: unit.id,
-          symbol: unit.symbol,
-          name: unit.name,
-          category: unit.category,
-        })
-        .from(containerTypeUnit)
-        .innerJoin(unit, eq(containerTypeUnit.unitId, unit.id))
-        .where(eq(containerTypeUnit.containerType, containerType as any))
-
+      const relationships = await listAllowedUnitsForContainerType(database, parsed.data)
       return c.json({ units: relationships })
     } catch (error) {
       return handleRouteError(error, c)
@@ -647,23 +637,12 @@ const containerTypeSchema = z.enum(['paper', 'cryovial_tube', 'micronix_tube', '
   // GET /api/settings/units/container-types/:containerType - Get all units allowed for a container type (alias for above)
   settings.get('/units/container-types/:containerType', authMiddleware, async (c) => {
     try {
-      const containerType = requireParam(c, 'containerType')
-      
-      if (!containerTypeSchema.safeParse(containerType).success) {
+      const parsed = containerTypeSchema.safeParse(requireParam(c, 'containerType'))
+      if (!parsed.success) {
         return c.json({ error: 'Invalid container type' }, 400)
       }
 
-      const relationships = await database
-        .select({
-          id: unit.id,
-          symbol: unit.symbol,
-          name: unit.name,
-          category: unit.category,
-        })
-        .from(containerTypeUnit)
-        .innerJoin(unit, eq(containerTypeUnit.unitId, unit.id))
-        .where(eq(containerTypeUnit.containerType, containerType as any))
-
+      const relationships = await listAllowedUnitsForContainerType(database, parsed.data)
       return c.json({ units: relationships })
     } catch (error) {
       return handleRouteError(error, c)

@@ -1,15 +1,51 @@
-import type { McpServer, ToolAnnotations } from '@modelcontextprotocol/server'
+import type { CallToolResult, McpServer, ToolAnnotations } from '@modelcontextprotocol/server'
+import { UnknownNameError } from '../name-resolvers'
 import type { McpConnectionContext, McpToolDefinition } from '../types'
 import { createLocationTool } from './create-location'
 import { describeImportFormatTool } from './describe-import-format'
+import { findCollectionsTool } from './find-collections'
+import { listLocationsTool } from './list-locations'
+import { listReferenceDataTool } from './list-reference-data'
+import { listStudiesTool } from './list-studies'
+import { searchTool } from './search'
 import { whoamiTool } from './whoami'
 
 /**
  * Default tools registered on the SampleDB MCP endpoint.
- * Later tickets add lookup, export, import, and location tools here.
+ * Later tickets add export, import, and location tools here.
  */
 export function getDefaultMcpTools(): readonly McpToolDefinition[] {
-  return [whoamiTool, describeImportFormatTool, createLocationTool]
+  return [
+    whoamiTool,
+    listStudiesTool,
+    listReferenceDataTool,
+    listLocationsTool,
+    findCollectionsTool,
+    searchTool,
+    describeImportFormatTool,
+    createLocationTool,
+  ]
+}
+
+async function runToolHandler(
+  tool: McpToolDefinition,
+  args: unknown,
+  ctx: McpConnectionContext,
+): Promise<CallToolResult> {
+  if (tool.access === 'write' && !ctx.canWrite) {
+    return {
+      content: [{ type: 'text', text: 'Forbidden: writing tools require member access.' }],
+      isError: true,
+    }
+  }
+  try {
+    return await tool.handler(args as never, ctx)
+  } catch (error) {
+    if (error instanceof UnknownNameError) {
+      return error.toToolResult()
+    }
+    throw error
+  }
 }
 
 /**
@@ -46,26 +82,12 @@ export function registerMcpToolsForConnection(
           ...baseConfig,
           inputSchema: tool.inputSchema,
         },
-        async (args) => {
-          if (tool.access === 'write' && !ctx.canWrite) {
-            return {
-              content: [{ type: 'text', text: 'Forbidden: writing tools require member access.' }],
-              isError: true,
-            }
-          }
-          return tool.handler(args, ctx)
-        },
+        (args) => runToolHandler(tool, args, ctx),
       )
     } else {
-      server.registerTool(tool.name, baseConfig, async () => {
-        if (tool.access === 'write' && !ctx.canWrite) {
-          return {
-            content: [{ type: 'text', text: 'Forbidden: writing tools require member access.' }],
-            isError: true,
-          }
-        }
-        return tool.handler({} as Record<string, never>, ctx)
-      })
+      server.registerTool(tool.name, baseConfig, () =>
+        runToolHandler(tool, {} as Record<string, never>, ctx),
+      )
     }
   }
 }
