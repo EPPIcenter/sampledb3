@@ -6,6 +6,7 @@ import {
 } from '@sampledb/contract'
 import {
   emptyBulkCombinedValidateSummary,
+  resolveSubjectStudyShortCode,
   validateBulkCombinedRequest,
 } from '../../bulk-combined-import'
 import { findMissingBulkImportCollections } from '../../collections/collection-resolve'
@@ -20,6 +21,7 @@ import {
   collectionLocationInputSchema,
   computeSha256Hex,
   decodeUtf8ImportCsv,
+  failedSubjectSchema,
   formatMissingCollectionsOutput,
   groupValidationProblems,
   indexFirstRowByCollectionKey,
@@ -31,6 +33,7 @@ import {
   resolveStoredCollectionLocations,
   serializeStagedBulkImportMetadata,
   validationProblemGroupSchema,
+  type FailedSubjectEntry,
   type RawValidationProblem,
 } from '../bulk-import'
 import { defineMcpTool } from '../types'
@@ -78,6 +81,11 @@ export const validateImportOutputSchema = z.object({
   rowCount: z.number().int(),
   totalProblems: z.number().int(),
   problemGroups: z.array(validationProblemGroupSchema),
+  skippedSubjects: z
+    .array(failedSubjectSchema)
+    .describe(
+      'In per_subject mode, Subjects that failed validation and would be skipped if import proceeds, with their row numbers and reasons.',
+    ),
   missingCollections: z.array(missingCollectionOutputSchema),
   summary: bulkCombinedValidateSummarySchema,
 })
@@ -86,7 +94,7 @@ export const validateImportTool = defineMcpTool({
   name: 'validate_import',
   title: 'Validate Bulk Import',
   description:
-    'Validate an uploaded bulk import template CSV without writing operational records. Maps the CSV with the shared template mapper, reports missing Collections, resolves any supplied collectionLocations, groups problems by kind with counts and first rows (supporting problemKind + offset/limit to page the rest of one kind), and returns the create/reuse summary including new Subject names. Records the validated file hash on the staged import when ready to import.',
+    'Validate an uploaded bulk import template CSV without writing operational records. Maps the CSV with the shared template mapper, reports missing Collections, resolves any supplied collectionLocations, groups problems by kind with counts and first rows (supporting problemKind + offset/limit to page the rest of one kind), lists skippedSubjects with reasons in per_subject mode, and returns the create/reuse summary including new Subject names. Records the validated file hash on the staged import when ready to import.',
   access: 'write',
   inputSchema: validateImportInputSchema,
   outputSchema: validateImportOutputSchema,
@@ -148,6 +156,7 @@ export const validateImportTool = defineMcpTool({
     )
 
     const allProblems: RawValidationProblem[] = [...resolvedLocations.locationNotFoundProblems]
+    const skippedSubjects: FailedSubjectEntry[] = []
     let summary = emptyBulkCombinedValidateSummary()
 
     if (!mapped.ok) {
@@ -169,6 +178,7 @@ export const validateImportTool = defineMcpTool({
         summary = serverResult.summary
       }
 
+      const reasonsBySubjectIndex = new Map<number, string[]>()
       for (const err of serverResult.errors) {
         if (
           isMissingCollectionAlreadyMissingLocation(
@@ -187,6 +197,38 @@ export const validateImportTool = defineMcpTool({
           ...(err.suggestions && err.suggestions.length > 0 ? { suggestions: err.suggestions } : {}),
           message: err.message,
         })
+
+        if (stagedMeta.atomicMode === 'per_subject' && mapped.ok) {
+          let reasons = reasonsBySubjectIndex.get(err.subjectIndex)
+          if (!reasons) {
+            reasons = []
+            reasonsBySubjectIndex.set(err.subjectIndex, reasons)
+          }
+          if (!reasons.includes(err.message)) {
+            reasons.push(err.message)
+          }
+        }
+      }
+
+      if (stagedMeta.atomicMode === 'per_subject' && mapped.ok && reasonsBySubjectIndex.size > 0) {
+        const sortedIndices = [...reasonsBySubjectIndex.keys()].sort((a, b) => a - b)
+        for (const subjectIndex of sortedIndices) {
+          const subj = validateRequest.subjects.at(subjectIndex)
+          const studyShortCode = subj
+            ? resolveSubjectStudyShortCode(validateRequest.studyShortCode, subj)
+            : undefined
+          const rows = subj
+            ? subj.specimens
+                .map((spec) => spec.rowIndex)
+                .filter((row): row is number => row !== undefined)
+            : []
+          skippedSubjects.push({
+            subjectName: subj?.subjectName ?? `Subject #${subjectIndex + 1}`,
+            ...(studyShortCode !== undefined ? { studyShortCode } : {}),
+            rows,
+            reason: reasonsBySubjectIndex.get(subjectIndex)!.join('; '),
+          })
+        }
       }
     }
 
@@ -246,6 +288,7 @@ export const validateImportTool = defineMcpTool({
       rowCount: mapped.fileRows.length,
       totalProblems,
       problemGroups,
+      skippedSubjects,
       missingCollections,
       summary,
     }

@@ -31,6 +31,15 @@ export const bulkImportContainerTypeSchema = z.enum([
 
 export const bulkImportAtomicModeSchema = z.enum(['full_file', 'per_subject'])
 
+export const failedSubjectSchema = z.object({
+  subjectName: z.string(),
+  studyShortCode: z.string().optional(),
+  rows: z.array(z.number().int()),
+  reason: z.string(),
+})
+
+export type FailedSubjectEntry = z.infer<typeof failedSubjectSchema>
+
 export const bulkImportCollectionTypeSchema = z.enum([
   'micronix_plate',
   'cryovial_box',

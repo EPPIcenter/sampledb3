@@ -16,10 +16,13 @@ import {
   collectionLocationsMatch,
   computeSha256Hex,
   decodeUtf8ImportCsv,
+  failedSubjectSchema,
   parseStagedBulkImportMetadata,
   resolveCollectionLocationInputs,
 } from '../bulk-import'
 import { defineMcpTool, REQUIRE_USER_INTERACTION_META } from '../types'
+
+export { failedSubjectSchema }
 
 export const importInputSchema = z.object({
   importId: z
@@ -34,13 +37,6 @@ export const importInputSchema = z.object({
     .describe(
       'Location paths for any new Collections, matching the collectionLocations that passed validate_import.',
     ),
-})
-
-export const failedSubjectSchema = z.object({
-  subjectName: z.string(),
-  studyShortCode: z.string().optional(),
-  rows: z.array(z.number().int()),
-  reason: z.string(),
 })
 
 export const importOutputSchema = z.object({

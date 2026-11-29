@@ -28,5 +28,5 @@ export const MCP_SERVER_INSTRUCTIONS = [
   'Mandatory rules:',
   "1. Never change the user's data without listing every proposed change (grouped by kind with counts and examples) and getting their explicit agreement first.",
   '2. Never guess a Location for a new Collection; ask the user where each missing Collection should go.',
-  '3. Always show the user the full validation summary (including new Subjects by name, Specimens, Containers, and new Collections) before calling import.',
+  '3. Always show the user the full validation summary (including new Subjects by name, Specimens, Containers, new Collections, and any skippedSubjects with reasons in per_subject mode) before calling import.',
 ].join('\n')

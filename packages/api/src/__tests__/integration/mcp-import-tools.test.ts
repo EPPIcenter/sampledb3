@@ -1110,6 +1110,12 @@ describe('MCP import tools', () => {
         valid: boolean
         canImport: boolean
         totalProblems: number
+        skippedSubjects: Array<{
+          subjectName: string
+          studyShortCode?: string
+          rows: number[]
+          reason: string
+        }>
         summary: {
           subjectsCreated: number
           specimensCreated: number
@@ -1122,6 +1128,13 @@ describe('MCP import tools', () => {
       expect(valPayload.totalProblems).toBe(1)
       expect(valPayload.summary.subjectsCreated).toBe(2)
       expect(valPayload.summary.newSubjects.names).toEqual(['GOOD-1', 'GOOD-2'])
+      expect(valPayload.skippedSubjects).toHaveLength(1)
+      expect(valPayload.skippedSubjects[0]).toMatchObject({
+        subjectName: 'BAD-1',
+        studyShortCode: 'ALPHA',
+        rows: [3],
+      })
+      expect(valPayload.skippedSubjects[0].reason).toContain('NoSuchType')
 
       const impPayload = parseToolJson(
         (await ctx.client.callTool({
@@ -1733,6 +1746,7 @@ describe('MCP import tools', () => {
       expect(MCP_SERVER_INSTRUCTIONS).toMatch(/never change the user's data/i)
       expect(MCP_SERVER_INSTRUCTIONS).toMatch(/never guess a Location/i)
       expect(MCP_SERVER_INSTRUCTIONS).toMatch(/show the user.*validation summary.*before.*import/i)
+      expect(MCP_SERVER_INSTRUCTIONS).toMatch(/skippedSubjects.*per_subject/i)
     })
   })
 })
