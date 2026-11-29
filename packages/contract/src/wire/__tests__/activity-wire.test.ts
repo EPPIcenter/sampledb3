@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'bun:test'
 import {
   activityEventWireSchema,
+  activityRedactionWireSchema,
   parseActivityListWire,
+  parseActivityRedactionWire,
   parseRecentActivityWire,
   parseRecordHistoryWire,
 } from '../activity-wire'
@@ -194,5 +196,47 @@ describe('activity wire schemas', () => {
     expect(activityEventWireSchema.parse({ ...base, redactable: false }).redactable).toBe(false)
     expect(activityEventWireSchema.parse(base).redactable).toBeUndefined()
     expect(activityEventWireSchema.safeParse({ ...base, redactable: null }).success).toBe(false)
+  })
+
+  it('parses redaction wire responses and rejects raw redactedBy or null redactedByUser (Finding 3)', () => {
+    const valid = parseActivityRedactionWire({
+      event: {
+        id: 12,
+        action: 'container.updated',
+        category: 'data',
+        redactedAt: '2026-11-20 15:00:00',
+        redactedByUser: { id: 1, name: 'Ada Admin', deactivated: true },
+        summary: { changes: { comment: { from: '[redacted]', to: '[redacted]' } } },
+      },
+      redactedFields: ['changes.comment'],
+      redactionEventId: 13,
+    })
+    expect(valid.event.redactedByUser).toEqual({ id: 1, name: 'Ada Admin', deactivated: true })
+
+    const withRawRedactedBy = activityRedactionWireSchema.safeParse({
+      event: {
+        id: 12,
+        action: 'container.updated',
+        category: 'data',
+        redactedAt: '2026-11-20 15:00:00',
+        redactedBy: 1,
+      },
+      redactedFields: ['changes.comment'],
+      redactionEventId: 13,
+    })
+    expect(withRawRedactedBy.success).toBe(false)
+
+    const withNullRedactedByUser = activityRedactionWireSchema.safeParse({
+      event: {
+        id: 12,
+        action: 'container.updated',
+        category: 'data',
+        redactedAt: '2026-11-20 15:00:00',
+        redactedByUser: null,
+      },
+      redactedFields: ['changes.comment'],
+      redactionEventId: 13,
+    })
+    expect(withNullRedactedByUser.success).toBe(false)
   })
 })

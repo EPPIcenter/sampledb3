@@ -26,8 +26,6 @@ export type {
   RecordHistoryWire,
 }
 
-export type ActivityRedactionResponse = ActivityRedactionWire
-
 export interface ActivityListParams {
   page?: number
   limit?: number

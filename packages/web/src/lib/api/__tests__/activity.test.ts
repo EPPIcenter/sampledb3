@@ -126,4 +126,20 @@ describe('activityLogApi', () => {
     expect(res.redactedFields).toEqual(['changes.comment'])
     expect(res.event.redactedByUser).toEqual({ id: 1, name: 'Ada Admin' })
   })
+
+  it('rejects malformed POST /activity/:id/redact payloads with ApiContractError (Finding 3)', async () => {
+    vi.mocked(api.post).mockResolvedValue({
+      event: {
+        id: 5,
+        action: 'container.updated',
+        category: 'data',
+        redactedAt: '2026-11-11 10:00:00',
+        redactedBy: 1,
+      },
+      redactedFields: ['changes.comment'],
+      redactionEventId: 12,
+    })
+
+    await expect(activityLogApi.redact(5)).rejects.toThrow(ApiContractError)
+  })
 })
