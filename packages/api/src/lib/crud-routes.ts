@@ -9,6 +9,29 @@ import { listResponse, successResponse, createdResponse } from './response-helpe
 import { requireParam } from './common-validators'
 import { createAdminMiddleware, createAuthMiddleware, createMemberMiddleware } from '../middleware/auth'
 import { insertedRow } from './inserted-row'
+import { withWriteTransaction } from '../db/write-transaction'
+import {
+  ACTIVITY_ENTITY_TYPES,
+  buildFieldChanges,
+  exemptCurrentRequestFromActivityGuard,
+  recordActivity,
+  truncateFreeText,
+  type ActivityEntityType,
+} from './activity'
+
+const VALID_ENTITY_TYPES = new Set<string>(ACTIVITY_ENTITY_TYPES)
+
+function resolveCrudActivityEntityType(
+  singularName: string,
+  override?: ActivityEntityType,
+): { summaryEntityType: string; targetEntityType: ActivityEntityType | null } {
+  const inferred = singularName.replace(/([a-z0-9])([A-Z])/g, '$1_$2').toLowerCase()
+  const summaryEntityType = override ?? inferred
+  const targetEntityType = VALID_ENTITY_TYPES.has(summaryEntityType)
+    ? (summaryEntityType as ActivityEntityType)
+    : null
+  return { summaryEntityType, targetEntityType }
+}
 
 export interface CrudRouteConfig<
   TTable extends SQLiteTable,
@@ -105,6 +128,12 @@ export interface CrudRouteConfig<
    * Update and delete are always admin-only.
    */
   createRole?: 'admin' | 'member'
+
+  /**
+   * Optional: Activity entity type override for reference_data.* events.
+   * Defaults to snake_case of `singularName`.
+   */
+  activityEntityType?: ActivityEntityType
 }
 
 /**
@@ -138,7 +167,12 @@ export function createCrudRoutes<
     validateUpdate,
     afterWrite,
     createRole = 'admin',
+    activityEntityType,
   } = config
+  const { summaryEntityType, targetEntityType } = resolveCrudActivityEntityType(
+    singularName,
+    activityEntityType,
+  )
   
   const updateSchema = (providedUpdateSchema || createSchema) as z.ZodType<TUpdate>
 
@@ -240,12 +274,37 @@ export function createCrudRoutes<
         insertData.createdBy = user.id
       }
 
-      const result = await database
-        .insert(table)
-        .values(insertData as any)
-        .returning()
+      const row = await withWriteTransaction(database, async (tx) => {
+        const result = await tx
+          .insert(table)
+          .values(insertData as any)
+          .returning()
 
-      const row = insertedRow(result, entityName)
+        const created = insertedRow(result, entityName)
+        const rec = created as Record<string, unknown>
+        const label = String(rec.name ?? rec.symbol ?? rec.id)
+        const summary: Record<string, unknown> = {
+          entityType: summaryEntityType,
+          name: label,
+          ...(typeof rec.symbol === 'string' && rec.symbol ? { symbol: rec.symbol } : {}),
+          ...(typeof rec.category === 'string' && rec.category ? { category: rec.category } : {}),
+          ...(rec.description !== undefined
+            ? { description: truncateFreeText(rec.description as string | null) }
+            : {}),
+        }
+        await recordActivity(tx, {
+          action: 'reference_data.created',
+          targetType: targetEntityType,
+          targetId: rec.id as number | string,
+          targetLabel: label,
+          summary,
+          targets: targetEntityType
+            ? [{ entityType: targetEntityType, entityId: rec.id as number | string, relation: 'created' }]
+            : [],
+        })
+
+        return created
+      })
       afterWrite?.()
       const transformed = transformDetail ? transformDetail(row as TSelect) : row
       return createdResponse(c, transformed)
@@ -315,17 +374,48 @@ export function createCrudRoutes<
         updateData.updatedBy = user.id
       }
 
-      const result = await database
-        .update(table)
-        .set(updateData as any)
-        .where(eq((table as any).id, id))
-        .returning()
+      const row = await withWriteTransaction(database, async (tx) => {
+        const result = await tx
+          .update(table)
+          .set(updateData as any)
+          .where(eq((table as any).id, id))
+          .returning()
 
-      const row = result[0]
-      // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- runtime invariant per avoid-masking-bugs: update must return row
-      if (!row) {
-        throw new NotFoundError(entityName, id)
-      }
+        const updated = result[0]
+        // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- runtime invariant per avoid-masking-bugs: update must return row
+        if (!updated) {
+          throw new NotFoundError(entityName, id)
+        }
+
+        const rec = updated as Record<string, unknown>
+        const label = String(rec.name ?? rec.symbol ?? id)
+        const comparedKeys = Object.keys(data as Record<string, unknown>)
+        const changes = buildFieldChanges(
+          existing as Record<string, unknown>,
+          rec,
+          comparedKeys,
+          { freeTextFields: new Set(['description']) },
+        )
+        if (Object.keys(changes).length > 0) {
+          await recordActivity(tx, {
+            action: 'reference_data.updated',
+            targetType: targetEntityType,
+            targetId: id,
+            targetLabel: label,
+            summary: {
+              entityType: summaryEntityType,
+              changes,
+            },
+            targets: targetEntityType
+              ? [{ entityType: targetEntityType, entityId: id, relation: 'updated' }]
+              : [],
+          })
+        } else {
+          exemptCurrentRequestFromActivityGuard('No reference data fields changed')
+        }
+
+        return updated
+      })
       afterWrite?.()
       const transformed = transformDetail ? transformDetail(row as TSelect) : row
       return successResponse(c, transformed)
@@ -351,14 +441,34 @@ export function createCrudRoutes<
         }
       }
 
-      const result = await database
-        .delete(table)
-        .where(eq((table as any).id, id))
-        .returning()
+      await withWriteTransaction(database, async (tx) => {
+        const result = await tx
+          .delete(table)
+          .where(eq((table as any).id, id))
+          .returning()
 
-      if (result.length === 0) {
-        throw new NotFoundError(entityName, id)
-      }
+        if (result.length === 0) {
+          throw new NotFoundError(entityName, id)
+        }
+
+        const rec = result[0] as Record<string, unknown>
+        const label = String(rec.name ?? rec.symbol ?? id)
+        await recordActivity(tx, {
+          action: 'reference_data.deleted',
+          targetType: targetEntityType,
+          targetId: id,
+          targetLabel: label,
+          summary: {
+            entityType: summaryEntityType,
+            name: label,
+            ...(typeof rec.symbol === 'string' && rec.symbol ? { symbol: rec.symbol } : {}),
+            destructive: true,
+          },
+          targets: targetEntityType
+            ? [{ entityType: targetEntityType, entityId: id, relation: 'deleted' }]
+            : [],
+        })
+      })
       afterWrite?.()
 
       return c.json({ message: `${entityName} deleted successfully` })

@@ -127,11 +127,13 @@ describe('activity test-mode guard (HTTP)', () => {
   })
 
   it('passes routes on DEFERRED_ACTIVITY_ROUTES without recording', async () => {
+    const deferred = DEFERRED_ACTIVITY_ROUTES.find((r) => r.method === 'POST' && !r.path.includes(':'))
+    expect(deferred).toBeDefined()
     const app = ctx.createRequestApp((hono) => {
-      hono.post('/api/studies', (c) => c.json({ ok: true }, 201))
+      hono.post(deferred!.path, (c) => c.json({ ok: true }, 201))
     })
 
-    const res = await app.request('http://localhost/api/studies', {
+    const res = await app.request(`http://localhost${deferred!.path}`, {
       method: 'POST',
       headers: { Cookie: ctx.cookie },
     })
