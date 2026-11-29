@@ -1,7 +1,7 @@
 import type { CallToolResult } from '@modelcontextprotocol/server'
 import type { Database } from '../../db/client'
 import { location, specimenType, study, tag } from '../../db/schema'
-import { buildCanonicalLocationPathMap } from '../locations/location-read'
+import { normalizeLocationPath } from '../locations/location-path'
 import { findClosestMatches } from '../closest-matches'
 
 export type ResolvableEntityKind =
@@ -97,15 +97,6 @@ export interface ResolvedLocation {
   path: string
   parentId: number | null
   canContainCollections: boolean
-}
-
-function normalizePathSeparators(value: string): string {
-  return value
-    .trim()
-    .replace(/^(?:→|->|>|\/)+\s*/, '')
-    .replace(/\s*(?:→|->|>|\/)+$/, '')
-    .replace(/\s*(?:→|->|>|\/)\s*/g, ' → ')
-    .replace(/\s+/g, ' ')
 }
 
 function findByExactOrCaseInsensitive<T>(
@@ -225,16 +216,16 @@ export async function resolveLocationByPath(
     .select({
       id: location.id,
       name: location.name,
+      path: location.path,
       parentId: location.parentId,
       canContainCollections: location.canContainCollections,
     })
     .from(location)
 
-  const pathMap = buildCanonicalLocationPathMap(rows)
   const entries: ResolvedLocation[] = rows.map((row) => ({
     id: row.id,
     name: row.name,
-    path: pathMap.get(row.id) ?? row.name,
+    path: row.path ?? row.name,
     parentId: row.parentId ?? null,
     canContainCollections: row.canContainCollections,
   }))
@@ -246,9 +237,9 @@ export async function resolveLocationByPath(
     if (direct) return direct
 
     // 2. Separator-normalized match (`->`, `/`, `>` treated as `→`)
-    const normalizedInput = normalizePathSeparators(trimmed).toLowerCase()
+    const normalizedInput = normalizeLocationPath(trimmed).toLowerCase()
     const normalizedMatch = entries.find(
-      (entry) => normalizePathSeparators(entry.path).toLowerCase() === normalizedInput,
+      (entry) => normalizeLocationPath(entry.path).toLowerCase() === normalizedInput,
     )
     if (normalizedMatch) return normalizedMatch
   }

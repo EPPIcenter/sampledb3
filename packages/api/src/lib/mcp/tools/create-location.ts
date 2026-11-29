@@ -5,15 +5,16 @@ import { storageType, type Location } from '../../../db/schema'
 import { findClosestMatches } from '../../closest-matches'
 import { ValidationError } from '../../error-handler'
 import { createLocationPath } from '../../location-creation'
+import { splitLocationPath } from '../../locations/location-path'
 import { defineMcpTool, REQUIRE_USER_INTERACTION_META } from '../types'
 
-export { REQUIRE_USER_INTERACTION_META }
+export { REQUIRE_USER_INTERACTION_META, splitLocationPath }
 
 export const createLocationInputSchema = z.object({
   path: z
     .string()
     .describe(
-      'Full Location path from the root, separated by " → " (also accepts "->" or ">"), e.g. "Freezer 1 → Shelf A → Rack 2 → Box 1".',
+      'Full Location path from the root, separated by " → " (also accepts "->", ">", or "/"), e.g. "Freezer 1 → Shelf A → Rack 2 → Box 1".',
     ),
   canContainCollections: z
     .boolean()
@@ -52,25 +53,6 @@ export const createLocationOutputSchema = z.object({
 })
 
 type LocationLevel = z.infer<typeof locationLevelSchema>
-
-/**
- * Split a Location path string into level names from root to leaf.
- * Ticket #151 adds a shared Location path resolver; this local splitter handles
- * "→", "->", and ">" separators independently until merged.
- */
-export function splitLocationPath(rawPath: string): string[] {
-  const trimmed = rawPath.trim()
-  if (trimmed.length === 0) {
-    throw new ValidationError('Location path must not be empty.')
-  }
-  const segments = trimmed.split(/\s*(?:→|->|>)\s*/).map((part) => part.trim())
-  if (segments.some((part) => part.length === 0)) {
-    throw new ValidationError(
-      `Location path "${rawPath}" contains an empty level name. Provide non-empty names separated by " → ".`,
-    )
-  }
-  return segments
-}
 
 async function resolveStorageTypeByName(
   database: Database,
@@ -135,7 +117,6 @@ async function loadStorageTypeNameMap(
 
 function toLocationLevel(
   row: Location,
-  fallbackPath: string,
   storageTypeNames: ReadonlyMap<string, string>,
 ): LocationLevel {
   const storageTypeName = row.storageTypeId ? storageTypeNames.get(row.storageTypeId) : undefined
@@ -143,7 +124,7 @@ function toLocationLevel(
     id: row.id,
     ...(row.parentId !== null ? { parentId: row.parentId } : {}),
     name: row.name,
-    path: row.path ?? fallbackPath,
+    path: row.path ?? row.name,
     canContainCollections: row.canContainCollections,
     ...(storageTypeName !== undefined ? { storageType: storageTypeName } : {}),
   }
@@ -179,24 +160,9 @@ export const createLocationTool = defineMcpTool({
       const allLevels = [...result.existing, ...result.created]
       const storageTypeNames = await loadStorageTypeNameMap(ctx.db, allLevels)
 
-      const walkedNames: string[] = []
-      const pathById = new Map<number, string>()
-      for (const level of allLevels) {
-        walkedNames.push(level.name)
-        pathById.set(level.id, walkedNames.join(' → '))
-      }
-
-      const existing = result.existing.map((row) =>
-        toLocationLevel(row, pathById.get(row.id) ?? row.name, storageTypeNames),
-      )
-      const created = result.created.map((row) =>
-        toLocationLevel(row, pathById.get(row.id) ?? row.name, storageTypeNames),
-      )
-      const finalLocation = toLocationLevel(
-        result.location,
-        pathById.get(result.location.id) ?? result.location.name,
-        storageTypeNames,
-      )
+      const existing = result.existing.map((row) => toLocationLevel(row, storageTypeNames))
+      const created = result.created.map((row) => toLocationLevel(row, storageTypeNames))
+      const finalLocation = toLocationLevel(result.location, storageTypeNames)
 
       const payload: z.infer<typeof createLocationOutputSchema> = {
         location: finalLocation,

@@ -152,14 +152,13 @@ describe('MCP name resolvers', () => {
   })
 
   describe('resolveLocationByPath', () => {
-    it('resolves canonical, ASCII-arrow, and slash Location paths even when child path column is unmaterialized', async () => {
+    it('resolves canonical, ASCII-arrow, greater-than, and slash Location paths', async () => {
       const st = await createTestStorageType(db, { name: '-80C Freezer' })
       const freezer = await createTestLocation(db, {
         name: 'Freezer 1',
         storageTypeId: String(st.id),
         canContainCollections: false,
       })
-      // Deliberately omit `path` so factory stores only 'Shelf A' — resolver derives full path from parentId
       const shelf = await createTestLocation(db, {
         name: 'Shelf A',
         parentId: freezer.id,
@@ -169,6 +168,7 @@ describe('MCP name resolvers', () => {
       for (const variant of [
         'Freezer 1 → Shelf A',
         'Freezer 1 -> Shelf A',
+        'Freezer 1 > Shelf A',
         'Freezer 1 / Shelf A',
         'freezer 1 -> shelf a',
       ]) {

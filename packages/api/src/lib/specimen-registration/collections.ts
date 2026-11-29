@@ -18,7 +18,7 @@ import {
   CollectionLocationNotAllowedError,
   CollectionLocationNotFoundError,
 } from '../collections/collection-lifecycle'
-import { resolveLocationPath } from '../location-helpers'
+import { getLocationPath } from '../locations/location-path'
 import type { RegistrationErrorMeta } from './types'
 
 export type { GridCollectionType, ParentCollectionType } from './tables'
@@ -95,7 +95,7 @@ function locationError(
       }
     }
     if (error instanceof CollectionLocationNotAllowedError) {
-      const path = resolveLocationPath(database, locationId)
+      const path = getLocationPath(database, locationId)
       return {
         error: error.message,
         meta: { kind: 'location_cannot_contain_collections', value: path ?? String(locationId) },

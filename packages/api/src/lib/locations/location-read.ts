@@ -2,8 +2,9 @@ import { and, or, sql } from 'drizzle-orm'
 import type { Database } from '../../db/client'
 import { location, storageType, type Location } from '../../db/schema'
 import { likeContains } from '../sql-like'
+import { LOCATION_PATH_SEPARATOR } from './location-path'
 
-export const LOCATION_PATH_SEPARATOR = ' → '
+export { LOCATION_PATH_SEPARATOR }
 
 export interface EnrichedLocation {
   id: number
@@ -67,42 +68,6 @@ export interface ListLocationTreeResult {
 
 const DEFAULT_TREE_LIMIT = 100
 const MAX_TREE_LIMIT = 200
-
-/**
- * Compute canonical `Root → Child → Leaf` paths for every Location from parentId links.
- * Works accurately even if a row's materialized `path` column is null or stale.
- */
-export function buildCanonicalLocationPathMap(
-  rows: readonly Pick<Location, 'id' | 'parentId' | 'name'>[],
-): Map<number, string> {
-  const byId = new Map(rows.map((row) => [row.id, row]))
-  const memo = new Map<number, string>()
-
-  const resolvePath = (id: number, visiting: Set<number>): string => {
-    const cached = memo.get(id)
-    if (cached !== undefined) return cached
-
-    const row = byId.get(id)
-    if (!row) return ''
-
-    if (row.parentId == null || !byId.has(row.parentId) || visiting.has(row.parentId)) {
-      memo.set(id, row.name)
-      return row.name
-    }
-
-    visiting.add(id)
-    const parentPath = resolvePath(row.parentId, visiting)
-    visiting.delete(id)
-    const fullPath = parentPath ? `${parentPath}${LOCATION_PATH_SEPARATOR}${row.name}` : row.name
-    memo.set(id, fullPath)
-    return fullPath
-  }
-
-  for (const row of rows) {
-    resolvePath(row.id, new Set())
-  }
-  return memo
-}
 
 /**
  * Return a Set containing `rootLocationId` and every descendant Location id.
@@ -277,7 +242,6 @@ export async function listLocationTree(
   const limit = Math.min(Math.max(1, options.limit ?? DEFAULT_TREE_LIMIT), MAX_TREE_LIMIT)
 
   const { locations: allLocations } = await listLocations(database)
-  const pathMap = buildCanonicalLocationPathMap(allLocations)
 
   let filtered = allLocations
 
@@ -296,7 +260,7 @@ export async function listLocationTree(
       filtered = filtered.filter((loc) => {
         const haystack = [
           loc.name,
-          pathMap.get(loc.id) ?? loc.path ?? '',
+          loc.path ?? loc.name,
           loc.effectiveStorageTypeName ?? '',
           loc.description ?? '',
         ]
@@ -354,7 +318,7 @@ export async function listLocationTree(
     return {
       id: loc.id,
       name: loc.name,
-      path: pathMap.get(loc.id) ?? loc.path ?? loc.name,
+      path: loc.path ?? loc.name,
       canContainCollections: loc.canContainCollections,
       ...(loc.effectiveStorageTypeName ? { storageType: loc.effectiveStorageTypeName } : {}),
       ...(loc.description ? { description: loc.description } : {}),

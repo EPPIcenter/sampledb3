@@ -13,10 +13,7 @@ import {
   location,
 } from '../../db/schema'
 import { formatLocationPath } from '../container-enrichment'
-import {
-  buildCanonicalLocationPathMap,
-  collectDescendantLocationIds,
-} from '../locations/location-read'
+import { collectDescendantLocationIds } from '../locations/location-read'
 import { likeContains } from '../sql-like'
 import type { CollectionListAllEntry, CollectionListEntry, CollectionType } from './types'
 
@@ -307,9 +304,9 @@ export async function findCollections(
   )
 
   const allLocations = await database
-    .select({ id: location.id, parentId: location.parentId, name: location.name })
+    .select({ id: location.id, parentId: location.parentId, name: location.name, path: location.path })
     .from(location)
-  const locationPathMap = buildCanonicalLocationPathMap(allLocations)
+  const locationPathMap = new Map(allLocations.map((loc) => [loc.id, loc.path ?? loc.name]))
   const allowedLocationIds =
     options.locationId !== undefined
       ? collectDescendantLocationIds(allLocations, options.locationId)

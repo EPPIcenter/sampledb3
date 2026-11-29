@@ -283,6 +283,37 @@ describe('MCP create_location tool', () => {
       expect(payload.created.every((l) => l.canContainCollections === false)).toBe(true)
     })
 
+    it('accepts "/" as a path separator and normalizes the stored path to " → "', async () => {
+      ctx = await setupMcpTest({
+        seed: async ({ db }) => {
+          await createTestStorageType(db, { name: 'Room' })
+        },
+      })
+
+      const res = await ctx.client.callTool({
+        name: 'create_location',
+        arguments: {
+          path: 'Room 200 / Bench 1 / Tray A',
+          storageType: 'Room',
+          canContainCollections: true,
+        },
+      })
+
+      expect(res.isError).not.toBe(true)
+      const payload = parseToolJson(res) as {
+        location: { name: string; path: string; canContainCollections: boolean }
+        created: Array<{ name: string; path: string }>
+      }
+      expect(payload.location.name).toBe('Tray A')
+      expect(payload.location.path).toBe('Room 200 → Bench 1 → Tray A')
+      expect(payload.location.canContainCollections).toBe(true)
+      expect(payload.created.map((l) => l.path)).toEqual([
+        'Room 200',
+        'Room 200 → Bench 1',
+        'Room 200 → Bench 1 → Tray A',
+      ])
+    })
+
     it('leaves all levels untouched and returns created: [] when the full path already exists', async () => {
       ctx = await setupMcpTest()
       const roomType = await createTestStorageType(ctx.db, { name: 'Room' })

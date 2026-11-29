@@ -34,7 +34,7 @@ import { mapBulkCombinedZodRowIssues } from './bulk-validate-zod'
 import { validateStudyShortCode, validateSubjectName } from './validation'
 import { utcNow } from './datetime'
 import { resolveSpecimenTypeByName } from './identifier-resolution'
-import { resolveLocationPath } from './location-helpers'
+import { getLocationPath } from './locations/location-path'
 import { DEFAULT_CLOSEST_MATCHES_LIMIT, findClosestMatches } from './closest-matches'
 import { ConflictError, sqliteConstraintConflict, ValidationError } from './error-handler'
 import { withRolledBackTransaction, withWriteTransaction } from '../db/write-transaction'
@@ -174,11 +174,11 @@ function resolveCreatedCollectionsWithPaths(
   collections: readonly CreatedCollection[],
 ): BulkCombinedCreatedCollection[] {
   const pathCache = new Map<number, string>()
-  const getLocationPath = (locationId: number | null | undefined): string => {
+  const lookupLocationPath = (locationId: number | null | undefined): string => {
     if (locationId == null) return ''
     const cached = pathCache.get(locationId)
     if (cached !== undefined) return cached
-    const resolved = resolveLocationPath(database, locationId) ?? ''
+    const resolved = getLocationPath(database, locationId) ?? ''
     pathCache.set(locationId, resolved)
     return resolved
   }
@@ -215,7 +215,7 @@ function resolveCreatedCollectionsWithPaths(
     return {
       type: col.type,
       name: col.name,
-      locationPath: getLocationPath(locationId),
+      locationPath: lookupLocationPath(locationId),
     }
   })
 }

@@ -5,8 +5,7 @@ import { withWriteTransaction } from '../db/write-transaction'
 import { utcNow } from './datetime'
 import { ValidationError } from './error-handler'
 import { insertedRow } from './inserted-row'
-
-const MAX_LOCATION_PATH_DEPTH = 20
+import { computeLocationPath } from './locations/location-path'
 
 export interface CreateLocationInput {
   parentId?: number | null
@@ -15,39 +14,6 @@ export interface CreateLocationInput {
   description?: string | null
   canContainCollections?: boolean
   createdBy?: number | null
-}
-
-/**
- * Walk up the parent chain from `parentId` to build the materialized path (`root → ... → name`).
- * Matches `buildLocationPath` in `location-helpers.ts` without requiring a separate sqlite handle.
- */
-async function computePathForNewLocation(
-  database: Database,
-  parentId: number | null,
-  name: string,
-): Promise<string | null> {
-  const segments = [name]
-  let currentId = parentId
-  let depth = 0
-
-  while (currentId !== null) {
-    if (depth >= MAX_LOCATION_PATH_DEPTH) {
-      return null
-    }
-    const parent = await database
-      .select({ id: location.id, parentId: location.parentId, name: location.name })
-      .from(location)
-      .where(eq(location.id, currentId))
-      .get()
-    if (!parent) {
-      return null
-    }
-    segments.unshift(parent.name)
-    currentId = parent.parentId
-    depth += 1
-  }
-
-  return segments.join(' → ')
 }
 
 /**
@@ -107,7 +73,7 @@ export async function createLocation(
     throw new ValidationError('Location with this name already exists under the same parent')
   }
 
-  const path = await computePathForNewLocation(database, parentId, input.name)
+  const path = await computeLocationPath(database, parentId, input.name)
   const now = utcNow()
   const result = await database
     .insert(location)
