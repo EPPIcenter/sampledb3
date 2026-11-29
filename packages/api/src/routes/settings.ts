@@ -126,7 +126,7 @@ export function createSettingsRoutes(database: Database) {
           break
         case 'connected_apps':
           if (scope !== 'effective') {
-            return c.json({ error: 'scope is only supported for export_configurations and scanner_configurations' }, 400)
+            throw new ValidationError('scope is only supported for export_configurations and scanner_configurations')
           }
           value = await getConnectedAppsSettings(database)
           break
@@ -562,7 +562,7 @@ const containerTypeSchema = z.enum(['paper', 'cryovial_tube', 'micronix_tube', '
     try {
       const parsed = containerTypeSchema.safeParse(requireParam(c, 'containerType'))
       if (!parsed.success) {
-        return c.json({ error: 'Invalid container type' }, 400)
+        throw new ValidationError('Invalid container type')
       }
 
       const relationships = await listAllowedUnitsForContainerType(database, parsed.data)
@@ -639,7 +639,7 @@ const containerTypeSchema = z.enum(['paper', 'cryovial_tube', 'micronix_tube', '
     try {
       const parsed = containerTypeSchema.safeParse(requireParam(c, 'containerType'))
       if (!parsed.success) {
-        return c.json({ error: 'Invalid container type' }, 400)
+        throw new ValidationError('Invalid container type')
       }
 
       const relationships = await listAllowedUnitsForContainerType(database, parsed.data)

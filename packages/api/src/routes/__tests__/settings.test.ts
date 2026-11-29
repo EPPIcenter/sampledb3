@@ -73,6 +73,30 @@ describe('Settings API', () => {
         units: [{ id: microliter.id, symbol: 'uL', name: 'microliter', category: 'volume' }],
       })
     })
+
+    it('returns 400 with VALIDATION_ERROR for an invalid container type', async () => {
+      const res = await ctx.request('/api/settings/container-types/not_a_type/units', {
+        method: 'GET',
+      })
+      expect(res.status).toBe(400)
+      expect(await res.json()).toEqual({
+        error: 'Invalid container type',
+        errorCode: 'VALIDATION_ERROR',
+      })
+    })
+  })
+
+  describe('GET /api/settings/units/container-types/:containerType', () => {
+    it('returns 400 with VALIDATION_ERROR for an invalid container type', async () => {
+      const res = await ctx.request('/api/settings/units/container-types/not_a_type', {
+        method: 'GET',
+      })
+      expect(res.status).toBe(400)
+      expect(await res.json()).toEqual({
+        error: 'Invalid container type',
+        errorCode: 'VALIDATION_ERROR',
+      })
+    })
   })
 
   describe('PUT /api/settings/:key', () => {
@@ -100,6 +124,15 @@ describe('Settings API', () => {
       expect(await singleRes.json()).toEqual({
         key: 'connected_apps',
         value: { enabled: false },
+      })
+    })
+
+    it('rejects non-effective scope on GET /api/settings/connected_apps with VALIDATION_ERROR', async () => {
+      const res = await ctx.request('/api/settings/connected_apps?scope=shared', { method: 'GET' })
+      expect(res.status).toBe(400)
+      expect(await res.json()).toEqual({
+        error: 'scope is only supported for export_configurations and scanner_configurations',
+        errorCode: 'VALIDATION_ERROR',
       })
     })
 
