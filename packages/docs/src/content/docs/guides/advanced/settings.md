@@ -27,7 +27,7 @@ Changes in a section save when you complete that section's action. There is no p
 
 **Session Settings.** How long a signed-in session lasts.
 
-**Connected Apps.** Turns Connected apps and the MCP endpoint (`/api/mcp`) on or off for this instance (off by default). When enabled, lab staff can connect approved external applications such as Claude Code to query inventory data and—for members and administrators—run imports, always capped at member access. Turning it off immediately disables the MCP endpoint without removing existing connections.
+**Connected Apps.** Controls whether external applications such as Claude Code can connect to this instance through the MCP endpoint (`/api/mcp`). Off by default on fresh and upgraded installs. Turn on **Enable Connected Apps** and click **Save Changes** to allow browser sign-in, queries, exports, and, for members and administrators, bulk imports and location creation capped at member access. In production, turning this setting on requires `PUBLIC_ORIGIN` to be configured on the server; see [Deployment](/docs/guides/advanced/deployment/#reverse-proxy-and-connected-apps). When turned on, what the tools return, including subject names and collection dates, goes to the AI model provider the user has chosen. Turning it off immediately returns 404 on the MCP endpoint, sign-in routes, discovery metadata, and transfer links without deleting stored connections. Administrators can also inspect and disconnect any user's connected apps under **Admin → User Management**. For setup, privacy details, and workflows, see [Use SampleDB from Claude Code](/docs/guides/features/claude-code/).
 
 ## Data Management
 

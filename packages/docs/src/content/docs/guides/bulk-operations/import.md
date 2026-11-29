@@ -109,3 +109,5 @@ In a longitudinal study, use one CSV row per collection. Each row creates a sepa
 - **Invalid specimen type.** The name does not match Reference Data. Spelling and capitalization must match.
 
 For column rules and date formats, see [CSV file guidelines](/docs/guides/troubleshooting/csv-guidelines/).
+
+If your administrator has enabled Connected apps, you can also reshape off-template spreadsheets, validate template CSVs, create missing locations, and run bulk imports from Claude Code. For setup and workflow details, see [Use SampleDB from Claude Code](/docs/guides/features/claude-code/).

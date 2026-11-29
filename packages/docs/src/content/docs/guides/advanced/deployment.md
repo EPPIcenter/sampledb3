@@ -57,7 +57,7 @@ For existing databases created before the error-logging feature, the `error_logs
 
 ### Reverse proxy and Connected apps
 
-If you turn on **Connected apps** (MCP endpoint with browser sign-in), set `PUBLIC_ORIGIN` to the external URL of your instance (for example `https://sampledb.example.com`). SampleDB publishes OAuth 2.1 discovery metadata using `PUBLIC_ORIGIN` and never trusts `Host` or `X-Forwarded-*` headers for it.
+Connected apps are off by default on fresh and upgraded installs. To enable them in production, set `PUBLIC_ORIGIN` to the external origin of your instance, with scheme, host, and optional port and no path, query string, or credentials, for example `https://sampledb.example.com`. Then sign in as an administrator, open **Application Settings → Security Settings → Connected Apps**, turn on **Enable Connected Apps**, and click **Save Changes**. SampleDB publishes OAuth 2.1 discovery metadata and transfer links using `PUBLIC_ORIGIN` and never trusts `Host` or `X-Forwarded-*` headers for it. For privacy considerations and the user workflow, see [Application Settings](/docs/guides/advanced/settings/) and [Use SampleDB from Claude Code](/docs/guides/features/claude-code/).
 
 Your reverse proxy must forward these paths to the SampleDB container without intercepting or rewriting them:
 
@@ -69,16 +69,16 @@ Your reverse proxy must forward these paths to the SampleDB container without in
 - `/api/oauth/*` (client registration, approval API, and token exchange)
 - `/oauth/authorize` (the browser approval page)
 
-A catch-all reverse proxy (for example Caddy's `reverse_proxy 127.0.0.1:3000`) forwards all of these automatically. If your proxy has a dedicated `/.well-known/` rule—for instance to serve ACME HTTP-01 challenges—scope that rule to `/.well-known/acme-challenge/` so the OAuth well-known paths still reach SampleDB.
+A catch-all reverse proxy, such as Caddy's `reverse_proxy 127.0.0.1:3000`, forwards all of these automatically. If your proxy has a dedicated `/.well-known/` rule, for example to serve ACME HTTP-01 challenges, scope that rule to `/.well-known/acme-challenge/` so the OAuth well-known paths still reach SampleDB.
 
 ### Transfer staging directory
 
-When **Connected apps** is enabled, bulk files (exported CSV, XLSX, and JSON files, and uploaded filter/import files) are written to a staging directory on disk beside the SQLite database rather than stored in the database:
+When **Connected Apps** is enabled, bulk files (exported CSV, XLSX, and JSON files, and uploaded filter and import files) are written to a staging directory on disk beside the SQLite database rather than stored in the database:
 
-- **Default location:** `<database directory>/transfers` — for example `/data/transfers` inside the container (`$HOST_DATA_DIR/transfers` on the host with Docker Compose, or `/data/transfers` on a fly.io volume). Override with `TRANSFER_STAGING_DIR` if you want transient files on a separate mount or tmpfs.
-- **Retention and cleanup:** Export download links expire after **10 minutes** and upload links (Export filter files and bulk import CSVs) expire after **30 minutes** (uploading again to an active link replaces the staged file). Staged files are deleted automatically when their link expires—on a 5-minute background timer, at server startup (including any orphaned files left after an unclean stop), and immediately if an expired link or reference is used.
-- **Upload size limit:** Single uploaded files are capped by `TRANSFER_MAX_UPLOAD_BYTES` (default **10 MiB**, `10485760` bytes). Uploads larger than this limit are refused with HTTP `413`. If you raise `TRANSFER_MAX_UPLOAD_BYTES` for larger lab files, also ensure your reverse proxy allows request bodies at least that large (for example `client_max_body_size` in nginx).
-- **Permissions and backups:** The SampleDB process must be able to create and write to the staging directory (created automatically on first transfer). Because `ops/backup/backup-db-restic.sh` backs up only `sampledb.sqlite`, staged transfer files are excluded automatically; if you back up the entire `$HOST_DATA_DIR` directory, you can exclude `transfers/`.
+- **Default location.** `<database directory>/transfers`, for example `/data/transfers` inside the container, `$HOST_DATA_DIR/transfers` on the host with Docker Compose, or `/data/transfers` on a fly.io volume. Override with `TRANSFER_STAGING_DIR` to place transient files on a separate mount or tmpfs.
+- **Retention and cleanup.** Export download links expire after **10 minutes** and upload links for export filter files and bulk import CSVs expire after **30 minutes**. Uploading again to an active upload link replaces the staged file. A successful bulk import deletes its staged file immediately. Expired files are deleted automatically on a 5-minute background timer, at server startup including any orphaned files left after an unclean stop, and immediately if an expired link or reference is used.
+- **Upload size limit.** Single uploaded files are capped by `TRANSFER_MAX_UPLOAD_BYTES`, which defaults to **10 MiB** (`10485760` bytes). Uploads larger than this limit are refused with HTTP `413`. If you raise `TRANSFER_MAX_UPLOAD_BYTES` for larger lab files, also ensure your reverse proxy allows request bodies at least that large, for example `client_max_body_size` in nginx.
+- **Permissions and backups.** The SampleDB process must be able to create and write to the staging directory, which is created automatically on first transfer. Because `ops/backup/backup-db-restic.sh` backs up only `sampledb.sqlite`, staged transfer files are excluded automatically. If you back up the entire `$HOST_DATA_DIR` directory, exclude `transfers/`.
 
 ### Seeding a demo database (Docker)
 
@@ -99,7 +99,7 @@ See `fly.toml` in the repo root for a reference configuration. To deploy:
 
 1. Run `fly launch --no-deploy` to create the app
 2. Create a volume: `fly volumes create sampledb_data -r <region>`
-3. Update `ALLOWED_ORIGINS` in `fly.toml` to your app URL (e.g. `https://<app-name>.fly.dev`)
+3. Update `ALLOWED_ORIGINS` in `fly.toml` to your app URL, for example `https://<app-name>.fly.dev`. If you plan to turn on Connected apps, also set `PUBLIC_ORIGIN` to the same app URL in `[env]`.
 4. Deploy: `fly deploy`
 
 ### fly.io secrets
