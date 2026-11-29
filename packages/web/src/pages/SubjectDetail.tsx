@@ -3,6 +3,7 @@ import { useParams, Link, useSearchParams } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
 import EntityBreadcrumbs from '../components/EntityBreadcrumbs'
 import RecordAuthorship from '../components/RecordAuthorship'
+import RecordHistoryPanel from '../components/RecordHistoryPanel'
 import SimpleTimeline from '../components/SimpleTimeline'
 import { getContainerTypeName, getSpecimenTypeIcon } from '../lib/icons'
 import { formatDate } from '../lib/date-utils'
@@ -252,6 +253,8 @@ export default function SubjectDetail() {
             </div>
           )}
         </div>
+
+        <RecordHistoryPanel entityType="subject" entityId={subject.id} className="mb-8" />
 
         <Modal
           isOpen={createSpecimenModalOpen}

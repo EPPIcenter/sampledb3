@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom'
 import EntityBreadcrumbs from '../components/EntityBreadcrumbs'
 import RecordAuthorship from '../components/RecordAuthorship'
+import RecordHistoryPanel from '../components/RecordHistoryPanel'
 import CollectionTableWithExport from '../components/CollectionTableWithExport'
 import { useSheet } from '../hooks/useCollections'
 import { DetailPageSkeleton, PageError, fromQuery, getQueryErrorMessage } from '../ui'
@@ -287,6 +288,12 @@ export default function SheetDetail() {
           </div>
         )}
       </div>
+      <RecordHistoryPanel
+        entityType="sheet"
+        entityId={sheet.id}
+        variant="storage"
+        className="mt-6"
+      />
       </div>
     </div>
   )

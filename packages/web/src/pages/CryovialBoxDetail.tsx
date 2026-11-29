@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom'
 import EntityBreadcrumbs from '../components/EntityBreadcrumbs'
 import RecordAuthorship from '../components/RecordAuthorship'
+import RecordHistoryPanel from '../components/RecordHistoryPanel'
 import CollectionGrid from '../components/CollectionGrid'
 import CollectionTableWithExport from '../components/CollectionTableWithExport'
 import { useCryovialBox } from '../hooks/useCollections'
@@ -399,6 +400,12 @@ export default function CryovialBoxDetail() {
             />
           )}
         </div>
+        <RecordHistoryPanel
+          entityType="cryovial_box"
+          entityId={box.id}
+          variant="storage"
+          className="mt-6"
+        />
       </div>
       <CollectionDeleteDialog
         isOpen={showDeleteCollection}

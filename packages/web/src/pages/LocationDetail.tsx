@@ -11,6 +11,7 @@ import LocationCapabilityBadge from '../components/LocationCapabilityBadge'
 import Pagination from '../components/Pagination'
 import { DetailPageSkeleton, PageError, fromQuery, getQueryErrorMessage } from '../ui'
 import ContentCard from '../components/ContentCard'
+import RecordHistoryPanel from '../components/RecordHistoryPanel'
 import '../styles/storage.css'
 import { EMPTY_LIST } from '../lib/empty-list'
 import { parseDisplayDate } from '../lib/date-utils'
@@ -456,6 +457,8 @@ export default function LocationDetail() {
           )}
         </div>
       </div>
+
+      <RecordHistoryPanel entityType="location" entityId={location.id} variant="storage" />
       </div>
     </div>
   )

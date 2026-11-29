@@ -6,6 +6,7 @@ import { controlsApi } from '../lib/api/controls'
 import { invalidateAfterBulkWrite } from '../lib/query-client'
 import { controlKeys, useControlBatchSummary, useDeleteControlBatchSpecimen } from '../hooks/useControls'
 import EntityBreadcrumbs from '../components/EntityBreadcrumbs'
+import RecordHistoryPanel from '../components/RecordHistoryPanel'
 import SimpleTimeline from '../components/SimpleTimeline'
 import { getContainerTypeIcon, getContainerTypeName } from '../lib/icons'
 import SpecimenForm from '../components/forms/SpecimenForm'
@@ -396,6 +397,8 @@ export default function ControlBatchDetail() {
             )}
           </div>
         </div>
+
+        <RecordHistoryPanel entityType="control_batch" entityId={batch.id} className="mt-8" />
 
         <Modal
           isOpen={createSpecimenModalOpen}

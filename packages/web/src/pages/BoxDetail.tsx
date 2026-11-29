@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import { useParams, Link, useNavigate } from 'react-router-dom'
 import EntityBreadcrumbs from '../components/EntityBreadcrumbs'
 import RecordAuthorship from '../components/RecordAuthorship'
+import RecordHistoryPanel from '../components/RecordHistoryPanel'
 import CollectionTableWithExport from '../components/CollectionTableWithExport'
 import { useBox } from '../hooks/useCollections'
 import { DetailPageSkeleton, PageError, fromQuery, getQueryErrorMessage } from '../ui'
@@ -312,6 +313,12 @@ export default function BoxDetail() {
           })}
         </div>
       </div>
+      <RecordHistoryPanel
+        entityType="box"
+        entityId={box.id}
+        variant="storage"
+        className="mt-6"
+      />
       </div>
       <CollectionDeleteDialog
         isOpen={showDeleteCollection}

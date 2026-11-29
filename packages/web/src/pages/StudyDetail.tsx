@@ -7,6 +7,7 @@ import { studiesApi } from '../lib/api/studies'
 import { invalidateAfterBulkWrite } from '../lib/query-client'
 import type { StudySubject } from '../lib/api/types'
 import StudyDetailHeader from '../components/StudyDetailHeader'
+import RecordHistoryPanel from '../components/RecordHistoryPanel'
 import DataTable, { Column } from '../components/DataTable'
 import ExportModal from '../components/ExportModal'
 import StudyStats from '../components/StudyStats'
@@ -433,6 +434,8 @@ export default function StudyDetail() {
             </div>
           </div>
         )}
+
+        <RecordHistoryPanel entityType="study" entityId={study.id} className="mt-6" />
 
         <ExportModal
           isOpen={exportModalOpen}
