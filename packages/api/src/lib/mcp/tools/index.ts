@@ -26,6 +26,7 @@ import { exportInventoryTool } from './export-inventory'
 import { exportSpecimensTool } from './export-specimens'
 import { findCollectionsTool } from './find-collections'
 import { importTool } from './import'
+import { listActivityTool } from './list-activity'
 import { listExportColumnsTool } from './list-export-columns'
 import { listLocationsTool } from './list-locations'
 import { listReferenceDataTool } from './list-reference-data'
@@ -48,6 +49,7 @@ export function getDefaultMcpTools(): readonly McpToolDefinition[] {
     listLocationsTool,
     findCollectionsTool,
     searchTool,
+    listActivityTool,
     listExportColumnsTool,
     countContainersTool,
     previewContainersTool,

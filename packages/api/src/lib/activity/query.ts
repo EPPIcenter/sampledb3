@@ -80,6 +80,12 @@ export interface ActivityListQueryOptions {
   studyShortCode?: string
   /** Filter to events linked to ANY of these target records (OR across entries). */
   targets?: readonly ActivityTargetFilter[]
+  /**
+   * Filter to events matching EVERY target group (AND across groups, OR within each group).
+   * Used when combining e.g. a Collection filter (which may match multiple collection types)
+   * with a Container filter.
+   */
+  targetGroups?: readonly (readonly ActivityTargetFilter[])[]
   /** Fallback exact case-insensitive target_label match for deleted records (e.g. deleted container barcode). */
   exactTargetLabel?: {
     entityType: string
@@ -456,6 +462,14 @@ export async function listActivityEvents(
   if (options.targets && options.targets.length > 0) {
     const targetConditions = options.targets.map((t) => buildTargetMatchCondition(t))
     conditions.push(targetConditions.length === 1 ? targetConditions[0] : or(...targetConditions)!)
+  }
+
+  if (options.targetGroups && options.targetGroups.length > 0) {
+    for (const group of options.targetGroups) {
+      if (group.length === 0) continue
+      const groupConditions = group.map((t) => buildTargetMatchCondition(t))
+      conditions.push(groupConditions.length === 1 ? groupConditions[0] : or(...groupConditions)!)
+    }
   }
 
   if (options.exactTargetLabel) {
