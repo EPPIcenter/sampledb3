@@ -369,7 +369,7 @@ export default function ExportConfigurationsManager({
     <div className="space-y-4">
       {error && (
         <div className="rounded-md bg-app-trend-down/10 p-2">
-          <p className="text-xs font-medium text-app-trend-down">{error}</p>
+          <p className="text-xs font-medium text-app-danger-text">{error}</p>
         </div>
       )}
 
@@ -443,7 +443,7 @@ export default function ExportConfigurationsManager({
         >
           My Configurations
           {personalConfigurations.length > 0 && (
-            <span className="ml-2 text-xs bg-app-accent-muted text-app-accent-hover px-2 py-0.5 rounded-full">
+            <span className="ml-2 text-xs bg-app-accent-muted text-app-accent-on-tint px-2 py-0.5 rounded-full">
               {personalConfigurations.length}
             </span>
           )}
@@ -473,12 +473,12 @@ export default function ExportConfigurationsManager({
                       </span>
                     )}
                     {activeTab === 'personal' && (
-                      <span className="text-xs font-medium text-app-accent-hover bg-app-accent-muted px-2 py-1 rounded">
+                      <span className="text-xs font-medium text-app-accent-on-tint bg-app-accent-muted px-2 py-1 rounded">
                         Personal
                       </span>
                     )}
                     {config.isDefault && (
-                      <span className="text-xs font-medium text-app-accent-hover bg-app-accent-muted px-2 py-1 rounded">
+                      <span className="text-xs font-medium text-app-accent-on-tint bg-app-accent-muted px-2 py-1 rounded">
                         Default
                       </span>
                     )}
@@ -511,7 +511,7 @@ export default function ExportConfigurationsManager({
                         <button
                           type="button"
                           onClick={() => handleDelete(index, 'shared')}
-                          className="text-xs text-app-trend-down hover:text-app-trend-down/80"
+                          className="text-xs text-app-danger-text hover:text-app-danger-text/80"
                         >
                           Delete
                         </button>
@@ -529,7 +529,7 @@ export default function ExportConfigurationsManager({
                         <button
                           type="button"
                           onClick={() => handleDelete(index, 'personal')}
-                          className="text-xs text-app-trend-down hover:text-app-trend-down/80"
+                          className="text-xs text-app-danger-text hover:text-app-danger-text/80"
                         >
                           Delete
                         </button>
@@ -641,7 +641,7 @@ export default function ExportConfigurationsManager({
                     <button
                       type="button"
                       onClick={() => handleToggleColumn(columnKey)}
-                      className="p-1 text-app-trend-down hover:text-app-trend-down/80"
+                      className="p-1 text-app-danger-text hover:text-app-danger-text/80"
                       title="Remove"
                       onMouseDown={(e) => e.stopPropagation()}
                     >
@@ -694,7 +694,7 @@ export default function ExportConfigurationsManager({
             <button
               type="button"
               onClick={editingIndex !== null ? handleUpdate : handleAdd}
-              className="px-4 py-2 text-sm font-medium text-white bg-app-accent rounded-lg hover:bg-app-accent-hover"
+              className="px-4 py-2 text-sm font-medium text-app-on-accent bg-app-accent rounded-lg hover:bg-app-accent-hover"
             >
               {editingIndex !== null ? 'Save' : activeTab === 'personal' ? 'Create' : 'Add'}
             </button>

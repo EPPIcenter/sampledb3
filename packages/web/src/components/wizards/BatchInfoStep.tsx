@@ -586,7 +586,7 @@ export default function BatchInfoStep({
             )}
           </div>
           {errors.controlDefinitionId && (
-            <p className="mt-1 text-sm text-app-trend-down">{errors.controlDefinitionId}</p>
+            <p className="mt-1 text-sm text-app-danger-text">{errors.controlDefinitionId}</p>
           )}
           </div>
         </div>
@@ -629,7 +629,7 @@ export default function BatchInfoStep({
               </div>
             )}
           </div>
-          {errors.name && <p className="mt-1 text-sm text-app-trend-down">{errors.name}</p>}
+          {errors.name && <p className="mt-1 text-sm text-app-danger-text">{errors.name}</p>}
           {nameSuggestion && !errors.name && (
             <p className="mt-1 text-sm" style={{ color: 'rgb(var(--app-accent))' }}>
               Use suggestion: <button

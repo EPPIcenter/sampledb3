@@ -33,11 +33,11 @@ function statusLabel(s: WellStatus): string {
 function statusClass(s: WellStatus): string {
   switch (s) {
     case 'match':
-      return 'bg-app-trend-up/10 text-app-trend-up border-app-trend-up/30'
+      return 'bg-app-trend-up/10 text-app-success-text border-app-trend-up/30'
     case 'mismatch':
-      return 'bg-app-trend-down/10 text-app-trend-down border-app-trend-down'
+      return 'bg-app-trend-down/10 text-app-danger-text border-app-trend-down'
     case 'missing_in_scan':
-      return 'bg-amber-100 text-amber-800 border-amber-200'
+      return 'bg-app-standard/12 text-app-warning-text border-app-standard/30'
     case 'extra_in_scan':
       return 'bg-sky-100 text-sky-800 border-sky-200'
     case 'unplaced_in_scan':
@@ -371,7 +371,7 @@ export default function PlateScanValidation() {
         )}
 
         {error && (
-          <div className="storage-card p-4 mb-6 border-app-trend-down bg-app-trend-down/10 text-app-trend-down storage-reveal storage-reveal-2">
+          <div className="storage-card p-4 mb-6 border-app-trend-down bg-app-trend-down/10 text-app-danger-text storage-reveal storage-reveal-2">
             {error}
           </div>
         )}
@@ -560,7 +560,7 @@ export default function PlateScanValidation() {
                 )}
               </div>
               {csvFile && candidates.length > 1 && selectedPlateId == null && (
-                <p className="text-xs text-amber-700 mt-1">Multiple plates match the filename. Search above and choose one.</p>
+                <p className="text-xs text-app-warning-text mt-1">Multiple plates match the filename. Search above and choose one.</p>
               )}
             </div>
             )}
@@ -623,7 +623,7 @@ export default function PlateScanValidation() {
               )}
               <div className="flex flex-wrap gap-4 text-sm">
                 {result.summary.exhaustedCount > 0 && (
-                  <span className="text-amber-700 font-medium">{result.summary.exhaustedCount} exhausted</span>
+                  <span className="text-app-warning-text font-medium">{result.summary.exhaustedCount} exhausted</span>
                 )}
                 {result.summary.taggedCount > 0 && (
                   <span className="text-app-text-muted">{result.summary.taggedCount} with tags</span>
@@ -680,7 +680,7 @@ export default function PlateScanValidation() {
                         <td className="border border-app-border px-2 py-1">
                           <div className="flex flex-wrap gap-1">
                             {w.exhausted && (
-                              <span className="inline-block px-2 py-0.5 rounded bg-amber-100 text-amber-800 text-xs">Exhausted</span>
+                              <span className="inline-block px-2 py-0.5 rounded bg-app-standard/12 text-app-warning-text text-xs">Exhausted</span>
                             )}
                             {w.tags.map((t) => (
                               <span key={t} className="inline-block px-2 py-0.5 rounded bg-app-surface text-app-text text-xs">

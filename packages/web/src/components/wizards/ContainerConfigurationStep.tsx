@@ -795,9 +795,9 @@ export default function ContainerConfigurationStep({
 
                 {cannotInferContainerType ? (
                   <div className="mb-4 p-3 rounded-lg bg-app-trend-down/10 border border-app-trend-down" role="alert">
-                    <p className="text-sm text-app-trend-down font-medium">Container type could not be inferred from this CSV.</p>
-                    <p className="text-sm text-app-trend-down mt-1">
-                      Re-upload using a template with <code className="px-1 py-0.5 rounded bg-app-trend-down/20">sheet_name</code> (DBS) or <code className="px-1 py-0.5 rounded bg-app-trend-down/20">position</code> (tubes). Remove this file and upload again from the previous step.
+                    <p className="text-sm text-app-danger-text font-medium">Container type could not be inferred from this CSV.</p>
+                    <p className="text-sm text-app-danger-text mt-1">
+                      Re-upload using a template with <code className="px-1 py-0.5 rounded bg-app-card">sheet_name</code> (DBS) or <code className="px-1 py-0.5 rounded bg-app-card">position</code> (tubes). Remove this file and upload again from the previous step.
                     </p>
                   </div>
                 ) : (
@@ -927,7 +927,7 @@ export default function ContainerConfigurationStep({
 
                 {file.collectionId && file.collectionName && (
                   <div className="flex items-center justify-between gap-2 bg-app-trend-up/10 border border-app-trend-up/30 rounded p-3 mb-2">
-                    <p className="text-sm text-app-trend-up">
+                    <p className="text-sm text-app-success-text">
                       ✓ Assigned to collection: {file.collectionName}
                     </p>
                     <button
@@ -943,7 +943,7 @@ export default function ContainerConfigurationStep({
                           file.sheetName || null
                         )
                       }
-                      className="text-sm text-app-trend-up underline hover:no-underline shrink-0"
+                      className="text-sm text-app-success-text underline hover:no-underline shrink-0"
                     >
                       Clear
                     </button>

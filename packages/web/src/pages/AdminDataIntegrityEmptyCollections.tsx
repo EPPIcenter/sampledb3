@@ -186,7 +186,7 @@ export default function AdminDataIntegrityEmptyCollections() {
 
         {mutationError && (
           <div className="mb-4 rounded-lg bg-app-trend-down/10 border border-app-trend-down p-3">
-            <p className="text-sm text-app-trend-down">{mutationError}</p>
+            <p className="text-sm text-app-danger-text">{mutationError}</p>
           </div>
         )}
 
@@ -324,9 +324,9 @@ export default function AdminDataIntegrityEmptyCollections() {
                       Deleted <strong>{deleteResult.deleted}</strong> collection{deleteResult.deleted !== 1 ? 's' : ''}.
                     </p>
                     {deleteResult.errors && deleteResult.errors.length > 0 && (
-                      <div className="rounded border border-amber-200 bg-amber-50 p-2">
-                        <p className="text-xs font-medium text-amber-800 mb-1">Some could not be deleted:</p>
-                        <ul className="text-xs text-amber-800 list-disc list-inside">
+                      <div className="rounded border border-app-standard/30 bg-app-standard-muted p-2">
+                        <p className="text-xs font-medium text-app-warning-text mb-1">Some could not be deleted:</p>
+                        <ul className="text-xs text-app-warning-text list-disc list-inside">
                           {deleteResult.errors.map((e, i) => (
                             <li key={i}>{e}</li>
                           ))}
@@ -350,7 +350,7 @@ export default function AdminDataIntegrityEmptyCollections() {
                     type="button"
                     onClick={handleDeleteConfirm}
                     disabled={deleteLoading}
-                    className="px-4 py-2 bg-app-trend-down text-white rounded-lg hover:opacity-90 transition-colors disabled:opacity-50"
+                    className="px-4 py-2 bg-app-danger text-app-on-danger rounded-lg hover:bg-app-danger-hover transition-colors disabled:opacity-50"
                   >
                     {deleteLoading ? 'Deleting…' : 'Delete'}
                   </button>

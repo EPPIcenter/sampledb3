@@ -1,6 +1,6 @@
 /**
  * Profile page – "Modern precision lab" theme
- * Scoped to .profile-page. Uses app design tokens (see tokens.css).
+ * Scoped to .profile-page. Uses app design tokens (from @eppicenter/ui).
  */
 
 .profile-page {
@@ -86,7 +86,7 @@
 
 .profile-page form button[type="submit"]:not(:disabled) {
   background: rgb(var(--app-accent));
-  color: white;
+  color: rgb(var(--app-on-accent));
   border: none;
   transition: background 0.15s ease;
 }
@@ -142,13 +142,13 @@
 .profile-page .profile-alert-error {
   background: rgb(var(--app-trend-down) / 0.1);
   border: 1px solid rgb(var(--app-trend-down) / 0.4);
-  color: rgb(var(--app-trend-down));
+  color: rgb(var(--app-danger-text));
 }
 
 .profile-page .profile-alert-success {
   background: rgb(var(--app-trend-up) / 0.1);
   border: 1px solid rgb(var(--app-trend-up) / 0.4);
-  color: rgb(var(--app-trend-up));
+  color: rgb(var(--app-success-text));
 }
 
 .profile-page .profile-skeleton {

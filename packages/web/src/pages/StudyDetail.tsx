@@ -190,7 +190,7 @@ export default function StudyDetail() {
     return (
       <div className="studies-page min-h-screen">
         <div className="max-w-screen-2xl mx-auto px-4 py-8 relative z-10">
-          <div className="text-center py-8 text-app-trend-down">Study not found</div>
+          <div className="text-center py-8 text-app-danger-text">Study not found</div>
         </div>
       </div>
     )
@@ -524,7 +524,7 @@ export default function StudyDetail() {
             />
           </div>
           {deleteError && (
-            <div className="mb-4 p-3 bg-app-trend-down/10 border border-app-trend-down text-app-trend-down text-sm rounded-lg">
+            <div className="mb-4 p-3 bg-app-trend-down/10 border border-app-trend-down text-app-danger-text text-sm rounded-lg">
               {deleteError}
             </div>
           )}

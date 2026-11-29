@@ -55,7 +55,7 @@ export default function StorageOverview({ locations, locationCounts, loading }: 
         </div>
         <div className="p-4 bg-app-trend-up/10 rounded-lg">
           <div className="text-sm font-medium text-app-text-muted mb-1">With Containers</div>
-          <div className="text-2xl font-bold text-app-trend-up">{stats.locationsWithContainers}</div>
+          <div className="text-2xl font-bold text-app-success-text">{stats.locationsWithContainers}</div>
         </div>
         <div className="p-4 bg-app-surface rounded-lg">
           <div className="text-sm font-medium text-app-text-muted mb-1">Empty</div>

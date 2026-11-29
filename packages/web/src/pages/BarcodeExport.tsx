@@ -111,7 +111,7 @@ export default function BarcodeExport() {
         )}
 
         {error && (
-          <div className="mb-4 p-3 bg-app-trend-down/10 border border-app-trend-down rounded text-app-trend-down text-sm">
+          <div className="mb-4 p-3 bg-app-trend-down/10 border border-app-trend-down rounded text-app-danger-text text-sm">
             {error}
           </div>
         )}
@@ -137,12 +137,12 @@ export default function BarcodeExport() {
             CSV should contain a "barcode" column with micronix tube barcodes (one per row)
           </p>
           {csvError && (
-            <div className="mt-2 p-2 bg-app-trend-down/10 border border-app-trend-down rounded text-app-trend-down text-sm">
+            <div className="mt-2 p-2 bg-app-trend-down/10 border border-app-trend-down rounded text-app-danger-text text-sm">
               {csvError}
             </div>
           )}
           {barcodes.length > 0 && (
-            <div className="mt-2 p-2 bg-app-trend-up/10 border border-app-trend-up/30 rounded text-app-trend-up text-sm">
+            <div className="mt-2 p-2 bg-app-trend-up/10 border border-app-trend-up/30 rounded text-app-success-text text-sm">
               Successfully parsed {barcodes.length} barcode{barcodes.length !== 1 ? 's' : ''}
             </div>
           )}
@@ -412,7 +412,7 @@ export default function BarcodeExport() {
             >
               <div className="flex items-center gap-2">
                 <svg
-                  className={`w-5 h-5 text-app-trend-up transition-transform duration-300 ${
+                  className={`w-5 h-5 text-app-success-text transition-transform duration-300 ${
                     summaryExpanded ? 'rotate-0' : 'rotate-180'
                   }`}
                   fill="none"
@@ -469,12 +469,12 @@ export default function BarcodeExport() {
 
                 {exportSummary.barcodes_not_found.length > 0 && (
                   <div>
-                    <h4 className="text-sm font-medium text-app-trend-down mb-2">
+                    <h4 className="text-sm font-medium text-app-danger-text mb-2">
                       Barcodes Not Found ({exportSummary.barcodes_not_found.length})
                     </h4>
                     <div className="max-h-32 overflow-y-auto border border-app-trend-down rounded p-2 bg-app-trend-down/10">
                       {exportSummary.barcodes_not_found.map((barcode, idx) => (
-                        <div key={idx} className="text-sm text-app-trend-down py-1">
+                        <div key={idx} className="text-sm text-app-danger-text py-1">
                           {barcode}
                         </div>
                       ))}

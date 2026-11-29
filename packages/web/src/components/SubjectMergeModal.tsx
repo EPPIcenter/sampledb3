@@ -89,7 +89,7 @@ function SubjectPicker({
   if (open) {
     if (subjectsQuery.isError) {
       dropdown = (
-        <div role="alert" className={`${panelClass} p-4 text-sm text-app-trend-down`} style={dropdownStyle}>
+        <div role="alert" className={`${panelClass} p-4 text-sm text-app-danger-text`} style={dropdownStyle}>
           {getQueryErrorMessage(subjectsQuery.error, 'Failed to load subjects')}
         </div>
       )
@@ -261,7 +261,7 @@ function SubjectMergeModalContent({
                 </h3>
                 
                 {error && (
-                  <div className="mb-4 p-3 bg-app-trend-down/10 border border-app-trend-down rounded text-app-trend-down text-sm">
+                  <div className="mb-4 p-3 bg-app-trend-down/10 border border-app-trend-down rounded text-app-danger-text text-sm">
                     {error}
                   </div>
                 )}
@@ -276,7 +276,7 @@ function SubjectMergeModalContent({
                     <div className="border-2 border-app-trend-down rounded-lg p-4 bg-app-trend-down/10" style={{ position: 'relative', zIndex: 1 }}>
                       <SubjectPicker
                         inputId="merge-source-subject"
-                        label={<><span className="text-app-trend-down">Merge FROM</span> (will be deleted)</>}
+                        label={<><span className="text-app-danger-text">Merge FROM</span> (will be deleted)</>}
                         tone="source"
                         studyId={studyId}
                         excludeId={targetSubjectId}
@@ -289,7 +289,7 @@ function SubjectMergeModalContent({
                     <div className="border-2 border-app-trend-up rounded-lg p-4 bg-app-trend-up/10" style={{ position: 'relative', zIndex: 1 }}>
                       <SubjectPicker
                         inputId="merge-target-subject"
-                        label={<><span className="text-app-trend-up">Merge INTO</span> (will be kept)</>}
+                        label={<><span className="text-app-success-text">Merge INTO</span> (will be kept)</>}
                         tone="target"
                         studyId={studyId}
                         excludeId={sourceSubjectId}
@@ -306,7 +306,7 @@ function SubjectMergeModalContent({
                     <div className="space-y-2 text-sm mb-3">
                       <div className="flex justify-between items-center">
                         <span className="text-app-text-muted">Source subject:</span>
-                        <span className="font-medium text-app-trend-down">{sourceSubject.name}</span>
+                        <span className="font-medium text-app-danger-text">{sourceSubject.name}</span>
                       </div>
                       <div className="flex justify-between items-center">
                         <span className="text-app-text-muted">Source specimens:</span>
@@ -314,7 +314,7 @@ function SubjectMergeModalContent({
                       </div>
                       <div className="flex justify-between items-center">
                         <span className="text-app-text-muted">Target subject:</span>
-                        <span className="font-medium text-app-trend-up">{targetSubject.name}</span>
+                        <span className="font-medium text-app-success-text">{targetSubject.name}</span>
                       </div>
                       <div className="flex justify-between items-center">
                         <span className="text-app-text-muted">Target specimens:</span>
@@ -327,7 +327,7 @@ function SubjectMergeModalContent({
                   </div>
                 )}
 
-                <div className="mt-4 p-3 bg-yellow-50 border border-yellow-200 rounded text-sm text-yellow-800">
+                <div className="mt-4 p-3 bg-app-standard-muted border border-app-standard/30 rounded text-sm text-app-warning-text">
                   <strong>Warning:</strong> This action cannot be undone. The source subject will be deleted after merging.
                 </div>
               </div>
@@ -338,7 +338,7 @@ function SubjectMergeModalContent({
               type="button"
               onClick={handleMerge}
               disabled={!sourceSubjectId || !targetSubjectId || merging || sourceSubjectId === targetSubjectId}
-              className="w-full inline-flex justify-center rounded-md border border-transparent shadow-sm px-4 py-2 bg-app-trend-down text-base font-medium text-white hover:bg-app-trend-down/90 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-app-trend-down sm:ml-3 sm:w-auto sm:text-sm disabled:opacity-50 disabled:cursor-not-allowed"
+              className="w-full inline-flex justify-center rounded-md border border-transparent shadow-sm px-4 py-2 bg-app-danger text-base font-medium text-app-on-danger hover:bg-app-danger-hover focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-app-danger sm:ml-3 sm:w-auto sm:text-sm disabled:opacity-50 disabled:cursor-not-allowed"
             >
               {merging ? 'Merging...' : 'Merge Subjects'}
             </button>

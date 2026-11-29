@@ -13,10 +13,10 @@ interface ContentCardProps {
 }
 
 const COLLECTION_TYPE_COLORS: Record<string, string> = {
-  micronix_plate: 'bg-app-accent-muted text-app-accent-hover border-app-accent/50',
+  micronix_plate: 'bg-app-accent-muted text-app-accent-on-tint border-app-accent/50',
   cryovial_box: 'bg-purple-50 text-purple-700 border-purple-200',
-  box: 'bg-app-trend-up/10 text-app-trend-up border-app-trend-up/30',
-  bag: 'bg-orange-50 text-orange-700 border-orange-200',
+  box: 'bg-app-trend-up/10 text-app-success-text border-app-trend-up/30',
+  bag: 'bg-app-standard-muted text-app-warning-text border-app-standard/30',
 }
 
 export default function ContentCard({

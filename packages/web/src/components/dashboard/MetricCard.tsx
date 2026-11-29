@@ -26,7 +26,7 @@ interface MetricCardProps {
 }
 
 const colorClasses = {
-  blue: 'bg-app-accent-muted text-app-accent',
+  blue: 'bg-app-accent-muted text-app-accent-on-tint',
   green: 'bg-emerald-50 text-emerald-600',
   purple: 'bg-violet-50 text-violet-600',
   orange: 'bg-amber-50 text-amber-600',

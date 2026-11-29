@@ -357,7 +357,7 @@ export default function ScannerConfigurationsManager({
     <div className="space-y-4">
       {error && (
         <div className="rounded-md bg-app-trend-down/10 p-2">
-          <p className="text-xs font-medium text-app-trend-down">{error}</p>
+          <p className="text-xs font-medium text-app-danger-text">{error}</p>
         </div>
       )}
 
@@ -425,7 +425,7 @@ export default function ScannerConfigurationsManager({
         >
           My Configurations
           {personalConfigurations.length > 0 && (
-            <span className="ml-2 text-xs bg-app-accent-muted text-app-accent px-2 py-0.5 rounded-full">
+            <span className="ml-2 text-xs bg-app-accent-muted text-app-accent-on-tint px-2 py-0.5 rounded-full">
               {personalConfigurations.length}
             </span>
           )}
@@ -455,12 +455,12 @@ export default function ScannerConfigurationsManager({
                       </span>
                     )}
                     {activeTab === 'personal' && (
-                      <span className="text-xs font-medium text-app-accent bg-app-accent-muted px-2 py-1 rounded">
+                      <span className="text-xs font-medium text-app-accent-on-tint bg-app-accent-muted px-2 py-1 rounded">
                         Personal
                       </span>
                     )}
                     {config.isDefault && (
-                      <span className="text-xs font-medium text-app-accent bg-app-accent-muted px-2 py-1 rounded">
+                      <span className="text-xs font-medium text-app-accent-on-tint bg-app-accent-muted px-2 py-1 rounded">
                         Default
                       </span>
                     )}
@@ -498,7 +498,7 @@ export default function ScannerConfigurationsManager({
                           type="button"
                           onClick={() => handleDelete(index, 'shared')}
                           disabled={saving}
-                          className="text-xs text-app-trend-down hover:text-app-trend-down disabled:opacity-50 disabled:cursor-not-allowed"
+                          className="text-xs text-app-danger-text hover:text-app-danger-text disabled:opacity-50 disabled:cursor-not-allowed"
                         >
                           Delete
                         </button>
@@ -518,7 +518,7 @@ export default function ScannerConfigurationsManager({
                           type="button"
                           onClick={() => handleDelete(index, 'personal')}
                           disabled={saving}
-                          className="text-xs text-app-trend-down hover:text-app-trend-down disabled:opacity-50 disabled:cursor-not-allowed"
+                          className="text-xs text-app-danger-text hover:text-app-danger-text disabled:opacity-50 disabled:cursor-not-allowed"
                         >
                           Delete
                         </button>
@@ -669,7 +669,7 @@ export default function ScannerConfigurationsManager({
                 }}
                 className={`px-3 py-1.5 text-sm font-medium rounded-md transition-colors ${
                   formPlateNameSource === 'filename'
-                    ? 'bg-app-accent-muted text-app-accent'
+                    ? 'bg-app-accent-muted text-app-accent-on-tint'
                     : 'text-app-text-muted hover:text-app-text'
                 }`}
               >
@@ -680,7 +680,7 @@ export default function ScannerConfigurationsManager({
                 onClick={() => setFormPlateNameSource('column')}
                 className={`px-3 py-1.5 text-sm font-medium rounded-md transition-colors ${
                   formPlateNameSource === 'column'
-                    ? 'bg-app-accent-muted text-app-accent'
+                    ? 'bg-app-accent-muted text-app-accent-on-tint'
                     : 'text-app-text-muted hover:text-app-text'
                 }`}
               >
@@ -743,7 +743,7 @@ export default function ScannerConfigurationsManager({
               type="button"
               onClick={editingIndex !== null ? handleUpdate : handleAdd}
               disabled={saving}
-              className="px-4 py-2 text-sm font-medium text-white bg-app-accent rounded-lg hover:bg-app-accent-hover disabled:bg-gray-400 disabled:cursor-not-allowed"
+              className="px-4 py-2 text-sm font-medium text-app-on-accent bg-app-accent rounded-lg hover:bg-app-accent-hover disabled:bg-gray-400 disabled:cursor-not-allowed"
             >
               {saving ? 'Saving...' : editingIndex !== null ? 'Update' : activeTab === 'personal' ? 'Create' : 'Add'}
             </button>

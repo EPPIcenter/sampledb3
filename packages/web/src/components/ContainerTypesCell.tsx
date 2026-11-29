@@ -24,7 +24,7 @@ export default function ContainerTypesCell({
           allowedTypes.map((ct) => (
             <span
               key={ct}
-              className="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-app-accent-muted text-app-accent-hover"
+              className="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-app-accent-muted text-app-accent-on-tint"
             >
               {ct}
             </span>

@@ -25,13 +25,17 @@ import {
 import '../styles/storage.css'
 import { formatDate } from '../lib/date-utils'
 
-function statusColor(name: string): string {
+// Status pills: the status text token on a 10 % tint of its fill, with a 30 % border (the @eppicenter/ui recipe).
+const SUCCESS_PILL = 'bg-app-trend-up/10 text-app-success-text border border-app-trend-up/30'
+const DANGER_PILL = 'bg-app-trend-down/10 text-app-danger-text border border-app-trend-down/30'
+
+function statusPillClass(name: string): string {
   const key = name.toLowerCase()
-  if (key.includes('active') || key.includes('in use') || key.includes('in-use')) return 'bg-app-trend-up/100'
-  if (key.includes('used')) return 'bg-app-accent-muted0'
-  if (key.includes('archived')) return 'bg-yellow-500'
-  if (key.includes('discard') || key.includes('destroy')) return 'bg-app-trend-down/100'
-  return 'bg-gray-400'
+  if (key.includes('active') || key.includes('in use') || key.includes('in-use')) return SUCCESS_PILL
+  if (key.includes('used')) return 'bg-app-accent-muted text-app-accent-on-tint border border-app-accent/30'
+  if (key.includes('archived')) return 'bg-app-standard/12 text-app-warning-text border border-app-standard/30'
+  if (key.includes('discard') || key.includes('destroy')) return DANGER_PILL
+  return 'bg-app-surface text-app-text-muted border border-app-border'
 }
 
 export default function ContainerDetail() {
@@ -89,7 +93,7 @@ export default function ContainerDetail() {
     return (
       <div className="storage-page">
         <div className="container mx-auto px-4 py-8 relative z-10">
-          <div className="text-center py-8 text-app-trend-down">Container not found</div>
+          <div className="text-center py-8 text-app-danger-text">Container not found</div>
         </div>
       </div>
     )
@@ -221,13 +225,13 @@ export default function ContainerDetail() {
               {container.tags?.map((tag) => (
                 <span
                   key={tag.id}
-                  className={`inline-flex items-center px-3 py-1 rounded-md text-sm font-medium text-white ${statusColor(tag.name)}`}
+                  className={`inline-flex items-center px-3 py-1 rounded-md text-sm font-medium ${statusPillClass(tag.name)}`}
                 >
                   {tag.name}
                 </span>
               ))}
               <span
-                className={`inline-flex items-center px-3 py-1 rounded-md text-sm font-medium text-white ${(container.remainingQuantity ?? 0) > 0 ? 'bg-app-trend-up/100' : 'bg-app-trend-down/100'}`}
+                className={`inline-flex items-center px-3 py-1 rounded-md text-sm font-medium ${(container.remainingQuantity ?? 0) > 0 ? SUCCESS_PILL : DANGER_PILL}`}
               >
                 {(container.remainingQuantity ?? 0) > 0 ? 'In Use' : 'Exhausted'}
               </span>
@@ -557,8 +561,8 @@ export default function ContainerDetail() {
                               {container?.remainingQuantity != null && (
                                 <span className={`text-xs px-2 py-0.5 rounded font-medium ${
                                   (container.remainingQuantity ?? 0) > 0 
-                                    ? 'bg-app-trend-up/10 text-app-trend-up' 
-                                    : 'bg-app-trend-down/10 text-app-trend-down'
+                                    ? 'bg-app-trend-up/10 text-app-success-text' 
+                                    : 'bg-app-trend-down/10 text-app-danger-text'
                                 }`}>
                                   {(container.remainingQuantity ?? 0) > 0 ? 'In Use' : 'Exhausted'}
                                 </span>

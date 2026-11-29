@@ -124,7 +124,7 @@ export default function PapersSection({
                 <button
                   type="button"
                   onClick={() => onRemove(specimenTypeId, container.id)}
-                  className="px-2 py-1 text-xs font-medium text-app-trend-down bg-app-trend-down/10 border border-app-trend-down rounded hover:bg-app-trend-down/20 transition-colors"
+                  className="px-2 py-1 text-xs font-medium text-app-danger-text bg-app-trend-down/10 border border-app-trend-down rounded hover:bg-app-trend-down/20 transition-colors"
                   title="Remove this paper"
                 >
                   ×

@@ -220,13 +220,13 @@ export default function ContainerTypeUnitsManager({
 
       {error && (
         <div className="rounded-md bg-app-trend-down/10 border border-app-trend-down p-3">
-          <p className="text-sm font-medium text-app-trend-down">{error}</p>
+          <p className="text-sm font-medium text-app-danger-text">{error}</p>
         </div>
       )}
 
       {success && (
         <div className="rounded-md bg-app-trend-up/10 border border-app-trend-up/30 p-3">
-          <p className="text-sm font-medium text-app-trend-up">{success}</p>
+          <p className="text-sm font-medium text-app-success-text">{success}</p>
         </div>
       )}
 
@@ -259,7 +259,7 @@ export default function ContainerTypeUnitsManager({
                         className={`p-3 rounded-md border-2 transition-colors ${
                           isAllowed
                             ? isDefault
-                              ? 'bg-app-trend-up/10 border-green-400'
+                              ? 'bg-app-trend-up/10 border-app-trend-up/50'
                               : 'bg-app-accent-muted border-app-accent/50'
                             : 'bg-app-card border-app-border hover:bg-app-surface'
                         }`}
@@ -276,7 +276,7 @@ export default function ContainerTypeUnitsManager({
                             <div className="flex items-center gap-2">
                               <div className="text-sm font-medium text-app-text">{unit.symbol}</div>
                               {isDefault && (
-                                <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-green-600 text-white">
+                                <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-app-card text-app-success-text border border-app-trend-up/30">
                                   Default
                                 </span>
                               )}
@@ -292,7 +292,7 @@ export default function ContainerTypeUnitsManager({
                                 disabled={saving || isDefault}
                                 className={`mt-2 text-xs px-2 py-1 rounded ${
                                   isDefault
-                                    ? 'bg-green-200 text-app-trend-up cursor-not-allowed'
+                                    ? 'bg-app-card text-app-success-text cursor-not-allowed'
                                     : 'bg-app-surface text-app-text hover:bg-app-surface'
                                 } disabled:opacity-50`}
                               >
@@ -308,8 +308,8 @@ export default function ContainerTypeUnitsManager({
               )}
 
               {allowedUnitIds.length === 0 && (
-                <div className="mt-4 p-3 bg-yellow-50 border border-yellow-200 rounded-md">
-                  <p className="text-sm text-yellow-800">
+                <div className="mt-4 p-3 bg-app-standard-muted border border-app-standard/30 rounded-md">
+                  <p className="text-sm text-app-warning-text">
                     ⚠️ No units are currently allowed for {containerType.label}. 
                     You must allow at least one unit before containers of this type can be created.
                   </p>

@@ -178,7 +178,7 @@ export default function ScanMovePageShell({
                               wf.removeFile(index)
                               if (fileInputRef.current) fileInputRef.current.value = ''
                             }}
-                            className="text-app-trend-down hover:text-app-trend-down text-sm"
+                            className="text-app-danger-text hover:text-app-danger-text text-sm"
                           >
                             Remove
                           </button>
@@ -264,8 +264,8 @@ export default function ScanMovePageShell({
 
                         {fileData.validationErrors.length > 0 && (
                           <div className="mt-3 bg-app-trend-down/10 border border-app-trend-down rounded p-2">
-                            <h4 className="text-sm font-semibold text-app-trend-down mb-1">Errors:</h4>
-                            <ul className="list-disc list-inside space-y-1 text-app-trend-down text-xs">
+                            <h4 className="text-sm font-semibold text-app-danger-text mb-1">Errors:</h4>
+                            <ul className="list-disc list-inside space-y-1 text-app-danger-text text-xs">
                               {fileData.validationErrors.map((error, i) => (
                                 <li key={i}>
                                   {error.row > 0 ? `Row ${error.row}: ` : ''}{error.error}
@@ -317,18 +317,18 @@ export default function ScanMovePageShell({
                           <p className="text-xs text-app-text-muted mt-1">{copy.newDestinationKindLabel}</p>
                         </div>
                         {dest.status === 'success' && (
-                          <span className="text-app-trend-up text-sm font-medium">Created</span>
+                          <span className="text-app-success-text text-sm font-medium">Created</span>
                         )}
                         {dest.status === 'creating' && (
                           <span className="text-app-accent text-sm">Creating...</span>
                         )}
                         {dest.status === 'error' && (
-                          <span className="text-app-trend-down text-sm">Error</span>
+                          <span className="text-app-danger-text text-sm">Error</span>
                         )}
                       </div>
 
                       {dest.status === 'error' && dest.error && (
-                        <div className="mb-3 text-sm text-app-trend-down">{dest.error}</div>
+                        <div className="mb-3 text-sm text-app-danger-text">{dest.error}</div>
                       )}
 
                       <div>
@@ -412,7 +412,7 @@ export default function ScanMovePageShell({
                     {files.reduce((sum, f) => sum + f.csvRows.length, 0)} resolved
                   </p>
                   {files.reduce((sum, f) => sum + f.unresolvedContainers.length, 0) > 0 && (
-                    <p className="text-app-trend-down font-semibold mt-1">
+                    <p className="text-app-danger-text font-semibold mt-1">
                       <strong>Unresolved:</strong>{' '}
                       {files.reduce((sum, f) => sum + f.unresolvedContainers.length, 0)} tube(s) could not be found in the database
                     </p>
@@ -440,31 +440,31 @@ export default function ScanMovePageShell({
                       </p>
                       {fileData.unresolvedContainers.length > 0 && (
                         <div className="mt-3 bg-app-trend-down/10 border border-app-trend-down rounded p-3">
-                          <h5 className="text-sm font-semibold text-app-trend-down mb-2">
+                          <h5 className="text-sm font-semibold text-app-danger-text mb-2">
                             Unresolved Tubes ({fileData.unresolvedContainers.length}):
                           </h5>
-                          <p className="text-xs text-app-trend-down mb-2">{copy.unresolvedHelp}</p>
+                          <p className="text-xs text-app-danger-text mb-2">{copy.unresolvedHelp}</p>
                           <div className="overflow-x-auto">
                             <table className="min-w-full divide-y divide-app-trend-down text-xs">
                               <thead className="bg-app-trend-down/10">
                                 <tr>
-                                  <th className="px-3 py-2 text-left text-xs font-medium text-app-trend-down uppercase">Row</th>
-                                  <th className="px-3 py-2 text-left text-xs font-medium text-app-trend-down uppercase">
+                                  <th className="px-3 py-2 text-left text-xs font-medium text-app-danger-text uppercase">Row</th>
+                                  <th className="px-3 py-2 text-left text-xs font-medium text-app-danger-text uppercase">
                                     {copy.unresolvedIdentifierHeader}
                                   </th>
-                                  <th className="px-3 py-2 text-left text-xs font-medium text-app-trend-down uppercase">Target Position</th>
+                                  <th className="px-3 py-2 text-left text-xs font-medium text-app-danger-text uppercase">Target Position</th>
                                 </tr>
                               </thead>
                               <tbody className="bg-app-card divide-y divide-app-trend-down">
                                 {fileData.unresolvedContainers.map((unresolved, i) => (
                                   <tr key={i}>
-                                    <td className="px-3 py-2 whitespace-nowrap text-app-trend-down font-medium">
+                                    <td className="px-3 py-2 whitespace-nowrap text-app-danger-text font-medium">
                                       {unresolved.rowIndex}
                                     </td>
-                                    <td className="px-3 py-2 whitespace-nowrap text-app-trend-down font-mono">
+                                    <td className="px-3 py-2 whitespace-nowrap text-app-danger-text font-mono">
                                       {unresolved.identifierKey}
                                     </td>
-                                    <td className="px-3 py-2 whitespace-nowrap text-app-trend-down">
+                                    <td className="px-3 py-2 whitespace-nowrap text-app-danger-text">
                                       {unresolved.targetPosition || (
                                         <span className="text-app-text-muted italic">N/A</span>
                                       )}
@@ -545,12 +545,12 @@ export default function ScanMovePageShell({
               >
                 <h3
                   className={`text-lg font-semibold mb-2 ${
-                    moveResult.success ? 'text-app-trend-up' : 'text-app-trend-down'
+                    moveResult.success ? 'text-app-success-text' : 'text-app-danger-text'
                   }`}
                 >
                   {moveResult.success ? 'Moves Successful' : 'Moves Failed'}
                 </h3>
-                <p className={moveResult.success ? 'text-app-trend-up' : 'text-app-trend-down'}>
+                <p className={moveResult.success ? 'text-app-success-text' : 'text-app-danger-text'}>
                   {moveResult.success
                     ? `Successfully moved ${moveResult.moved} tube(s) across ${files.length} file(s)`
                     : moveResult.moved > 0
@@ -568,14 +568,14 @@ export default function ScanMovePageShell({
                         <div className="flex items-center justify-between mb-1">
                           <span className="font-medium text-app-text">{result.filename}</span>
                           {result.moved !== undefined && (
-                            <span className={`text-sm ${result.moved > 0 ? 'text-app-trend-up' : 'text-app-text-muted'}`}>
+                            <span className={`text-sm ${result.moved > 0 ? 'text-app-success-text' : 'text-app-text-muted'}`}>
                               {result.moved} moved
                             </span>
                           )}
                         </div>
                         <p className="text-sm text-app-text-muted">Destination: {result.destinationName}</p>
                         {result.errors && result.errors.length > 0 && (
-                          <ul className="mt-2 list-disc list-inside text-sm text-app-trend-down">
+                          <ul className="mt-2 list-disc list-inside text-sm text-app-danger-text">
                             {result.errors.map((error, j) => (
                               <li key={j}>
                                 {error.row > 0 ? `Row ${error.row}: ` : ''}{error.error}
@@ -590,8 +590,8 @@ export default function ScanMovePageShell({
 
                 {moveResult.errors && moveResult.errors.length > 0 && (
                   <div className="mt-4">
-                    <h4 className="font-semibold text-app-trend-down mb-2">Errors:</h4>
-                    <ul className="list-disc list-inside space-y-2 text-app-trend-down">
+                    <h4 className="font-semibold text-app-danger-text mb-2">Errors:</h4>
+                    <ul className="list-disc list-inside space-y-2 text-app-danger-text">
                       {moveResult.errors.map((error, i) => (
                         <li key={i} className="text-sm">
                           {errorLocation(error) ? <span className="font-medium">{errorLocation(error)}:</span> : null}{' '}

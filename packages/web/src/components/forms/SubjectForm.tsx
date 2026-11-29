@@ -110,7 +110,7 @@ export default function SubjectForm({ studyId, studyShortCode, subject, onSucces
   return (
     <form ref={formRef} onSubmit={handleSubmit} className="space-y-6">
       {error && !nameValidationError && (
-        <div className="bg-app-trend-down/10 border border-app-trend-down text-app-trend-down px-4 py-3 rounded">
+        <div className="bg-app-trend-down/10 border border-app-trend-down text-app-danger-text px-4 py-3 rounded">
           {error}
         </div>
       )}
@@ -141,7 +141,7 @@ export default function SubjectForm({ studyId, studyShortCode, subject, onSucces
           placeholder="Enter subject name (e.g., SUBJ-001)"
         />
         {nameValidationError && (
-          <p className="mt-1 text-sm text-app-trend-down">{nameValidationError}</p>
+          <p className="mt-1 text-sm text-app-danger-text">{nameValidationError}</p>
         )}
         <p className="mt-1 text-xs text-app-text-muted">
           Subject names must be unique within each study
@@ -159,7 +159,7 @@ export default function SubjectForm({ studyId, studyShortCode, subject, onSucces
         <button
           type="submit"
           disabled={loading || !!nameValidationError}
-          className="px-4 py-2 bg-app-accent text-white rounded-lg hover:bg-app-accent-hover disabled:opacity-50"
+          className="px-4 py-2 bg-app-accent text-app-on-accent rounded-lg hover:bg-app-accent-hover disabled:opacity-50"
         >
           {loading ? (subject ? 'Updating...' : 'Creating...') : (subject ? 'Update Subject' : 'Create Subject')}
         </button>

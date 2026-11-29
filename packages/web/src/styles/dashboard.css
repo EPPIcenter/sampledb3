@@ -1,6 +1,6 @@
 /**
  * Dashboard – "Modern precision lab" theme
- * Scoped to .dashboard-page wrapper. Uses app design tokens (see tokens.css).
+ * Scoped to .dashboard-page wrapper. Uses app design tokens (from @eppicenter/ui).
  */
 
 .dashboard-page {
@@ -197,13 +197,13 @@
 }
 .dashboard-page .dashboard-qpcr-state-setup {
   background: rgb(var(--app-accent-muted));
-  color: rgb(var(--app-accent-hover));
+  color: rgb(var(--app-accent-on-tint));
 }
 .dashboard-page .dashboard-qpcr-state-template-exported {
   background: rgb(var(--app-standard-muted));
-  color: rgb(var(--app-standard));
+  color: rgb(var(--app-warning-text));
 }
 .dashboard-page .dashboard-qpcr-state-results-uploaded {
-  background: rgb(var(--app-trend-up) / 0.15);
-  color: rgb(var(--app-trend-up));
+  background: rgb(var(--app-trend-up) / 0.1);
+  color: rgb(var(--app-success-text));
 }

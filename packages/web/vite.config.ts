@@ -1,5 +1,6 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
+import tailwindcss from '@tailwindcss/vite'
 import path from 'path'
 
 // Must match `APP_BUILD_ID` at API runtime; Docker/CI set both. Default pairs with getAppBuildId() in the API.
@@ -10,7 +11,8 @@ export default defineConfig({
     'import.meta.env.VITE_APP_BUILD_ID': JSON.stringify(appBuildId),
   },
   appType: 'spa', // SPA fallback: serve index.html for client routes on reload (dev + preview)
-  plugins: [react()],
+  // Tailwind runs as a Vite plugin, not through PostCSS, so the url()s in the @eppicenter/ui font CSS resolve.
+  plugins: [react(), tailwindcss()],
   resolve: {
     alias: {
       '@': path.resolve(__dirname, './src'),

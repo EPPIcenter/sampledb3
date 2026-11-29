@@ -272,7 +272,7 @@ export default function SpecimenTypesStep({
               <p className="mt-1 text-xs text-app-text-muted">Loading allowed specimen types...</p>
             )}
             {duplicateError && (
-              <p className="mt-1 text-sm text-app-trend-down">{duplicateError}</p>
+              <p className="mt-1 text-sm text-app-danger-text">{duplicateError}</p>
             )}
           </div>
 
@@ -312,7 +312,7 @@ export default function SpecimenTypesStep({
               type="button"
               onClick={addSpecimenType}
               disabled={!newSpecimenType.specimenTypeId || !newSpecimenType.containerType || !!duplicateError}
-              className="w-full px-4 py-2 bg-app-accent text-white rounded-lg hover:bg-app-accent-hover disabled:opacity-50 disabled:cursor-not-allowed"
+              className="w-full px-4 py-2 bg-app-accent text-app-on-accent rounded-lg hover:bg-app-accent-hover disabled:opacity-50 disabled:cursor-not-allowed"
             >
               Add Specimen Type
             </button>
@@ -341,7 +341,7 @@ export default function SpecimenTypesStep({
                 <button
                   type="button"
                   onClick={() => removeSpecimenType(st.id)}
-                  className="text-app-trend-down hover:text-app-trend-down/80 px-2 py-1"
+                  className="text-app-danger-text hover:text-app-danger-text/80 px-2 py-1"
                 >
                   Remove
                 </button>
@@ -389,7 +389,7 @@ export default function SpecimenTypesStep({
           type="button"
           onClick={onNext}
           disabled={specimenTypes.length === 0}
-          className="px-4 py-2 bg-app-accent text-white rounded-lg hover:bg-app-accent-hover disabled:opacity-50 disabled:cursor-not-allowed"
+          className="px-4 py-2 bg-app-accent text-app-on-accent rounded-lg hover:bg-app-accent-hover disabled:opacity-50 disabled:cursor-not-allowed"
         >
           Next: Configure Containers
         </button>

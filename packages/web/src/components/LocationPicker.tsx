@@ -193,7 +193,7 @@ export default function LocationPicker({ value, onChange, filterCollectionsOnly 
               onClick={() => onChange(loc.id)}
               className={`flex-shrink-0 px-3 py-2 min-h-[44px] text-sm font-medium rounded-lg transition-colors ${
                 isSelected
-                  ? 'bg-app-accent text-white hover:bg-app-accent-hover'
+                  ? 'bg-app-accent text-app-on-accent hover:bg-app-accent-hover'
                   : 'bg-app-surface text-app-text-muted hover:bg-app-border'
               }`}
             >
@@ -334,7 +334,7 @@ export default function LocationPicker({ value, onChange, filterCollectionsOnly 
               <button
                 type="button"
                 onClick={() => setOpen(false)}
-                className="px-4 py-2 bg-app-accent text-white rounded-lg hover:bg-app-accent-hover font-medium"
+                className="px-4 py-2 bg-app-accent text-app-on-accent rounded-lg hover:bg-app-accent-hover font-medium"
               >
                 Done
               </button>

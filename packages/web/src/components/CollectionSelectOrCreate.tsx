@@ -359,7 +359,7 @@ export default function CollectionSelectOrCreate({
                   />
                 </div>
                 {createError && (
-                  <p className="text-sm text-app-trend-down" role="alert">
+                  <p className="text-sm text-app-danger-text" role="alert">
                     {createError}
                   </p>
                 )}
@@ -375,7 +375,7 @@ export default function CollectionSelectOrCreate({
                     type="button"
                     onClick={handleCreateSubmit}
                     disabled={!modalName.trim() || modalLocationId === null}
-                    className="px-4 py-2 bg-app-accent text-white rounded-lg hover:bg-app-accent-hover disabled:opacity-50"
+                    className="px-4 py-2 bg-app-accent text-app-on-accent rounded-lg hover:bg-app-accent-hover disabled:opacity-50"
                   >
                     Create
                   </button>

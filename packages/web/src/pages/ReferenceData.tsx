@@ -215,7 +215,7 @@ function ReferenceDataContent({
             {canAdd && (
               <button
                 onClick={() => setEditingItem({})}
-                className="px-4 py-2 bg-app-accent text-white rounded-lg hover:bg-app-accent-hover"
+                className="px-4 py-2 bg-app-accent text-app-on-accent rounded-lg hover:bg-app-accent-hover"
               >
                 Add New
               </button>

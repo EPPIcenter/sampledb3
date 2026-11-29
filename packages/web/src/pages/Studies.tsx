@@ -357,7 +357,7 @@ export default function Studies() {
                     type="button"
                     onClick={() => setViewModeAndPersist('grid')}
                     className={`px-3 py-1.5 text-sm font-medium rounded-md transition-all ${
-                      viewMode === 'grid' ? 'shadow-sm text-white' : ''
+                      viewMode === 'grid' ? 'shadow-sm text-app-on-accent' : ''
                     }`}
                     style={
                       viewMode === 'grid'
@@ -372,7 +372,7 @@ export default function Studies() {
                     type="button"
                     onClick={() => setViewModeAndPersist('list')}
                     className={`px-3 py-1.5 text-sm font-medium rounded-md transition-all ${
-                      viewMode === 'list' ? 'shadow-sm text-white' : ''
+                      viewMode === 'list' ? 'shadow-sm text-app-on-accent' : ''
                     }`}
                     style={
                       viewMode === 'list'

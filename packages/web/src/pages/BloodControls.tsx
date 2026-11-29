@@ -161,7 +161,7 @@ export default function BloodControls() {
               {row.strains.map((s: any, idx: number) => {
                 const percentage = s.percentage || 0
                 const colors = [
-                  'bg-app-accent-muted0',
+                  'bg-teal-500',
                   'bg-emerald-500',
                   'bg-amber-500',
                   'bg-purple-500',
@@ -183,7 +183,7 @@ export default function BloodControls() {
               {row.strains.map((s: any) => (
                 <span 
                   key={s.id} 
-                  className="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-medium bg-app-accent-muted text-app-accent-hover border border-app-accent"
+                  className="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-medium bg-app-accent-muted text-app-accent-on-tint border border-app-accent"
                   title={s.percentage ? `${s.percentage}%` : undefined}
                 >
                   {s.name}
@@ -217,15 +217,15 @@ export default function BloodControls() {
         return (
           <div className="flex flex-col gap-2">
             <div className="flex items-center gap-2">
-              <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-600 border border-slate-200 uppercase tracking-tight">
+              <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold bg-app-surface text-app-text-muted border border-app-border uppercase tracking-tight">
                 {row.batchCount || 0} Batches
               </span>
             </div>
             <div className="flex flex-wrap gap-2 text-sm">
-              {hasSpots && badge('paper', row.spotCount!, 'Spots', 'bg-amber-50', 'text-amber-700', 'border-amber-100')}
-              {hasMicronix && badge('micronix_tube', row.micronixCount!, 'Micronix', 'bg-app-accent-muted', 'text-app-accent-hover', 'border-app-accent')}
-              {hasCryovial && badge('cryovial_tube', row.cryovialCount!, 'Cryovial', 'bg-app-accent-muted', 'text-app-accent-hover', 'border-app-accent')}
-              {hasStaticWells && badge('static_well', row.staticWellCount!, 'Static wells', 'bg-slate-50', 'text-slate-700', 'border-slate-200')}
+              {hasSpots && badge('paper', row.spotCount!, 'Spots', 'bg-app-standard-muted', 'text-app-warning-text', 'border-app-standard/30')}
+              {hasMicronix && badge('micronix_tube', row.micronixCount!, 'Micronix', 'bg-app-accent-muted', 'text-app-accent-on-tint', 'border-app-accent/30')}
+              {hasCryovial && badge('cryovial_tube', row.cryovialCount!, 'Cryovial', 'bg-app-accent-muted', 'text-app-accent-on-tint', 'border-app-accent/30')}
+              {hasStaticWells && badge('static_well', row.staticWellCount!, 'Static wells', 'bg-app-surface', 'text-app-text', 'border-app-border')}
               {!hasAny && <span className="text-app-text-muted italic text-xs">No stock</span>}
             </div>
           </div>
@@ -261,13 +261,13 @@ export default function BloodControls() {
             <div className="flex h-2 bg-app-surface rounded-full overflow-hidden">
               {row.strains.map((s, idx) => {
                 const pct = s.percentage ?? 0
-                const colors = ['bg-app-accent-muted0', 'bg-emerald-500', 'bg-amber-500', 'bg-purple-500', 'bg-rose-500', 'bg-cyan-500']
+                const colors = ['bg-teal-500', 'bg-emerald-500', 'bg-amber-500', 'bg-purple-500', 'bg-rose-500', 'bg-cyan-500']
                 return <div key={s.id} className={colors[idx % colors.length]} style={{ width: `${pct}%` }} title={`${s.name}: ${pct}%`} />
               })}
             </div>
             <div className="flex flex-wrap gap-1.5">
               {row.strains.map((s) => (
-                <span key={s.id} className="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-medium bg-app-accent-muted text-app-accent-hover border border-app-accent">
+                <span key={s.id} className="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-medium bg-app-accent-muted text-app-accent-on-tint border border-app-accent">
                   {s.name}
                   {s.percentage !== undefined && <span className="ml-1 text-app-accent font-semibold">({s.percentage}%)</span>}
                 </span>
@@ -303,21 +303,21 @@ export default function BloodControls() {
         return (
           <div className="flex flex-wrap gap-2 text-sm">
             {totalSpots > 0 && (
-              <div className="flex items-center gap-1.5 px-2 py-1 bg-amber-50 text-amber-700 border border-amber-100 rounded-md">
+              <div className="flex items-center gap-1.5 px-2 py-1 bg-app-standard-muted text-app-warning-text border border-app-standard/30 rounded-md">
                 {getContainerTypeIcon('paper')}
                 <span className="font-bold">{totalSpots}</span>
                 <span className="text-[10px] uppercase font-medium">Spots</span>
               </div>
             )}
             {totalMicronix > 0 && (
-              <div className="flex items-center gap-1.5 px-2 py-1 bg-app-accent-muted text-app-accent-hover border border-app-accent rounded-md">
+              <div className="flex items-center gap-1.5 px-2 py-1 bg-app-accent-muted text-app-accent-on-tint border border-app-accent rounded-md">
                 {getContainerTypeIcon('micronix_tube')}
                 <span className="font-bold">{totalMicronix}</span>
                 <span className="text-[10px] uppercase font-medium">Micronix</span>
               </div>
             )}
             {totalCryovial > 0 && (
-              <div className="flex items-center gap-1.5 px-2 py-1 bg-app-accent-muted text-app-accent-hover border border-app-accent rounded-md">
+              <div className="flex items-center gap-1.5 px-2 py-1 bg-app-accent-muted text-app-accent-on-tint border border-app-accent rounded-md">
                 {getContainerTypeIcon('cryovial_tube')}
                 <span className="font-bold">{totalCryovial}</span>
                 <span className="text-[10px] uppercase font-medium">Cryovial</span>
@@ -379,7 +379,7 @@ export default function BloodControls() {
               {row.strains.map((s: any, idx: number) => {
                 const percentage = s.percentage || 0
                 const colors = [
-                  'bg-app-accent-muted0',
+                  'bg-teal-500',
                   'bg-emerald-500',
                   'bg-amber-500',
                   'bg-purple-500',
@@ -401,7 +401,7 @@ export default function BloodControls() {
               {row.strains.map((s: any) => (
                 <span 
                   key={s.id} 
-                  className="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-medium bg-app-accent-muted text-app-accent-hover border border-app-accent"
+                  className="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-medium bg-app-accent-muted text-app-accent-on-tint border border-app-accent"
                   title={s.percentage ? `${s.percentage}%` : undefined}
                 >
                   {s.name}
@@ -434,10 +434,10 @@ export default function BloodControls() {
         )
         return (
           <div className="flex flex-wrap gap-2 text-sm">
-            {hasSpots && badge('paper', row.spotCount!, 'Spots', 'bg-amber-50', 'text-amber-700', 'border-amber-100')}
-            {hasMicronix && badge('micronix_tube', row.micronixCount!, 'Micronix', 'bg-app-accent-muted', 'text-app-accent-hover', 'border-app-accent')}
-            {hasCryovial && badge('cryovial_tube', row.cryovialCount!, 'Cryovial', 'bg-app-accent-muted', 'text-app-accent-hover', 'border-app-accent')}
-            {hasStaticWells && badge('static_well', row.staticWellCount!, 'Static wells', 'bg-slate-50', 'text-slate-700', 'border-slate-200')}
+            {hasSpots && badge('paper', row.spotCount!, 'Spots', 'bg-app-standard-muted', 'text-app-warning-text', 'border-app-standard/30')}
+            {hasMicronix && badge('micronix_tube', row.micronixCount!, 'Micronix', 'bg-app-accent-muted', 'text-app-accent-on-tint', 'border-app-accent/30')}
+            {hasCryovial && badge('cryovial_tube', row.cryovialCount!, 'Cryovial', 'bg-app-accent-muted', 'text-app-accent-on-tint', 'border-app-accent/30')}
+            {hasStaticWells && badge('static_well', row.staticWellCount!, 'Static wells', 'bg-app-surface', 'text-app-text', 'border-app-border')}
             {!hasAny && <span className="text-app-text-muted italic">Empty</span>}
           </div>
         )

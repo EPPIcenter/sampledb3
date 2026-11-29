@@ -117,7 +117,7 @@ export default function LocationForm({ location, parentId, parentLocation, onSav
       closeDisabled={loading}
     >
           {error && (
-            <div className="mb-4 bg-app-trend-down/10 border border-app-trend-down text-app-trend-down px-4 py-3 rounded">
+            <div className="mb-4 bg-app-trend-down/10 border border-app-trend-down text-app-danger-text px-4 py-3 rounded">
               {error}
             </div>
           )}
@@ -161,7 +161,7 @@ export default function LocationForm({ location, parentId, parentLocation, onSav
             {/* Name */}
             <div>
               <label htmlFor="name" className="block text-sm font-medium text-app-text mb-2">
-                Name <span className="text-app-trend-down">*</span>
+                Name <span className="text-app-danger-text">*</span>
               </label>
               <input
                 id="name"
@@ -192,7 +192,7 @@ export default function LocationForm({ location, parentId, parentLocation, onSav
             {isRoot && (
               <div>
                 <label htmlFor="storageTypeId" className="block text-sm font-medium text-app-text mb-2">
-                  Storage Type <span className="text-app-trend-down">*</span>
+                  Storage Type <span className="text-app-danger-text">*</span>
                 </label>
                 {loadingStorageTypes ? (
                   <div className="px-3 py-2 bg-app-surface border border-app-border rounded text-sm text-app-text-muted">
@@ -262,7 +262,7 @@ export default function LocationForm({ location, parentId, parentLocation, onSav
               <button
                 type="submit"
                 disabled={loading}
-                className="px-4 py-2 bg-app-accent text-white rounded-lg hover:bg-app-accent-hover disabled:opacity-50 disabled:cursor-not-allowed"
+                className="px-4 py-2 bg-app-accent text-app-on-accent rounded-lg hover:bg-app-accent-hover disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 {loading ? 'Saving...' : isEdit ? 'Update' : 'Create'}
               </button>

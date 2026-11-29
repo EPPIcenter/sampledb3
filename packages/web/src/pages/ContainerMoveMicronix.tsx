@@ -79,7 +79,7 @@ export default function ContainerMoveMicronix() {
     const cfg = scannerConfigurations.find((c) => c.id === selectedConfigId)
     const fromCol = cfg?.plateNameSource === 'column' && cfg.plateNameColumn?.trim()
     return (
-      <p className="text-xs text-app-trend-up mb-1">
+      <p className="text-xs text-app-success-text mb-1">
         ✓ Inferred from {fromCol ? `column "${cfg!.plateNameColumn!.trim()}"` : 'file name'} — you can change it below if needed.
       </p>
     )

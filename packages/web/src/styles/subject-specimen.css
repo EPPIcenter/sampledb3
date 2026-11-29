@@ -1,6 +1,6 @@
 /**
  * Subject and Specimen pages – "Modern precision lab" theme
- * Scoped to .subject-specimen-page. Uses app design tokens (see tokens.css).
+ * Scoped to .subject-specimen-page. Uses app design tokens (from @eppicenter/ui).
  */
 
 .subject-specimen-page {
@@ -206,7 +206,7 @@
   border-radius: 0.5rem;
   font-weight: 500;
   background: rgb(var(--app-accent));
-  color: white;
+  color: rgb(var(--app-on-accent));
   border: none;
   cursor: pointer;
   transition: background 0.15s ease;

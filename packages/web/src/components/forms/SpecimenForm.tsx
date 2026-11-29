@@ -263,7 +263,7 @@ export default function SpecimenForm({
   return (
     <form ref={formRef} onSubmit={handleSubmit} className="space-y-6">
       {readError && (
-        <div className="bg-app-trend-down/10 border border-app-trend-down text-app-trend-down px-4 py-3 rounded space-y-2">
+        <div className="bg-app-trend-down/10 border border-app-trend-down text-app-danger-text px-4 py-3 rounded space-y-2">
           <p>{readError}</p>
           <button
             type="button"
@@ -276,7 +276,7 @@ export default function SpecimenForm({
       )}
 
       {error && (
-        <div role="alert" className="bg-app-trend-down/10 border border-app-trend-down text-app-trend-down px-4 py-3 rounded">
+        <div role="alert" className="bg-app-trend-down/10 border border-app-trend-down text-app-danger-text px-4 py-3 rounded">
           {error}
         </div>
       )}
@@ -585,7 +585,7 @@ export default function SpecimenForm({
         <button
           type="submit"
           disabled={loading || !containerValid}
-          className="px-4 py-2 bg-app-accent text-white rounded-lg hover:bg-app-accent-hover disabled:opacity-50 transition-colors"
+          className="px-4 py-2 bg-app-accent text-app-on-accent rounded-lg hover:bg-app-accent-hover disabled:opacity-50 transition-colors"
         >
           {loading ? 'Saving...' : specimen ? 'Update' : 'Create'}
         </button>

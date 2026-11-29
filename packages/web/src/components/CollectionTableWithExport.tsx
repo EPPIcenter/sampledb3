@@ -31,7 +31,7 @@ export default function CollectionTableWithExport({
         <button
           type="button"
           onClick={handleExportCsv}
-          className="px-3 py-1.5 text-sm border rounded-md border-app-border bg-app-card hover:bg-app-surface focus:outline-none focus:ring-2 focus:ring-offset-1 focus:ring-gray-400"
+          className="px-3 py-1.5 text-sm border rounded-md border-app-border bg-app-card hover:bg-app-surface focus:outline-none focus:ring-2 focus:ring-offset-1 focus:ring-app-accent"
           style={{ color: 'rgb(var(--app-text))' }}
         >
           Export CSV

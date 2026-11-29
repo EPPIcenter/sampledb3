@@ -24,7 +24,7 @@ export default function LocationCapabilityBadge({
 
   return (
     <span
-      className={`inline-flex items-center gap-1 rounded-full bg-app-trend-up/10 text-app-trend-up font-medium ${sizeClasses[size]} ${className}`}
+      className={`inline-flex items-center gap-1 rounded-full bg-app-trend-up/10 text-app-success-text font-medium ${sizeClasses[size]} ${className}`}
       title="This location can contain collections"
     >
       <svg

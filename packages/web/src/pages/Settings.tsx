@@ -462,7 +462,7 @@ export default function Settings() {
     return (
       <div className="settings-page">
         <div className="container mx-auto px-4 py-8 relative z-10">
-          <div className="text-center text-app-trend-down">Failed to load settings</div>
+          <div className="text-center text-app-danger-text">Failed to load settings</div>
         </div>
       </div>
     )

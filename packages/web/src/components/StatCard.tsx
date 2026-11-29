@@ -25,7 +25,7 @@ export default function StatCard({ title, value, subtitle, trend, unfilteredValu
           {hasUnfiltered && showUnfilteredWarning && (
             <div className="mt-1 flex items-center gap-1.5">
               <svg 
-                className="w-4 h-4 text-amber-500" 
+                className="w-4 h-4 text-app-warning-text" 
                 fill="currentColor" 
                 viewBox="0 0 20 20"
                 aria-hidden="true"
@@ -36,7 +36,7 @@ export default function StatCard({ title, value, subtitle, trend, unfilteredValu
                   clipRule="evenodd" 
                 />
               </svg>
-              <span className="text-xs text-amber-600 font-medium">
+              <span className="text-xs text-app-warning-text font-medium">
                 Total: {unfilteredValue.toLocaleString()} (filtered by date range)
               </span>
             </div>
@@ -45,7 +45,7 @@ export default function StatCard({ title, value, subtitle, trend, unfilteredValu
         {trend && (
           <span
             className={`text-sm font-medium ${
-              trend.positive !== false ? 'text-app-trend-up' : 'text-app-trend-down'
+              trend.positive !== false ? 'text-app-success-text' : 'text-app-danger-text'
             }`}
           >
             {trend.positive !== false ? '+' : ''}

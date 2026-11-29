@@ -170,13 +170,13 @@ export default function ReferenceDataForm<T extends { id?: number }>({
       closeDisabled={loading}
     >
           {optionsLoadError && (
-            <div className="mb-4 bg-app-card border border-app-trend-down/60 text-app-trend-down px-4 py-3 rounded">
+            <div className="mb-4 bg-app-card border border-app-trend-down/60 text-app-danger-text px-4 py-3 rounded">
               {optionsLoadError}
             </div>
           )}
 
           {error && (
-            <div className="mb-4 bg-app-card border border-app-trend-down/60 text-app-trend-down px-4 py-3 rounded">
+            <div className="mb-4 bg-app-card border border-app-trend-down/60 text-app-danger-text px-4 py-3 rounded">
               {error}
             </div>
           )}
@@ -197,7 +197,7 @@ export default function ReferenceDataForm<T extends { id?: number }>({
                 <div key={String(field.key)}>
                   <label htmlFor={fieldId} className="block text-sm font-medium text-app-text-muted mb-2">
                     {field.label}
-                    {isRequired && <span className="text-app-trend-down ml-1">*</span>}
+                    {isRequired && <span className="text-app-danger-text ml-1">*</span>}
                   </label>
                   {field.type === 'custom' && field.render ? (
                     field.render(formData[field.key], formData, (value) => handleChange(field.key, value))
@@ -276,7 +276,7 @@ export default function ReferenceDataForm<T extends { id?: number }>({
               <button
                 type="submit"
                 disabled={loading}
-                className="px-4 py-2 bg-app-accent text-white rounded-lg hover:bg-app-accent-hover disabled:opacity-50"
+                className="px-4 py-2 bg-app-accent text-app-on-accent rounded-lg hover:bg-app-accent-hover disabled:opacity-50"
               >
                 {loading ? 'Saving...' : item?.id != null ? 'Update' : 'Add'}
               </button>

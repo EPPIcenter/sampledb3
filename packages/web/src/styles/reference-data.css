@@ -1,6 +1,6 @@
 /**
  * Reference Data page – "Modern precision lab" theme
- * Scoped to .reference-data-page. Uses app design tokens (see tokens.css).
+ * Scoped to .reference-data-page. Uses app design tokens (from @eppicenter/ui).
  */
 
 .reference-data-page {
@@ -72,7 +72,7 @@
 .reference-data-page .ref-data-notice {
   background: rgb(var(--app-accent-muted));
   border: 1px solid rgb(var(--app-accent) / 0.5);
-  color: rgb(var(--app-accent-hover));
+  color: rgb(var(--app-accent-on-tint));
 }
 
 .reference-data-page input:focus,
@@ -180,7 +180,7 @@
 
 .reference-data-page .reference-data-form-modal button[type="submit"]:not(:disabled) {
   background: rgb(var(--app-accent));
-  color: white;
+  color: rgb(var(--app-on-accent));
   border: none;
 }
 

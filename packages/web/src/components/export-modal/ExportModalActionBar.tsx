@@ -28,7 +28,7 @@ export default function ExportModalActionBar({
       <button
         onClick={onExport}
         disabled={exporting || count === 0 || loadingCount || (uploadMode === 'csv' && csvDataLength === 0)}
-        className="px-4 py-2 text-sm font-medium text-white bg-app-accent rounded-lg hover:bg-app-accent-hover disabled:opacity-50 disabled:cursor-not-allowed"
+        className="px-4 py-2 text-sm font-medium text-app-on-accent bg-app-accent rounded-lg hover:bg-app-accent-hover disabled:opacity-50 disabled:cursor-not-allowed"
       >
         {exporting ? 'Exporting...' : 'Export'}
       </button>

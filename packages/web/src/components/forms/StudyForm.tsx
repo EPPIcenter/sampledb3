@@ -81,13 +81,13 @@ export default function StudyForm({ study, onSuccess, onCancel }: StudyFormProps
   return (
     <form ref={formRef} onSubmit={handleSubmit} className="space-y-6">
       {error && (
-        <div className="bg-app-trend-down/10 border border-app-trend-down text-app-trend-down px-4 py-3 rounded">
+        <div className="bg-app-trend-down/10 border border-app-trend-down text-app-danger-text px-4 py-3 rounded">
           {error}
         </div>
       )}
 
       {!study && formData.shortCode && isTutorialNamespace(formData.shortCode) && (
-        <div className="bg-app-standard-muted border border-app-standard/50 text-app-standard px-4 py-3 rounded" role="alert">
+        <div className="bg-app-standard-muted border border-app-standard/50 text-app-warning-text px-4 py-3 rounded" role="alert">
           Studies whose short code starts with &quot;{TUTORIAL_SHORT_CODE_PREFIX}&quot; can be deleted by any member. Consider using a different code for production data.
         </div>
       )}
@@ -175,7 +175,7 @@ export default function StudyForm({ study, onSuccess, onCancel }: StudyFormProps
         <button
           type="submit"
           disabled={loading}
-          className="px-4 py-2 bg-app-accent text-white rounded-lg hover:bg-app-accent-hover disabled:opacity-50"
+          className="px-4 py-2 bg-app-accent text-app-on-accent rounded-lg hover:bg-app-accent-hover disabled:opacity-50"
         >
           {loading ? 'Saving...' : study ? 'Update' : 'Create'}
         </button>

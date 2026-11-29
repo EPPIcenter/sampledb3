@@ -148,8 +148,8 @@ export default function SearchModal({ isOpen, onClose, initialQuery }: SearchMod
 
   const getTypeColor = (type: string) => {
     const colors: Record<string, string> = {
-      specimen: 'bg-app-trend-up/10 text-app-trend-up',
-      container: 'bg-app-accent-muted text-app-accent-hover',
+      specimen: 'bg-app-trend-up/10 text-app-success-text',
+      container: 'bg-app-accent-muted text-app-accent-on-tint',
       study: 'bg-purple-100 text-purple-800',
       subject: 'bg-yellow-100 text-yellow-800',
       location: 'bg-indigo-100 text-indigo-800',

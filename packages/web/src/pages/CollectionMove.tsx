@@ -406,7 +406,7 @@ function CollectionMoveContent() {
             {moveResult.success ? (
               <>
                 <div className="mb-4">
-                  <div className="flex items-center text-app-trend-up mb-2">
+                  <div className="flex items-center text-app-success-text mb-2">
                     <svg
                       className="w-6 h-6 mr-2"
                       fill="none"
@@ -431,7 +431,7 @@ function CollectionMoveContent() {
             ) : (
               <>
                 <div className="mb-4">
-                  <div className="flex items-center text-app-trend-down mb-2">
+                  <div className="flex items-center text-app-danger-text mb-2">
                     <svg
                       className="w-6 h-6 mr-2"
                       fill="none"
@@ -456,8 +456,8 @@ function CollectionMoveContent() {
                   </p>
                   {moveResult.errors && moveResult.errors.length > 0 && (
                     <div className="bg-app-trend-down/10 border border-app-trend-down rounded p-4">
-                      <h3 className="font-medium text-app-trend-down mb-2">Errors:</h3>
-                      <ul className="list-disc list-inside text-sm text-app-trend-down space-y-1">
+                      <h3 className="font-medium text-app-danger-text mb-2">Errors:</h3>
+                      <ul className="list-disc list-inside text-sm text-app-danger-text space-y-1">
                         {moveResult.errors.map((error, idx) => (
                           <li key={idx}>
                             {describeErrorRow(error.row)}: {error.error}

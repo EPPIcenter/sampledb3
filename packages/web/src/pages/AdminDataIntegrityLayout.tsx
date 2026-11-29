@@ -26,7 +26,7 @@ export default function AdminDataIntegrityLayout() {
               className={({ isActive }) =>
                 `px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
                   isActive
-                    ? 'bg-[rgb(var(--app-accent))] text-white'
+                    ? 'bg-[rgb(var(--app-accent))] text-app-on-accent'
                     : 'text-[rgb(var(--app-text-muted))] hover:bg-[rgb(var(--app-surface))] hover:text-[rgb(var(--app-text))]'
                 }`
               }

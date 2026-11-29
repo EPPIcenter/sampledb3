@@ -240,7 +240,7 @@ export default function QpcrExperimentDetail() {
     return (
       <div className="qpcr-theme qpcr-page-bg">
         <div className="container mx-auto px-4 py-8 max-w-7xl">
-          <div className="text-center py-12 text-app-trend-down font-medium">Invalid experiment ID</div>
+          <div className="text-center py-12 text-app-danger-text font-medium">Invalid experiment ID</div>
           <Link to="/qpcr-experiments" className="text-app-accent hover:underline text-sm font-medium">
             Back to qPCR experiments
           </Link>
@@ -278,7 +278,7 @@ export default function QpcrExperimentDetail() {
     return (
       <div className="qpcr-theme qpcr-page-bg">
         <div className="container mx-auto px-4 py-8 max-w-7xl">
-          <div className="text-center py-12 text-app-trend-down font-medium">Experiment not found</div>
+          <div className="text-center py-12 text-app-danger-text font-medium">Experiment not found</div>
           <Link to="/qpcr-experiments" className="text-app-accent hover:underline text-sm font-medium">
             Back to qPCR experiments
           </Link>
@@ -538,7 +538,7 @@ export default function QpcrExperimentDetail() {
                   <span
                     className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-sm font-medium transition-colors ${
                       isActive
-                        ? 'bg-app-accent-muted text-white'
+                        ? 'bg-app-accent text-app-on-accent'
                         : isPast
                           ? 'bg-app-accent-muted text-app-accent-on-tint'
                           : 'bg-app-surface text-app-text-muted'
@@ -571,7 +571,7 @@ export default function QpcrExperimentDetail() {
           {canWrite && (
             <div className="space-y-3">
               {plateError && (
-                <p className="text-sm text-app-trend-down rounded-lg bg-app-trend-down/10 px-3 py-2" role="alert">
+                <p className="text-sm text-app-danger-text rounded-lg bg-app-trend-down/10 px-3 py-2" role="alert">
                   {plateError}
                 </p>
               )}
@@ -672,7 +672,7 @@ export default function QpcrExperimentDetail() {
                       <p className="text-sm text-app-text-muted">Loading…</p>
                     )}
                     {wellDetailsError && (
-                      <p className="text-sm text-app-trend-down rounded-lg bg-app-trend-down/10 px-3 py-2" role="alert">
+                      <p className="text-sm text-app-danger-text rounded-lg bg-app-trend-down/10 px-3 py-2" role="alert">
                         {wellDetailsError}
                       </p>
                     )}
@@ -902,7 +902,7 @@ export default function QpcrExperimentDetail() {
             )}
           </div>
           {templateSettingsDirty && canWrite && !targetsLocked && (
-            <div className="mt-4 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800" role="alert">
+            <div className="mt-4 rounded-lg border border-app-standard/30 bg-app-standard-muted px-4 py-3 text-sm text-app-warning-text" role="alert">
               <strong>Unsaved template settings.</strong> Save your settings before downloading a template.
             </div>
           )}
@@ -949,7 +949,7 @@ export default function QpcrExperimentDetail() {
           {QPCR_RESULTS_UPLOAD_ENABLED && canWrite && (
             <div className="space-y-3">
               {resultsError && (
-                <p className="text-sm text-app-trend-down rounded-lg bg-app-trend-down/10 px-3 py-2" role="alert">
+                <p className="text-sm text-app-danger-text rounded-lg bg-app-trend-down/10 px-3 py-2" role="alert">
                   {resultsError}
                 </p>
               )}

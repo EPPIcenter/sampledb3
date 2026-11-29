@@ -1,6 +1,6 @@
 /**
  * Studies pages – "Modern precision lab" theme
- * Scoped to .studies-page. Uses app design tokens (see tokens.css).
+ * Scoped to .studies-page. Uses app design tokens (from @eppicenter/ui).
  */
 
 .studies-page {
@@ -255,7 +255,7 @@
 
 .study-detail-badge--accent {
   border-color: rgb(var(--app-accent) / 0.5);
-  color: rgb(var(--app-accent-hover));
+  color: rgb(var(--app-accent-on-tint));
   background: rgb(var(--app-accent-muted));
 }
 

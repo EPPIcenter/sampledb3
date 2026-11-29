@@ -77,10 +77,10 @@ export default function LocationHierarchyStatsDisplay({
                 {(stats.directContainers.micronix > 0 || stats.aggregatedContainers.micronix > 0) && (
                   <div className={`rounded p-2 ${directTotal > 0 ? 'bg-app-accent-muted' : 'bg-app-accent-muted border border-app-accent/50'}`}>
                     <p className="text-xs text-app-text-muted">Micronix Plates</p>
-                    <p className="text-sm font-semibold text-app-accent-hover">
+                    <p className="text-sm font-semibold text-app-accent-on-tint">
                       {stats.directContainers.micronix}
                       {aggregatedTotal > directTotal && stats.aggregatedContainers.micronix > stats.directContainers.micronix && (
-                        <span className="text-xs text-blue-500 ml-1">
+                        <span className="text-xs text-app-accent-on-tint ml-1">
                           ({stats.aggregatedContainers.micronix} total)
                         </span>
                       )}
@@ -103,10 +103,10 @@ export default function LocationHierarchyStatsDisplay({
                 {(stats.directContainers.boxes > 0 || stats.aggregatedContainers.boxes > 0) && (
                   <div className={`rounded p-2 ${directTotal > 0 ? 'bg-app-trend-up/10' : 'bg-app-trend-up/10 border border-app-trend-up/30'}`}>
                     <p className="text-xs text-app-text-muted">Boxes</p>
-                    <p className="text-sm font-semibold text-app-trend-up">
+                    <p className="text-sm font-semibold text-app-success-text">
                       {stats.directContainers.boxes}
                       {aggregatedTotal > directTotal && stats.aggregatedContainers.boxes > stats.directContainers.boxes && (
-                        <span className="text-xs text-green-500 ml-1">
+                        <span className="text-xs text-app-success-text ml-1">
                           ({stats.aggregatedContainers.boxes} total)
                         </span>
                       )}
@@ -114,12 +114,12 @@ export default function LocationHierarchyStatsDisplay({
                   </div>
                 )}
                 {(stats.directContainers.bags > 0 || stats.aggregatedContainers.bags > 0) && (
-                  <div className={`rounded p-2 ${directTotal > 0 ? 'bg-orange-50' : 'bg-orange-50 border border-orange-200'}`}>
+                  <div className={`rounded p-2 ${directTotal > 0 ? 'bg-app-standard-muted' : 'bg-app-standard-muted border border-app-standard/30'}`}>
                     <p className="text-xs text-app-text-muted">Bags</p>
-                    <p className="text-sm font-semibold text-orange-700">
+                    <p className="text-sm font-semibold text-app-warning-text">
                       {stats.directContainers.bags}
                       {aggregatedTotal > directTotal && stats.aggregatedContainers.bags > stats.directContainers.bags && (
-                        <span className="text-xs text-orange-500 ml-1">
+                        <span className="text-xs text-app-warning-text ml-1">
                           ({stats.aggregatedContainers.bags} total)
                         </span>
                       )}
@@ -174,12 +174,12 @@ export default function LocationHierarchyStatsDisplay({
                           </span>
                         )}
                         {child.containerCounts.boxes > 0 && (
-                          <span className="text-app-trend-up">
+                          <span className="text-app-success-text">
                             {child.containerCounts.boxes} box{child.containerCounts.boxes !== 1 ? 'es' : ''}
                           </span>
                         )}
                         {child.containerCounts.bags > 0 && (
-                          <span className="text-orange-700">
+                          <span className="text-app-warning-text">
                             {child.containerCounts.bags} bag{child.containerCounts.bags !== 1 ? 's' : ''}
                           </span>
                         )}

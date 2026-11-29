@@ -532,7 +532,7 @@ export default function ContainerMovePapers() {
                             </div>
                           </>
                         ) : (
-                          <div className="text-app-trend-down font-medium">
+                          <div className="text-app-danger-text font-medium">
                             ⚠️ Destination collection not found. Please go back and select a valid destination.
                           </div>
                         )}
@@ -558,14 +558,14 @@ export default function ContainerMovePapers() {
                       ) : (
                         <div className="bg-app-trend-down/10 border border-app-trend-down rounded-lg p-4">
                           <div className="flex items-start">
-                            <svg className="w-5 h-5 text-app-trend-down mt-0.5 mr-3 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <svg className="w-5 h-5 text-app-danger-text mt-0.5 mr-3 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
                             </svg>
                             <div>
-                              <p className="text-sm font-medium text-app-trend-down">
+                              <p className="text-sm font-medium text-app-danger-text">
                                 Move cannot be completed
                               </p>
-                              <p className="text-xs text-app-trend-down mt-1">
+                              <p className="text-xs text-app-danger-text mt-1">
                                 {!destination ? 'Destination collection is invalid or no longer available.' : 'No sheets selected for move.'}
                               </p>
                             </div>
@@ -616,7 +616,7 @@ export default function ContainerMovePapers() {
                   <div className="storage-card p-6 mb-6 storage-reveal storage-reveal-2">
                     <div className="flex items-center mb-6">
                       <div className="w-12 h-12 rounded-full bg-app-trend-up/10 flex items-center justify-center mr-4">
-                        <svg className="w-6 h-6 text-app-trend-up" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <svg className="w-6 h-6 text-app-success-text" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
                         </svg>
                       </div>
@@ -697,13 +697,13 @@ export default function ContainerMovePapers() {
                   <div className="storage-card p-6 mb-6 storage-reveal storage-reveal-2">
                     <div className="flex items-center mb-4">
                       <div className="w-12 h-12 rounded-full bg-app-trend-down/10 flex items-center justify-center mr-4">
-                        <svg className="w-6 h-6 text-app-trend-down" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <svg className="w-6 h-6 text-app-danger-text" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
                         </svg>
                       </div>
                       <div>
                         <h2 className="text-2xl font-bold text-app-text">Move Failed</h2>
-                        <p className="text-app-trend-down mt-1">{moveResult.error || 'An error occurred'}</p>
+                        <p className="text-app-danger-text mt-1">{moveResult.error || 'An error occurred'}</p>
                       </div>
                     </div>
                   </div>

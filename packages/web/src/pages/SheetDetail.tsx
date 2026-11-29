@@ -109,7 +109,7 @@ export default function SheetDetail() {
     return (
       <div className="storage-page">
         <div className="container mx-auto px-4 py-8 relative z-10">
-          <div className="text-center py-8 text-app-trend-down">Sheet not found</div>
+          <div className="text-center py-8 text-app-danger-text">Sheet not found</div>
         </div>
       </div>
     )
@@ -248,7 +248,7 @@ export default function SheetDetail() {
                     isHighlighted
                       ? 'ring-2 ring-app-accent ring-offset-2 ring-offset-app-bg border-app-accent shadow-md bg-app-accent-muted'
                       : isActive 
-                        ? 'border-app-trend-up/30 bg-app-trend-up/10 hover:border-green-400 hover:shadow-md' 
+                        ? 'border-app-trend-up/30 bg-app-trend-up/10 hover:border-app-trend-up/50 hover:shadow-md' 
                         : 'border-app-border bg-app-surface hover:border-app-border hover:shadow-md'
                   }`}
                 >
@@ -261,7 +261,7 @@ export default function SheetDetail() {
                     <div
                       className={`px-1.5 py-0.5 rounded text-[10px] font-bold shrink-0 ml-2 ${
                         isActive
-                          ? 'bg-green-200 text-app-trend-up'
+                          ? 'bg-app-card text-app-success-text'
                           : isHighlighted
                             ? 'bg-app-accent/25 text-app-accent-on-tint'
                             : 'bg-app-surface text-app-text-muted'

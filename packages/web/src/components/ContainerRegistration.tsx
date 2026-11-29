@@ -384,7 +384,7 @@ export default function ContainerRegistration({
                     onChange={handlePaperCollectionAssignment}
                   />
                   {validationErrors.collection && (
-                    <p className="mt-1 text-sm text-app-trend-down">{validationErrors.collection}</p>
+                    <p className="mt-1 text-sm text-app-danger-text">{validationErrors.collection}</p>
                   )}
                 </div>
               ) : (
@@ -425,7 +425,7 @@ export default function ContainerRegistration({
                     }
                   />
                   {validationErrors.collection && (
-                    <p className="mt-1 text-sm text-app-trend-down">{validationErrors.collection}</p>
+                    <p className="mt-1 text-sm text-app-danger-text">{validationErrors.collection}</p>
                   )}
                 </div>
               )}
@@ -444,7 +444,7 @@ export default function ContainerRegistration({
                     className={`form-input ${validationErrors.barcode ? 'border-app-trend-down' : ''}`}
                   />
                   {validationErrors.barcode && (
-                    <p className="mt-1 text-sm text-app-trend-down">{validationErrors.barcode}</p>
+                    <p className="mt-1 text-sm text-app-danger-text">{validationErrors.barcode}</p>
                   )}
                 </div>
               )}
@@ -477,7 +477,7 @@ export default function ContainerRegistration({
                     className={`form-input ${validationErrors.position ? 'border-app-trend-down' : ''}`}
                   />
                   {validationErrors.position && (
-                    <p className="mt-1 text-sm text-app-trend-down">{validationErrors.position}</p>
+                    <p className="mt-1 text-sm text-app-danger-text">{validationErrors.position}</p>
                   )}
                 </div>
               )}
@@ -496,7 +496,7 @@ export default function ContainerRegistration({
                       className={`form-input ${validationErrors.sheetName ? 'border-app-trend-down' : ''}`}
                     />
                     {validationErrors.sheetName && (
-                      <p className="mt-1 text-sm text-app-trend-down">{validationErrors.sheetName}</p>
+                      <p className="mt-1 text-sm text-app-danger-text">{validationErrors.sheetName}</p>
                     )}
                   </div>
                   <div>
@@ -520,7 +520,7 @@ export default function ContainerRegistration({
                   Unit (Optional)
                 </label>
                 {unitsError && (
-                  <div className="mb-2 p-2 bg-app-trend-down/10 border border-app-trend-down rounded text-sm text-app-trend-down">
+                  <div className="mb-2 p-2 bg-app-trend-down/10 border border-app-trend-down rounded text-sm text-app-danger-text">
                     {unitsError}
                   </div>
                 )}

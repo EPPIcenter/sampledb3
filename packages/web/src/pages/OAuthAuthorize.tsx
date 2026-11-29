@@ -208,7 +208,7 @@ export default function OAuthAuthorize({ onRedirect }: OAuthAuthorizeProps) {
               {submitError && (
                 <div
                   role="alert"
-                  className="rounded-md border border-app-trend-down bg-app-trend-down/10 px-4 py-3 text-sm text-app-trend-down"
+                  className="rounded-md border border-app-trend-down bg-app-trend-down/10 px-4 py-3 text-sm text-app-danger-text"
                 >
                   {submitError}
                 </div>

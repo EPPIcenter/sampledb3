@@ -4,13 +4,13 @@ export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger'
 
 const variantClasses: Record<ButtonVariant, string> = {
   primary:
-    'bg-app-accent text-white hover:bg-app-accent-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-app-accent',
+    'bg-app-accent text-app-on-accent hover:bg-app-accent-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-app-accent',
   secondary:
     'border border-app-border text-app-text bg-app-card hover:bg-app-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-app-accent',
   ghost:
     'text-app-text-muted hover:text-app-text hover:bg-app-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-app-accent',
   danger:
-    'bg-app-trend-down text-white hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-app-trend-down',
+    'bg-app-danger text-app-on-danger hover:bg-app-danger-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-app-danger',
 }
 
 export function buttonClassName(

@@ -137,7 +137,7 @@ export default function SpecimenDetail() {
     return (
       <div className="subject-specimen-page">
         <div className="container mx-auto px-4 py-8 relative z-[1]">
-          <div className="text-center py-8 text-app-trend-down">Specimen not found</div>
+          <div className="text-center py-8 text-app-danger-text">Specimen not found</div>
         </div>
       </div>
     )
@@ -367,7 +367,7 @@ export default function SpecimenDetail() {
 
                     <div className="flex flex-wrap items-center gap-1.5 mb-2">
                       <span
-                        className={`px-1.5 py-0.5 text-xs font-medium rounded ${container.remainingQuantity > 0 ? 'bg-app-trend-up/10 text-app-trend-up' : 'bg-app-trend-down/10 text-app-trend-down'}`}
+                        className={`px-1.5 py-0.5 text-xs font-medium rounded ${container.remainingQuantity > 0 ? 'bg-app-trend-up/10 text-app-success-text' : 'bg-app-trend-down/10 text-app-danger-text'}`}
                       >
                         {container.remainingQuantity > 0 ? 'In Use' : 'Exhausted'}
                       </span>

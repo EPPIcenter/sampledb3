@@ -31,12 +31,12 @@ export default function ExportModalCsvUploadSection({
           date_to (optional)
         </p>
         {csvError && (
-          <div className="mt-2 p-2 bg-app-trend-down/10 border border-app-trend-down rounded text-app-trend-down text-sm">
+          <div className="mt-2 p-2 bg-app-trend-down/10 border border-app-trend-down rounded text-app-danger-text text-sm">
             {csvError}
           </div>
         )}
         {csvDataLength > 0 && (
-          <div className="mt-2 p-2 bg-app-trend-up/10 border border-app-trend-up rounded text-app-trend-up text-sm">
+          <div className="mt-2 p-2 bg-app-trend-up/10 border border-app-trend-up rounded text-app-success-text text-sm">
             Successfully parsed {csvDataLength} subject{csvDataLength !== 1 ? 's' : ''}
           </div>
         )}

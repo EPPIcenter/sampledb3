@@ -1,6 +1,6 @@
 /**
  * Settings page – "Modern precision lab" theme
- * Scoped to .settings-page. Uses app design tokens (see tokens.css).
+ * Scoped to .settings-page. Uses app design tokens (from @eppicenter/ui).
  */
 
 .settings-page {
@@ -72,7 +72,7 @@
 
 .settings-page .settings-nav-category.settings-nav-category-active {
   background: rgb(var(--app-accent-muted));
-  color: rgb(var(--app-accent-hover));
+  color: rgb(var(--app-accent-on-tint));
 }
 
 .settings-page .settings-nav-category:focus-visible {
@@ -93,7 +93,7 @@
 
 .settings-page .settings-nav-section.settings-nav-section-active {
   background: rgb(var(--app-accent-muted));
-  color: rgb(var(--app-accent-hover));
+  color: rgb(var(--app-accent-on-tint));
   border-left: 2px solid rgb(var(--app-accent));
 }
 
@@ -131,7 +131,7 @@
 /* Primary submit button (forms) */
 .settings-page form button[type="submit"]:not(:disabled) {
   background: rgb(var(--app-accent));
-  color: white;
+  color: rgb(var(--app-on-accent));
   border: none;
   transition: background 0.15s ease;
 }
@@ -234,7 +234,7 @@
 .settings-page .bg-blue-100.text-blue-600,
 .settings-page .hover\:bg-blue-200:hover {
   background-color: rgb(var(--app-accent-muted));
-  color: rgb(var(--app-accent-hover));
+  color: rgb(var(--app-accent-on-tint));
 }
 
 .settings-page .focus\:ring-blue-500:focus,
@@ -247,13 +247,13 @@
 .settings-page .settings-alert-error {
   background: rgb(var(--app-trend-down) / 0.1);
   border: 1px solid rgb(var(--app-trend-down) / 0.4);
-  color: rgb(var(--app-trend-down));
+  color: rgb(var(--app-danger-text));
 }
 
 .settings-page .settings-alert-success {
   background: rgb(var(--app-trend-up) / 0.1);
   border: 1px solid rgb(var(--app-trend-up) / 0.4);
-  color: rgb(var(--app-trend-up));
+  color: rgb(var(--app-success-text));
 }
 
 /* StatCard / StatChart number styling */

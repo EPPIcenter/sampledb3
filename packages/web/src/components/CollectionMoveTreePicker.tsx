@@ -195,13 +195,13 @@ export default function CollectionMoveTreePicker({
   const getCollectionTypeBadgeColor = useCallback((type: string) => {
     switch (type) {
       case 'micronix_plate':
-        return 'bg-app-accent-muted text-app-accent-hover'
+        return 'bg-app-accent-muted text-app-accent-on-tint'
       case 'cryovial_box':
-        return 'bg-app-trend-up/10 text-app-trend-up'
+        return 'bg-app-trend-up/10 text-app-success-text'
       case 'box':
         return 'bg-purple-100 text-purple-800'
       case 'bag':
-        return 'bg-orange-100 text-orange-800'
+        return 'bg-app-standard/12 text-app-warning-text'
       default:
         return 'bg-app-surface text-app-text-muted'
     }
@@ -293,7 +293,7 @@ export default function CollectionMoveTreePicker({
               }}
               className={`flex-shrink-0 text-xs px-3 py-2 min-h-[44px] rounded-lg font-medium transition-colors ${
                 allSelectedAtLocation
-                  ? 'bg-app-accent-muted text-app-accent-hover hover:bg-app-accent-muted/80'
+                  ? 'bg-app-accent-muted text-app-accent-on-tint hover:bg-app-accent-muted/80'
                   : 'bg-app-surface text-app-text-muted hover:bg-app-border'
               }`}
             >

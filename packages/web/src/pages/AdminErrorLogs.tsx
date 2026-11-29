@@ -157,11 +157,11 @@ export default function AdminErrorLogs() {
   const getLevelColor = (level: string) => {
     switch (level) {
       case 'error':
-        return 'bg-app-trend-down/10 text-app-trend-down border-app-trend-down'
+        return 'bg-app-trend-down/10 text-app-danger-text border-app-trend-down'
       case 'warning':
-        return 'bg-yellow-100 text-yellow-800 border-yellow-300'
+        return 'bg-app-standard/12 text-app-warning-text border-app-standard/30'
       case 'info':
-        return 'bg-app-accent-muted text-app-accent-hover border-app-accent/50'
+        return 'bg-app-accent-muted text-app-accent-on-tint border-app-accent/50'
       default:
         return 'bg-app-surface text-app-text border-app-border'
     }
@@ -214,7 +214,7 @@ export default function AdminErrorLogs() {
 
         {mutationError && (
           <div className="mb-4 rounded-lg bg-app-trend-down/10 border border-app-trend-down p-3">
-            <p className="text-sm text-app-trend-down">{mutationError}</p>
+            <p className="text-sm text-app-danger-text">{mutationError}</p>
           </div>
         )}
 
@@ -339,11 +339,11 @@ export default function AdminErrorLogs() {
                       </td>
                       <td className="px-4 py-3 whitespace-nowrap">
                         {log.resolved ? (
-                          <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-app-trend-up/10 text-app-trend-up border border-green-300">
+                          <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-app-trend-up/10 text-app-success-text border border-app-trend-up/30">
                             Resolved
                           </span>
                         ) : (
-                          <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-app-trend-down/10 text-app-trend-down border border-app-trend-down">
+                          <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-app-trend-down/10 text-app-danger-text border border-app-trend-down">
                             Unresolved
                           </span>
                         )}
@@ -359,7 +359,7 @@ export default function AdminErrorLogs() {
                           {!log.resolved && (
                             <button
                               onClick={() => handleResolve(log.id)}
-                              className="text-app-trend-up hover:text-app-text"
+                              className="text-app-success-text hover:text-app-text"
                             >
                               Resolve
                             </button>
@@ -456,12 +456,12 @@ export default function AdminErrorLogs() {
                     <label className="block text-sm font-medium text-app-text">Status</label>
                     <p className="mt-1">
                       {selectedLog.resolved ? (
-                        <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-app-trend-up/10 text-app-trend-up border border-green-300">
+                        <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-app-trend-up/10 text-app-success-text border border-app-trend-up/30">
                           Resolved
                           {selectedLog.resolvedAt && ` on ${formatDate(selectedLog.resolvedAt)}`}
                         </span>
                       ) : (
-                        <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-app-trend-down/10 text-app-trend-down border border-app-trend-down">
+                        <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-app-trend-down/10 text-app-danger-text border border-app-trend-down">
                           Unresolved
                         </span>
                       )}
@@ -603,7 +603,7 @@ export default function AdminErrorLogs() {
                   handleCleanup(days)
                 }}
                 disabled={cleanupLoading}
-                className="px-4 py-2 bg-app-trend-down text-white rounded-lg hover:opacity-90 transition-colors disabled:opacity-50"
+                className="px-4 py-2 bg-app-danger text-app-on-danger rounded-lg hover:bg-app-danger-hover transition-colors disabled:opacity-50"
               >
                 {cleanupLoading ? 'Cleaning up...' : 'Cleanup'}
               </button>

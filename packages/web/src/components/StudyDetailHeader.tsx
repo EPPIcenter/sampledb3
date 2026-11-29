@@ -102,7 +102,7 @@ export default function StudyDetailHeader({
           <button
             type="button"
             onClick={onCreateSubject}
-            className="px-4 py-2 text-white rounded-lg font-medium transition-colors"
+            className="px-4 py-2 text-app-on-accent rounded-lg font-medium transition-colors"
             style={{ backgroundColor: 'rgb(var(--app-accent))' }}
           >
             Create Subject
@@ -111,7 +111,7 @@ export default function StudyDetailHeader({
         <button
           type="button"
           onClick={onExport}
-          className="px-4 py-2 text-white rounded-lg font-medium transition-colors"
+          className="px-4 py-2 text-app-on-accent rounded-lg font-medium transition-colors"
           style={{ backgroundColor: 'rgb(var(--app-accent))' }}
         >
           Export Data
@@ -179,7 +179,7 @@ export default function StudyDetailHeader({
           <button
             type="button"
             onClick={onDelete}
-            className="px-4 py-2 border-2 border-app-trend-down text-app-trend-down rounded-lg hover:bg-app-trend-down/10 font-medium"
+            className="px-4 py-2 border-2 border-app-trend-down text-app-danger-text rounded-lg hover:bg-app-trend-down/10 font-medium"
           >
             Delete study
           </button>

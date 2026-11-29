@@ -1,6 +1,6 @@
 /**
  * Storage / Containers & Collections pages – "Modern precision lab" theme
- * Scoped to .storage-page. Uses app design tokens (see tokens.css).
+ * Scoped to .storage-page. Uses app design tokens (from @eppicenter/ui).
  */
 
 .storage-page {
@@ -175,7 +175,7 @@
   border-radius: 0.5rem;
   font-weight: 500;
   background: rgb(var(--app-accent));
-  color: white;
+  color: rgb(var(--app-on-accent));
   border: none;
   cursor: pointer;
   transition: background 0.15s ease;
@@ -204,7 +204,7 @@
 /* Collection-type badges: lab-friendly palette */
 .storage-page .storage-badge-plate {
   background: rgb(var(--app-accent-muted));
-  color: rgb(var(--app-accent-hover));
+  color: rgb(var(--app-accent-on-tint));
   font-size: 0.75rem;
   font-weight: 500;
   padding: 0.125rem 0.5rem;
@@ -221,8 +221,8 @@
 }
 
 .storage-page .storage-badge-box {
-  background: rgb(var(--app-trend-up) / 0.15);
-  color: rgb(var(--app-trend-up));
+  background: rgb(var(--app-trend-up) / 0.1);
+  color: rgb(var(--app-success-text));
   font-size: 0.75rem;
   font-weight: 500;
   padding: 0.125rem 0.5rem;
@@ -231,7 +231,7 @@
 
 .storage-page .storage-badge-bag {
   background: rgb(var(--app-standard-muted));
-  color: rgb(var(--app-standard));
+  color: rgb(var(--app-warning-text));
   font-size: 0.75rem;
   font-weight: 500;
   padding: 0.125rem 0.5rem;
@@ -350,7 +350,7 @@
 
 .storage-page .storage-step-item--active .storage-step-item__circle {
   background: rgb(var(--app-accent));
-  color: white;
+  color: rgb(var(--app-on-accent));
 }
 
 .storage-page .storage-step-connector {
@@ -435,10 +435,6 @@
 
 .storage-page .bg-blue-100.text-blue-800 {
   background-color: rgb(var(--app-accent-muted));
-  color: rgb(var(--app-accent-hover));
-}
-
-/* File input "Choose file" button: high-contrast text on teal-100 (accent-muted) */
-.storage-page .file-input-accent::file-selector-button {
   color: rgb(var(--app-accent-on-tint));
 }
+

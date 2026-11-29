@@ -1,6 +1,6 @@
 /**
  * Admin pages – "Modern precision lab" theme
- * Scoped to .admin-page. Uses app design tokens (see tokens.css).
+ * Scoped to .admin-page. Uses app design tokens (from @eppicenter/ui).
  */
 
 .admin-page {
@@ -56,7 +56,7 @@
 
 .admin-modal-overlay .admin-btn-primary {
   background: rgb(var(--app-accent));
-  color: white;
+  color: rgb(var(--app-on-accent));
   font-weight: 500;
   transition: background-color 0.15s ease;
   border: none;
@@ -119,7 +119,7 @@
 /* Primary button */
 .admin-page .admin-btn-primary {
   background: rgb(var(--app-accent));
-  color: white;
+  color: rgb(var(--app-on-accent));
   font-weight: 500;
   transition: background-color 0.15s ease;
   border: none;

@@ -268,7 +268,7 @@ export default function CSVUploadStep({
               <button
                 type="button"
                 onClick={downloadTemplate}
-                className="px-3 py-1 text-sm bg-app-accent text-white rounded hover:bg-app-accent-hover"
+                className="px-3 py-1 text-sm bg-app-accent text-app-on-accent rounded hover:bg-app-accent-hover"
               >
                 Download Template
               </button>
@@ -305,7 +305,7 @@ export default function CSVUploadStep({
                   <button
                     type="button"
                     onClick={() => removeFile(index)}
-                    className="text-app-trend-down hover:text-app-trend-down/80"
+                    className="text-app-danger-text hover:text-app-danger-text/80"
                   >
                     Remove
                   </button>
@@ -313,8 +313,8 @@ export default function CSVUploadStep({
 
                 {file.errors.length > 0 && (
                   <div className="mt-2 bg-app-trend-down/10 border border-app-trend-down rounded p-2">
-                    <p className="text-xs font-semibold text-app-trend-down mb-1">Validation Errors:</p>
-                    <ul className="text-xs text-app-trend-down space-y-1">
+                    <p className="text-xs font-semibold text-app-danger-text mb-1">Validation Errors:</p>
+                    <ul className="text-xs text-app-danger-text space-y-1">
                       {file.errors.slice(0, 5).map((error, i) => (
                         <li key={i}>
                           Row {error.row}: {error.error}
@@ -328,7 +328,7 @@ export default function CSVUploadStep({
                 )}
 
                 {file.errors.length === 0 && (
-                  <div className="mt-2 text-xs text-app-trend-up">
+                  <div className="mt-2 text-xs text-app-success-text">
                     ✓ File parsed successfully
                   </div>
                 )}
@@ -375,7 +375,7 @@ export default function CSVUploadStep({
             csvFiles.some(f => f.errors.length > 0) ||
             (showProductionDateField && !batchInfo.productionDate)
           }
-          className="px-4 py-2 bg-app-accent text-white rounded-lg hover:bg-app-accent-hover disabled:opacity-50 disabled:cursor-not-allowed"
+          className="px-4 py-2 bg-app-accent text-app-on-accent rounded-lg hover:bg-app-accent-hover disabled:opacity-50 disabled:cursor-not-allowed"
         >
           Next: Configure Containers
         </button>

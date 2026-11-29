@@ -135,7 +135,7 @@ export default function ReferenceDataTable<T extends { id: number }>({
                       </button>
                       <button
                         onClick={() => setPendingDelete(item)}
-                        className="text-app-trend-down hover:opacity-90"
+                        className="text-app-danger-text hover:opacity-90"
                       >
                         Delete
                       </button>

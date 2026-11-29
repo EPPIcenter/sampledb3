@@ -26,7 +26,7 @@ export default function ExportModalResultSummary({
       >
         <div className="flex items-center gap-2">
           <svg
-            className={`w-5 h-5 text-app-trend-up transition-transform duration-300 ${expanded ? 'rotate-0' : 'rotate-180'}`}
+            className={`w-5 h-5 text-app-success-text transition-transform duration-300 ${expanded ? 'rotate-0' : 'rotate-180'}`}
             fill="none"
             viewBox="0 0 24 24"
             stroke="currentColor"
@@ -82,12 +82,12 @@ export default function ExportModalResultSummary({
 
           {exportSummary.subjects_no_results.length > 0 && (
             <div>
-              <h4 className="text-sm font-medium text-app-standard mb-2">
+              <h4 className="text-sm font-medium text-app-warning-text mb-2">
                 Subjects with No Results ({exportSummary.subjects_no_results.length})
               </h4>
               <div className="max-h-32 overflow-y-auto border border-app-standard/50 rounded p-2 bg-app-standard-muted/50">
                 {exportSummary.subjects_no_results.map((name, idx) => (
-                  <div key={idx} className="text-sm text-app-standard py-1">
+                  <div key={idx} className="text-sm text-app-warning-text py-1">
                     {name}
                   </div>
                 ))}
@@ -97,12 +97,12 @@ export default function ExportModalResultSummary({
 
           {exportSummary.subjects_not_found.length > 0 && (
             <div>
-              <h4 className="text-sm font-medium text-app-trend-down mb-2">
+              <h4 className="text-sm font-medium text-app-danger-text mb-2">
                 Subjects Not Found ({exportSummary.subjects_not_found.length})
               </h4>
               <div className="max-h-32 overflow-y-auto border border-app-trend-down/50 rounded p-2 bg-app-card">
                 {exportSummary.subjects_not_found.map((name, idx) => (
-                  <div key={idx} className="text-sm text-app-trend-down py-1">
+                  <div key={idx} className="text-sm text-app-danger-text py-1">
                     {name}
                   </div>
                 ))}
@@ -112,10 +112,10 @@ export default function ExportModalResultSummary({
 
           {exportSummary.errors && exportSummary.errors.length > 0 && (
             <div>
-              <h4 className="text-sm font-medium text-app-trend-down mb-2">Errors</h4>
+              <h4 className="text-sm font-medium text-app-danger-text mb-2">Errors</h4>
               <div className="border border-app-trend-down/50 rounded p-2 bg-app-card">
                 {exportSummary.errors.map((error, idx) => (
-                  <div key={idx} className="text-sm text-app-trend-down py-1">
+                  <div key={idx} className="text-sm text-app-danger-text py-1">
                     {error}
                   </div>
                 ))}

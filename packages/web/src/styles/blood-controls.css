@@ -1,6 +1,6 @@
 /**
  * Blood Controls pages – "Modern precision lab" theme
- * Scoped to .blood-controls-page. Uses app design tokens (see tokens.css).
+ * Scoped to .blood-controls-page. Uses app design tokens (from @eppicenter/ui).
  */
 
 .blood-controls-page {
@@ -163,7 +163,7 @@
 /* Strain pill selected state */
 .blood-controls-page .blood-controls-pill-selected {
   background: rgb(var(--app-accent));
-  color: white;
+  color: rgb(var(--app-on-accent));
   border-color: rgb(var(--app-accent));
 }
 
@@ -183,7 +183,7 @@
   border-radius: 0.5rem;
   font-weight: 500;
   background: rgb(var(--app-accent));
-  color: white;
+  color: rgb(var(--app-on-accent));
   border: none;
   cursor: pointer;
   transition: background 0.15s ease;
@@ -213,15 +213,15 @@
   padding: 0.5rem 1rem;
   border-radius: 0.5rem;
   font-weight: 500;
-  background: rgb(var(--app-trend-down));
-  color: white;
+  background: rgb(var(--app-danger));
+  color: rgb(var(--app-on-danger));
   border: none;
   cursor: pointer;
-  transition: opacity 0.15s ease;
+  transition: background-color 0.15s ease;
 }
 
 .blood-controls-page .blood-controls-btn-danger:hover:not(:disabled) {
-  opacity: 0.9;
+  background: rgb(var(--app-danger-hover));
 }
 
 .blood-controls-page .blood-controls-btn-danger:disabled {
@@ -311,7 +311,7 @@
 /* ControlDefinitionForm when used inside blood-controls-page: primary/submit and secondary/cancel */
 .blood-controls-page form .flex.justify-end button[type="submit"] {
   background: rgb(var(--app-accent));
-  color: white;
+  color: rgb(var(--app-on-accent));
   border: none;
 }
 
@@ -430,7 +430,7 @@
 
 .blood-controls-modal-overlay .blood-controls-modal-panel form .flex.justify-end button[type="submit"] {
   background: rgb(var(--app-accent));
-  color: white;
+  color: rgb(var(--app-on-accent));
   border: none;
 }
 

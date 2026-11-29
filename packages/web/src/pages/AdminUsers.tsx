@@ -346,8 +346,8 @@ export default function AdminUsers() {
           {mutationError && (
             <div className="mb-4 bg-app-trend-down/10 border border-app-trend-down rounded-lg p-4">
               <div className="flex items-center justify-between">
-                <p className="text-app-trend-down">{mutationError}</p>
-                <button onClick={() => setMutationError(null)} className="text-app-trend-down hover:text-app-trend-down">
+                <p className="text-app-danger-text">{mutationError}</p>
+                <button onClick={() => setMutationError(null)} className="text-app-danger-text hover:text-app-danger-text">
                   <svg className="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
                   </svg>
@@ -420,12 +420,12 @@ export default function AdminUsers() {
                     <div className="flex items-center">
                       <div className="text-sm font-medium dashboard-stat-value">{user.name}</div>
                       {user.deletedAt && (
-                        <span className="ml-2 px-2 py-1 text-xs bg-app-trend-down/10 text-app-trend-down rounded">
+                        <span className="ml-2 px-2 py-1 text-xs bg-app-trend-down/10 text-app-danger-text rounded">
                           Deleted
                         </span>
                       )}
                       {!user.deletedAt && !user.approvedAt && (
-                        <span className="ml-2 px-2 py-1 text-xs bg-amber-100 text-amber-800 rounded">
+                        <span className="ml-2 px-2 py-1 text-xs bg-app-standard/12 text-app-warning-text rounded">
                           Pending
                         </span>
                       )}
@@ -440,7 +440,7 @@ export default function AdminUsers() {
                         user.role === 'admin'
                           ? 'bg-purple-100 text-purple-800'
                           : user.role === 'member'
-                          ? 'bg-app-accent-muted text-app-accent-hover'
+                          ? 'bg-app-accent-muted text-app-accent-on-tint'
                           : 'bg-app-surface text-app-text'
                       }`}
                     >
@@ -449,9 +449,9 @@ export default function AdminUsers() {
                   </td>
                   <td className="px-6 py-4 whitespace-nowrap">
                     {user.approvedAt ? (
-                      <span className="text-sm text-app-trend-up">Approved</span>
+                      <span className="text-sm text-app-success-text">Approved</span>
                     ) : (
-                      <span className="text-sm text-amber-600">Pending</span>
+                      <span className="text-sm text-app-warning-text">Pending</span>
                     )}
                   </td>
                   <td className="px-6 py-4 whitespace-nowrap text-sm dashboard-stat-muted">
@@ -469,7 +469,7 @@ export default function AdminUsers() {
                       {user.deletedAt ? (
                         <button
                           onClick={() => handleRestore(user)}
-                          className="text-app-trend-up hover:text-app-text flex items-center gap-1"
+                          className="text-app-success-text hover:text-app-text flex items-center gap-1"
                           title="Restore user"
                         >
                           <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -481,7 +481,7 @@ export default function AdminUsers() {
                           {!user.approvedAt && (
                             <button
                               onClick={() => handleApprove(user)}
-                              className="text-app-trend-up hover:text-app-text"
+                              className="text-app-success-text hover:text-app-text"
                               title="Approve user"
                             >
                               <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -510,7 +510,7 @@ export default function AdminUsers() {
                           </button>
                           <button
                             onClick={() => openPasswordModal(user)}
-                            className="text-yellow-600 hover:text-yellow-900"
+                            className="text-app-warning-text hover:text-app-text"
                             title="Reset password"
                           >
                             <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -519,7 +519,7 @@ export default function AdminUsers() {
                           </button>
                           <button
                             onClick={() => openDeleteModal(user)}
-                            className="text-app-trend-down hover:text-app-trend-down"
+                            className="text-app-danger-text hover:text-app-danger-text"
                             title="Delete user"
                           >
                             <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -739,7 +739,7 @@ export default function AdminUsers() {
                 <button
                   onClick={handleDelete}
                   disabled={modalPending}
-                  className="flex-1 px-4 py-2 bg-app-trend-down text-white rounded-lg hover:opacity-90 disabled:opacity-50"
+                  className="flex-1 px-4 py-2 bg-app-danger text-app-on-danger rounded-lg hover:bg-app-danger-hover disabled:opacity-50"
                 >
                   Delete
                 </button>
@@ -874,7 +874,7 @@ export default function AdminUsers() {
                           <button
                             onClick={() => handleRevokeSession(session.id)}
                             disabled={modalPending}
-                            className="px-3 py-1 text-sm bg-app-trend-down text-white rounded hover:opacity-90 disabled:opacity-50"
+                            className="px-3 py-1 text-sm bg-app-danger text-app-on-danger rounded hover:bg-app-danger-hover disabled:opacity-50"
                           >
                             Revoke
                           </button>
@@ -931,7 +931,7 @@ export default function AdminUsers() {
                             type="button"
                             onClick={() => void handleDisconnectConnectedApp(app.id)}
                             disabled={modalPending}
-                            className="px-3 py-1 text-sm bg-app-trend-down text-white rounded hover:opacity-90 disabled:opacity-50"
+                            className="px-3 py-1 text-sm bg-app-danger text-app-on-danger rounded hover:bg-app-danger-hover disabled:opacity-50"
                           >
                             Disconnect
                           </button>
@@ -971,7 +971,7 @@ function apiErrorMessage(err: unknown, fallback: string): string {
 function ModalError({ message }: { message: string | null }) {
   if (!message) return null
   return (
-    <div role="alert" className="mb-4 bg-app-trend-down/10 border border-app-trend-down rounded-lg p-3 text-app-trend-down">
+    <div role="alert" className="mb-4 bg-app-trend-down/10 border border-app-trend-down rounded-lg p-3 text-app-danger-text">
       {message}
     </div>
   )

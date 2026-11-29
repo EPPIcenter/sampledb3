@@ -1,6 +1,6 @@
 /**
  * Statistics page – "Modern precision lab" theme
- * Scoped to .statistics-page. Uses app design tokens (see tokens.css).
+ * Scoped to .statistics-page. Uses app design tokens (from @eppicenter/ui).
  */
 
 .statistics-page {
@@ -72,7 +72,7 @@
 
 .statistics-page .statistics-btn-primary {
   background: rgb(var(--app-accent));
-  color: white;
+  color: rgb(var(--app-on-accent));
   font-weight: 500;
   transition: background-color 0.15s ease;
 }
@@ -88,7 +88,7 @@
 
 .statistics-page .statistics-badge {
   background: rgb(var(--app-accent-muted));
-  color: rgb(var(--app-accent-hover));
+  color: rgb(var(--app-accent-on-tint));
   font-weight: 500;
 }
 

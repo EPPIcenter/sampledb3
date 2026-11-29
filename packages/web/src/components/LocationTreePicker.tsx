@@ -238,7 +238,7 @@ export default function LocationTreePicker({ selected, onChange, filterCollectio
                     <span className="text-xs text-app-text-muted italic">(cannot contain collections)</span>
                   )}
                   {locSelected && (
-                    <span className="inline-flex items-center px-1.5 py-0.5 rounded text-xs font-medium bg-app-accent text-white">
+                    <span className="inline-flex items-center px-1.5 py-0.5 rounded text-xs font-medium bg-app-accent text-app-on-accent">
                       Selected
                     </span>
                   )}
@@ -272,7 +272,7 @@ export default function LocationTreePicker({ selected, onChange, filterCollectio
                     <span className="text-xs text-app-text-muted italic">(cannot contain collections)</span>
                   )}
                   {locSelected && (
-                    <span className="inline-flex items-center px-1.5 py-0.5 rounded text-xs font-medium bg-app-accent text-white">
+                    <span className="inline-flex items-center px-1.5 py-0.5 rounded text-xs font-medium bg-app-accent text-app-on-accent">
                       Selected
                     </span>
                   )}
@@ -294,7 +294,7 @@ export default function LocationTreePicker({ selected, onChange, filterCollectio
               }}
               className={`flex-shrink-0 px-3 py-2 min-h-[44px] text-sm font-medium rounded-lg transition-colors ${
                 locSelected
-                  ? 'bg-app-accent text-white hover:bg-app-accent-hover'
+                  ? 'bg-app-accent text-app-on-accent hover:bg-app-accent-hover'
                   : 'bg-app-surface text-app-text-muted hover:bg-app-border'
               }`}
             >
@@ -427,7 +427,7 @@ export default function LocationTreePicker({ selected, onChange, filterCollectio
                   {selected.map((sel, index) => (
                     <span
                       key={index}
-                      className="inline-flex items-center px-2 py-1 rounded-md bg-app-accent-muted text-app-accent-hover text-xs font-medium"
+                      className="inline-flex items-center px-2 py-1 rounded-md bg-app-accent-muted text-app-accent-on-tint text-xs font-medium"
                     >
                       {sel.path}
                       {sel.effectiveStorageTypeName ? ` (${sel.effectiveStorageTypeName})` : ''}
@@ -462,7 +462,7 @@ export default function LocationTreePicker({ selected, onChange, filterCollectio
               <button
                 type="button"
                 onClick={() => setOpen(false)}
-                className="px-4 py-2 bg-app-accent text-white rounded-lg hover:bg-app-accent-hover font-medium"
+                className="px-4 py-2 bg-app-accent text-app-on-accent rounded-lg hover:bg-app-accent-hover font-medium"
               >
                 Done
               </button>

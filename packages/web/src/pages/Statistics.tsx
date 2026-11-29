@@ -306,7 +306,7 @@ export default function Statistics() {
           </div>
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-8">
             {Array.from({ length: 4 }).map((_, i) => (
-              <SkeletonCard key={i} height="h-24" className="statistics-card border border-slate-200" />
+              <SkeletonCard key={i} height="h-24" className="statistics-card border border-app-border" />
             ))}
           </div>
           <div className="text-center py-8" style={{ color: 'rgb(var(--app-text-muted))' }}>
@@ -510,7 +510,7 @@ export default function Statistics() {
                   <button
                     type="button"
                     onClick={() => setHistogramMinDate('2000-01-01')}
-                    className="text-sm px-3 py-1.5 rounded border transition-colors hover:bg-slate-100"
+                    className="text-sm px-3 py-1.5 rounded border transition-colors hover:bg-app-surface"
                     style={{ borderColor: 'rgb(var(--app-border))', color: 'rgb(var(--app-text-muted))' }}
                   >
                     Reset

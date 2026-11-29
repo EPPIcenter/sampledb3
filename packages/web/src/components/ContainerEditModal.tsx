@@ -229,7 +229,7 @@ function ContainerEditModalForm({
             </div>
 
             {error && (
-              <div className="mb-4 bg-app-trend-down/10 border border-app-trend-down text-app-trend-down px-4 py-3 rounded">
+              <div className="mb-4 bg-app-trend-down/10 border border-app-trend-down text-app-danger-text px-4 py-3 rounded">
                 {error}
               </div>
             )}
@@ -241,7 +241,7 @@ function ContainerEditModalForm({
                   <label htmlFor="barcode" className="block text-sm font-medium text-app-text mb-1">
                     Barcode
                     {container.containerType === 'micronix_tube' && (
-                      <span className="text-app-trend-down text-xs font-normal ml-1">(required)</span>
+                      <span className="text-app-danger-text text-xs font-normal ml-1">(required)</span>
                     )}
                   </label>
                   <input
@@ -403,7 +403,7 @@ function ContainerEditModalForm({
                 <button
                   type="submit"
                   disabled={loading}
-                  className="px-4 py-2 text-sm font-medium text-white bg-app-accent border border-transparent rounded-md hover:bg-app-accent-hover focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-app-accent disabled:opacity-50"
+                  className="px-4 py-2 text-sm font-medium text-app-on-accent bg-app-accent border border-transparent rounded-md hover:bg-app-accent-hover focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-app-accent disabled:opacity-50"
                 >
                   {loading ? (
                     <span className="flex items-center gap-2">

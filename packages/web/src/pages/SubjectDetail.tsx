@@ -96,7 +96,7 @@ export default function SubjectDetail() {
     return (
       <div className="subject-specimen-page">
         <div className="container mx-auto px-4 py-8 relative z-[1]">
-          <div className="text-center py-8 text-app-trend-down">Subject not found</div>
+          <div className="text-center py-8 text-app-danger-text">Subject not found</div>
         </div>
       </div>
     )

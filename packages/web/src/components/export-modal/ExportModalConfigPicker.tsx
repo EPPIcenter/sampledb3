@@ -136,7 +136,7 @@ export default function ExportModalConfigPicker({
                     </span>
                     {config.isDefault && (
                       <span
-                        className="px-1.5 py-0.5 text-[10px] font-medium bg-app-accent-muted text-app-accent-hover rounded flex-shrink-0"
+                        className="px-1.5 py-0.5 text-[10px] font-medium bg-app-accent-muted text-app-accent-on-tint rounded flex-shrink-0"
                         aria-label="Default configuration"
                       >
                         Default
@@ -145,7 +145,7 @@ export default function ExportModalConfigPicker({
                     <span
                       className={`px-1.5 py-0.5 text-[10px] font-medium rounded flex-shrink-0 ${
                         config.source === 'personal'
-                          ? 'bg-app-accent-muted text-app-accent-hover'
+                          ? 'bg-app-accent-muted text-app-accent-on-tint'
                           : 'bg-app-surface text-app-text-muted'
                       }`}
                       aria-label={config.source === 'personal' ? 'Personal configuration' : 'Shared configuration'}

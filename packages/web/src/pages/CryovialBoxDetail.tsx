@@ -22,15 +22,6 @@ import { gridAxes } from '@sampledb/contract'
 import CollectionDeleteButton from '../components/CollectionDeleteButton'
 import '../styles/storage.css'
 
-function statusColor(name: string): string {
-  const key = name.toLowerCase()
-  if (key.includes('active') || key.includes('in use') || key.includes('in-use')) return 'bg-app-trend-up/100'
-  if (key.includes('used')) return 'bg-app-accent-muted0'
-  if (key.includes('archived')) return 'bg-yellow-500'
-  if (key.includes('discard') || key.includes('destroy')) return 'bg-app-trend-down/100'
-  return 'bg-gray-400'
-}
-
 export default function CryovialBoxDetail() {
   const { id } = useParams<{ id: string }>()
   const navigate = useNavigate()
@@ -174,7 +165,7 @@ export default function CryovialBoxDetail() {
     return (
       <div className="storage-page">
         <div className="container mx-auto px-4 py-8 relative z-10">
-          <div className="text-center py-8 text-app-trend-down">Cryovial box not found</div>
+          <div className="text-center py-8 text-app-danger-text">Cryovial box not found</div>
         </div>
       </div>
     )

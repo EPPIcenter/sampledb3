@@ -201,7 +201,7 @@ export default function StatisticsFilter({ filters, onChange, onSubmit, isLoadin
           >
             <span>Filters</span>
             {hasActiveFilters && (
-              <span className="ml-2 px-2 py-1 text-xs font-medium bg-app-accent-muted text-app-accent-hover rounded">
+              <span className="ml-2 px-2 py-1 text-xs font-medium bg-app-accent-muted text-app-accent-on-tint rounded">
                 {Object.keys(localFilters).length}
               </span>
             )}
@@ -524,7 +524,7 @@ export default function StatisticsFilter({ filters, onChange, onSubmit, isLoadin
           <div className="flex items-center justify-between pt-4 border-t border-app-border">
             <div className="text-sm text-app-text-muted">
               {hasChanges && (
-                <span className="text-amber-600">You have unsaved filter changes</span>
+                <span className="text-app-warning-text">You have unsaved filter changes</span>
               )}
               {!hasChanges && hasActiveFilters && (
                 <span>Filters applied</span>
@@ -545,7 +545,7 @@ export default function StatisticsFilter({ filters, onChange, onSubmit, isLoadin
                 type="button"
                 onClick={handleSubmit}
                 disabled={isLoading || !hasChanges}
-                className="px-6 py-2 text-sm font-medium text-white bg-app-accent border border-transparent rounded-md hover:bg-app-accent-hover focus:outline-none focus:ring-2 focus:ring-app-accent focus:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2"
+                className="px-6 py-2 text-sm font-medium text-app-on-accent bg-app-accent border border-transparent rounded-md hover:bg-app-accent-hover focus:outline-none focus:ring-2 focus:ring-app-accent focus:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2"
               >
                 {isLoading ? (
                   <>

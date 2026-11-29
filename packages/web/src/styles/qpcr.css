@@ -1,6 +1,6 @@
 /**
  * qPCR experiment UI – "Precision lab" theme
- * Scoped to .qpcr-theme wrapper on list, new, and detail pages. Uses app design tokens (see tokens.css).
+ * Scoped to .qpcr-theme wrapper on list, new, and detail pages. Uses app design tokens (from @eppicenter/ui).
  */
 
 .qpcr-theme {
@@ -59,7 +59,7 @@
   padding: 0.625rem 1rem;
   border-radius: 0.5rem;
   font-weight: 500;
-  color: white;
+  color: rgb(var(--app-on-accent));
   background-color: rgb(var(--app-accent));
   transition: background-color 0.15s;
 }
@@ -99,7 +99,7 @@
   font-weight: 500;
   border: 1px solid rgb(var(--app-trend-down) / 0.5);
   background: rgb(var(--app-card));
-  color: rgb(var(--app-trend-down));
+  color: rgb(var(--app-danger-text));
   transition: background-color 0.15s;
 }
 .qpcr-theme .qpcr-btn-danger:hover {
@@ -118,7 +118,7 @@
   padding: 0.125rem 0.625rem;
   font-size: 0.75rem;
   font-weight: 500;
-  color: rgb(var(--app-standard));
+  color: rgb(var(--app-warning-text));
 }
 .qpcr-theme .qpcr-pill-template {
   display: inline-flex;
@@ -128,17 +128,17 @@
   padding: 0.125rem 0.625rem;
   font-size: 0.75rem;
   font-weight: 500;
-  color: rgb(var(--app-accent-hover));
+  color: rgb(var(--app-accent-on-tint));
 }
 .qpcr-theme .qpcr-pill-results {
   display: inline-flex;
   align-items: center;
   border-radius: 9999px;
-  background: rgb(var(--app-trend-up) / 0.15);
+  background: rgb(var(--app-trend-up) / 0.1);
   padding: 0.125rem 0.625rem;
   font-size: 0.75rem;
   font-weight: 500;
-  color: rgb(var(--app-trend-up));
+  color: rgb(var(--app-success-text));
 }
 
 /* Fallback pill for unknown status */
