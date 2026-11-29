@@ -15,6 +15,7 @@ import { createAuthMiddleware } from '../middleware/auth'
 import { handleRouteError } from '../lib/error-handler'
 import { parseStoredTimestamp } from '../lib/datetime'
 import { resolveSpecimenSources } from '../lib/specimens/provenance'
+import { registerActivityRedactionRoutes } from './activity-redaction'
 
 /** Upper bound for GET /activity/recent?limit=. */
 const MAX_RECENT_ACTIVITY = 50
@@ -205,6 +206,8 @@ export function createActivityRoutes(database: Database): Hono {
     return handleRouteError(error, c)
   }
 })
+
+  registerActivityRedactionRoutes(activity, database)
 
   return activity
 }
