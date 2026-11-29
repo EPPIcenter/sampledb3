@@ -194,4 +194,42 @@ describe('Activity query plans (S1)', () => {
     expect(history.events.map((e) => e.id)).toEqual([recorded.eventId])
     expect(history.events[0]?.relations).toEqual(['primary'])
   })
+
+  it('preserves target.label on the wire when targetType is null (Spec 1)', async () => {
+    const unknownLogin = await recordActivity(db, {
+      action: 'auth.login_failed',
+      outcome: 'failed',
+      targetType: null,
+      targetId: null,
+      targetLabel: 'Unknown account',
+      summary: { reason: 'unknown_account', unknownAccount: true },
+      actor: { actorType: 'anonymous', userId: null, actorName: null, actorRole: null },
+    })
+
+    const multiStudyImport = await recordActivity(db, {
+      action: 'import.bulk_combined',
+      targetType: null,
+      targetId: null,
+      targetLabel: 'batch.csv',
+      summary: {
+        atomicMode: 'full_file',
+        studyShortCodes: ['MAL-01', 'MAL-02'],
+        subjectsCreated: 4,
+        specimensCreated: 8,
+        containersCreated: 16,
+        fileName: 'batch.csv',
+      },
+    })
+
+    const adminList = await listActivityEvents(db, {
+      allowAdminCategories: true,
+      actions: ['auth.login_failed', 'import.bulk_combined'],
+    })
+
+    const loginEvent = adminList.events.find((e) => e.id === unknownLogin.eventId)
+    expect(loginEvent?.target).toEqual({ label: 'Unknown account' })
+
+    const importEvent = adminList.events.find((e) => e.id === multiStudyImport.eventId)
+    expect(importEvent?.target).toEqual({ label: 'batch.csv' })
+  })
 })

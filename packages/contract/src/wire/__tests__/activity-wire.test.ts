@@ -158,4 +158,23 @@ describe('activity wire schemas', () => {
     expect(recent.events[0].connectedApp?.name).toBe('Claude Code')
     expect(recent.trackingStartedAt).toBe('2026-11-01 00:00:00')
   })
+
+  it('accepts label-only targets when targetType is omitted (Spec 1)', () => {
+    const parsed = activityEventWireSchema.parse({
+      id: 77,
+      occurredAt: '2026-11-20 14:30:00',
+      category: 'security',
+      action: 'auth.login_failed',
+      outcome: 'failed',
+      actor: { type: 'anonymous' },
+      channel: 'web',
+      target: {
+        label: 'Unknown account',
+      },
+      summary: { reason: 'unknown_account', unknownAccount: true },
+      count: 3,
+    })
+
+    expect(parsed.target).toEqual({ label: 'Unknown account' })
+  })
 })

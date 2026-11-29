@@ -77,7 +77,7 @@ export type ActivityConnectedAppWire = z.infer<typeof activityConnectedAppWireSc
 /** Primary target snapshot on the wire. */
 export const activityTargetWireSchema = z
   .object({
-    type: z.string().min(1),
+    type: z.string().min(1).optional(),
     id: z.string().min(1).optional(),
     label: z.string().optional(),
   })

@@ -239,10 +239,10 @@ async function mapEventRowsToWire(
             },
           }
         : {}),
-      ...(row.targetType
+      ...(row.targetType || row.targetId != null || row.targetLabel != null
         ? {
             target: {
-              type: row.targetType,
+              ...(row.targetType ? { type: row.targetType } : {}),
               ...(row.targetId != null ? { id: row.targetId } : {}),
               ...(row.targetLabel != null ? { label: row.targetLabel } : {}),
             },

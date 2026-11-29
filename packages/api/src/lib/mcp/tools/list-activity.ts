@@ -92,7 +92,7 @@ const listActivityOutputSchema = z.object({
       connectedAppName: z.string().optional(),
       target: z
         .object({
-          type: z.string(),
+          type: z.string().optional(),
           label: z.string().optional(),
         })
         .optional(),
@@ -200,10 +200,10 @@ export const listActivityTool = defineMcpTool({
         },
         channel: e.channel,
         ...(e.connectedApp?.name ? { connectedAppName: e.connectedApp.name } : {}),
-        ...(e.target
+        ...(e.target && (e.target.type || e.target.label)
           ? {
               target: {
-                type: e.target.type,
+                ...(e.target.type ? { type: e.target.type } : {}),
                 ...(e.target.label ? { label: e.target.label } : {}),
               },
             }
