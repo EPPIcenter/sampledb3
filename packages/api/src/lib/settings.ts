@@ -311,6 +311,13 @@ export async function isConnectedAppsEnabled(db: Database): Promise<boolean> {
 }
 
 /**
+ * UTC timestamp (`YYYY-MM-DD HH:MM:SS`) written once when migration 016 enabled the Activity log.
+ */
+export async function getActivityTrackingStartedAt(db: Database): Promise<string | null> {
+  return getSetting<string>(db, 'activity_tracking_started_at', null)
+}
+
+/**
  * Load export configurations for a scope, migrating retired column keys on read.
  */
 async function loadExportConfigurationsScope(
