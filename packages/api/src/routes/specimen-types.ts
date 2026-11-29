@@ -16,6 +16,7 @@ import { eq, and, inArray } from 'drizzle-orm'
 import { z } from 'zod'
 import { parseId, requireParam } from '../lib/common-validators'
 import { handleRouteError, NotFoundError } from '../lib/error-handler'
+import { listAllowedContainerTypesForSpecimenType } from '../lib/reference-data'
 import { createAdminMiddleware, createAuthMiddleware } from '../middleware/auth'
 import { utcNow } from '../lib/datetime'
 import { chunkArray, SQL_IN_CHUNK_SIZE } from '../lib/sql-helpers'
@@ -204,12 +205,7 @@ export function createSpecimenTypesRoutes(database: Database): Hono {
       return c.json({ error: 'Invalid specimen type ID' }, 400)
     }
 
-    const relationships = await database
-      .select({ containerType: specimenTypeContainerType.containerType })
-      .from(specimenTypeContainerType)
-      .where(eq(specimenTypeContainerType.specimenTypeId, id))
-
-    const containerTypes = relationships.map(r => r.containerType)
+    const containerTypes = await listAllowedContainerTypesForSpecimenType(database, id)
     
     // Check usage for each container type
     const usageInfo: Record<string, boolean> = {}
