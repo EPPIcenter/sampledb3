@@ -308,7 +308,7 @@ describe('Activity page', () => {
           action: 'container.updated',
           category: 'data',
           redactedAt: '2026-11-12 09:00:00',
-          redactedBy: 1,
+          redactedByUser: { id: 1, name: 'Ada Admin' },
         },
         redactedFields: ['changes.comment'],
         redactionEventId: 56,

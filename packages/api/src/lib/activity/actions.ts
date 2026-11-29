@@ -13,8 +13,11 @@ import type { ActivityCategory } from './types'
 export interface ActivityActionDefinition {
   category: ActivityCategory
   summarySchema: z.ZodType<Record<string, unknown>>
-  /** Free-text field paths inside `summary` eligible for admin redaction (#172). */
-  freeTextFields?: readonly string[]
+  /**
+   * Required list of free-text dot-paths inside `summary` eligible for admin redaction (S3).
+   * Pass `[]` when an action carries no free text so new actions cannot omit this declaration.
+   */
+  freeTextFields: readonly string[]
 }
 
 const scalarValueSchema = z.union([z.string(), z.number(), z.boolean(), z.null()])
@@ -48,6 +51,7 @@ export const ACTIVITY_ACTION_REGISTRY = {
   // ---------------------------------------------------------------------------
   'import.bulk_combined': {
     category: 'import',
+    freeTextFields: [],
     summarySchema: z
       .object({
         atomicMode: z.enum(['full_file', 'per_subject']),
@@ -69,6 +73,7 @@ export const ACTIVITY_ACTION_REGISTRY = {
   },
   'import.specimens_bulk': {
     category: 'import',
+    freeTextFields: [],
     summarySchema: z
       .object({
         studyShortCode: z.string().min(1).optional(),
@@ -84,6 +89,7 @@ export const ACTIVITY_ACTION_REGISTRY = {
   },
   'import.subjects_bulk': {
     category: 'import',
+    freeTextFields: [],
     summarySchema: z
       .object({
         studyShortCode: z.string().min(1).optional(),
@@ -96,6 +102,7 @@ export const ACTIVITY_ACTION_REGISTRY = {
   },
   'import.subjects_with_specimens': {
     category: 'import',
+    freeTextFields: [],
     summarySchema: z
       .object({
         studyShortCode: z.string().min(1).optional(),
@@ -112,6 +119,7 @@ export const ACTIVITY_ACTION_REGISTRY = {
   },
   'import.derivations_csv': {
     category: 'import',
+    freeTextFields: [],
     summarySchema: z
       .object({
         derivationsCreated: nonNegInt,
@@ -124,6 +132,7 @@ export const ACTIVITY_ACTION_REGISTRY = {
   },
   'control_batch.created_with_specimens': {
     category: 'import',
+    freeTextFields: [],
     summarySchema: z
       .object({
         batchCount: nonNegInt.optional(),
@@ -137,6 +146,7 @@ export const ACTIVITY_ACTION_REGISTRY = {
   },
   'scan_move.executed': {
     category: 'move',
+    freeTextFields: [],
     summarySchema: z
       .object({
         collectionType: z.enum(['micronix_plate', 'cryovial_box', 'sheet']),
@@ -150,6 +160,7 @@ export const ACTIVITY_ACTION_REGISTRY = {
   },
   'collection.moved': {
     category: 'move',
+    freeTextFields: [],
     summarySchema: z
       .object({
         collectionType: z.string().min(1).optional(),
@@ -163,6 +174,7 @@ export const ACTIVITY_ACTION_REGISTRY = {
   },
   'sheet.moved': {
     category: 'move',
+    freeTextFields: [],
     summarySchema: z
       .object({
         movedCount: nonNegInt,
@@ -174,6 +186,7 @@ export const ACTIVITY_ACTION_REGISTRY = {
   },
   'location.created': {
     category: 'data',
+    freeTextFields: [],
     summarySchema: z
       .object({
         path: z.string().min(1).optional(),
@@ -196,6 +209,7 @@ export const ACTIVITY_ACTION_REGISTRY = {
   },
   'location.deleted': {
     category: 'delete',
+    freeTextFields: [],
     summarySchema: z
       .object({
         path: z.string().min(1).optional(),
@@ -232,6 +246,7 @@ export const ACTIVITY_ACTION_REGISTRY = {
   },
   'study.deleted': {
     category: 'delete',
+    freeTextFields: [],
     summarySchema: z
       .object({
         shortCode: z.string().min(1),
@@ -246,6 +261,7 @@ export const ACTIVITY_ACTION_REGISTRY = {
   },
   'subject.created': {
     category: 'data',
+    freeTextFields: [],
     summarySchema: z
       .object({
         studyShortCode: z.string().min(1).optional(),
@@ -254,6 +270,7 @@ export const ACTIVITY_ACTION_REGISTRY = {
   },
   'subject.updated': {
     category: 'data',
+    freeTextFields: [],
     summarySchema: z
       .object({
         studyShortCode: z.string().min(1).optional(),
@@ -263,6 +280,7 @@ export const ACTIVITY_ACTION_REGISTRY = {
   },
   'subject.merged': {
     category: 'data',
+    freeTextFields: [],
     summarySchema: z
       .object({
         studyShortCode: z.string().min(1).optional(),
@@ -276,6 +294,7 @@ export const ACTIVITY_ACTION_REGISTRY = {
   },
   'specimen.registered': {
     category: 'data',
+    freeTextFields: [],
     summarySchema: z
       .object({
         specimenType: z.string().min(1).optional(),
@@ -300,6 +319,7 @@ export const ACTIVITY_ACTION_REGISTRY = {
   },
   'container.tag_added': {
     category: 'data',
+    freeTextFields: [],
     summarySchema: z
       .object({
         tagName: z.string().min(1),
@@ -309,6 +329,7 @@ export const ACTIVITY_ACTION_REGISTRY = {
   },
   'container.tag_removed': {
     category: 'data',
+    freeTextFields: [],
     summarySchema: z
       .object({
         tagName: z.string().min(1),
@@ -318,6 +339,7 @@ export const ACTIVITY_ACTION_REGISTRY = {
   },
   'collection.created': {
     category: 'data',
+    freeTextFields: [],
     summarySchema: z
       .object({
         collectionType: z.string().min(1),
@@ -337,6 +359,7 @@ export const ACTIVITY_ACTION_REGISTRY = {
   },
   'collection.deleted_with_contents': {
     category: 'delete',
+    freeTextFields: [],
     summarySchema: z
       .object({
         collectionType: z.string().min(1),
@@ -351,6 +374,7 @@ export const ACTIVITY_ACTION_REGISTRY = {
   },
   'collection.deleted_empty': {
     category: 'delete',
+    freeTextFields: [],
     summarySchema: z
       .object({
         collectionType: z.string().min(1).optional(),
@@ -376,7 +400,7 @@ export const ACTIVITY_ACTION_REGISTRY = {
   },
   'derivation.updated': {
     category: 'data',
-    freeTextFields: ['changes.protocol', 'changes.notes'],
+    freeTextFields: ['changes.protocol', 'changes.notes', 'changes.properties'],
     summarySchema: z
       .object({
         changes: z.record(z.string(), fieldChangeSchema),
@@ -385,6 +409,7 @@ export const ACTIVITY_ACTION_REGISTRY = {
   },
   'derivation.deleted': {
     category: 'delete',
+    freeTextFields: [],
     summarySchema: z
       .object({
         derivationType: z.string().min(1).optional(),
@@ -396,6 +421,7 @@ export const ACTIVITY_ACTION_REGISTRY = {
   },
   'control_definition.created': {
     category: 'data',
+    freeTextFields: [],
     summarySchema: z
       .object({
         controlType: z.string().min(1),
@@ -405,6 +431,7 @@ export const ACTIVITY_ACTION_REGISTRY = {
   },
   'control_definition.updated': {
     category: 'data',
+    freeTextFields: [],
     summarySchema: z
       .object({
         controlType: z.string().min(1).optional(),
@@ -414,6 +441,7 @@ export const ACTIVITY_ACTION_REGISTRY = {
   },
   'control_batch.created': {
     category: 'data',
+    freeTextFields: [],
     summarySchema: z
       .object({
         controlDefinitionName: z.string().min(1).optional(),
@@ -423,6 +451,7 @@ export const ACTIVITY_ACTION_REGISTRY = {
   },
   'control_batch.updated': {
     category: 'data',
+    freeTextFields: ['changes.properties'],
     summarySchema: z
       .object({
         controlDefinitionName: z.string().min(1).optional(),
@@ -432,6 +461,7 @@ export const ACTIVITY_ACTION_REGISTRY = {
   },
   'control_batch.deleted': {
     category: 'delete',
+    freeTextFields: [],
     summarySchema: z
       .object({
         controlDefinitionName: z.string().min(1).optional(),
@@ -444,6 +474,7 @@ export const ACTIVITY_ACTION_REGISTRY = {
   },
   'control_batch.specimen_deleted': {
     category: 'delete',
+    freeTextFields: [],
     summarySchema: z
       .object({
         controlBatchName: z.string().min(1).optional(),
@@ -453,6 +484,7 @@ export const ACTIVITY_ACTION_REGISTRY = {
   },
   'qpcr_experiment.created': {
     category: 'data',
+    freeTextFields: [],
     summarySchema: z
       .object({
         templateFormat: z.string().min(1).optional(),
@@ -463,6 +495,7 @@ export const ACTIVITY_ACTION_REGISTRY = {
   },
   'qpcr_experiment.updated': {
     category: 'data',
+    freeTextFields: [],
     summarySchema: z
       .object({
         changes: z.record(z.string(), fieldChangeSchema),
@@ -471,6 +504,7 @@ export const ACTIVITY_ACTION_REGISTRY = {
   },
   'qpcr_experiment.deleted': {
     category: 'delete',
+    freeTextFields: [],
     summarySchema: z
       .object({
         status: z.string().min(1).optional(),
@@ -481,6 +515,7 @@ export const ACTIVITY_ACTION_REGISTRY = {
   },
   'qpcr_experiment.plate_saved': {
     category: 'data',
+    freeTextFields: [],
     summarySchema: z
       .object({
         wellCount: nonNegInt,
@@ -489,6 +524,7 @@ export const ACTIVITY_ACTION_REGISTRY = {
   },
   'qpcr_experiment.wells_updated': {
     category: 'data',
+    freeTextFields: [],
     summarySchema: z
       .object({
         updatedCount: nonNegInt,
@@ -498,6 +534,7 @@ export const ACTIVITY_ACTION_REGISTRY = {
   },
   'qpcr_experiment.results_uploaded': {
     category: 'data',
+    freeTextFields: [],
     summarySchema: z
       .object({
         instrumentType: z.string().min(1).optional(),
@@ -509,6 +546,7 @@ export const ACTIVITY_ACTION_REGISTRY = {
   },
   'reagent.created': {
     category: 'data',
+    freeTextFields: [],
     summarySchema: z
       .object({
         reagentType: z.string().min(1),
@@ -518,6 +556,7 @@ export const ACTIVITY_ACTION_REGISTRY = {
   },
   'reagent.updated': {
     category: 'data',
+    freeTextFields: ['changes.properties'],
     summarySchema: z
       .object({
         changes: z.record(z.string(), fieldChangeSchema),
@@ -549,6 +588,7 @@ export const ACTIVITY_ACTION_REGISTRY = {
   },
   'reference_data.deleted': {
     category: 'reference',
+    freeTextFields: [],
     summarySchema: z
       .object({
         entityType: z.string().min(1),
@@ -560,6 +600,7 @@ export const ACTIVITY_ACTION_REGISTRY = {
   },
   'specimen_type.container_type_added': {
     category: 'reference',
+    freeTextFields: [],
     summarySchema: z
       .object({
         specimenTypeName: z.string().min(1).optional(),
@@ -569,6 +610,7 @@ export const ACTIVITY_ACTION_REGISTRY = {
   },
   'specimen_type.container_type_removed': {
     category: 'reference',
+    freeTextFields: [],
     summarySchema: z
       .object({
         specimenTypeName: z.string().min(1).optional(),
@@ -578,6 +620,7 @@ export const ACTIVITY_ACTION_REGISTRY = {
   },
   'activity.redacted': {
     category: 'security',
+    freeTextFields: [],
     summarySchema: z
       .object({
         redactedEventId: z.number().int().positive(),
@@ -592,6 +635,7 @@ export const ACTIVITY_ACTION_REGISTRY = {
   // ---------------------------------------------------------------------------
   'auth.login_succeeded': {
     category: 'security',
+    freeTextFields: [],
     summarySchema: z
       .object({
         method: z.string().min(1).optional(),
@@ -600,6 +644,7 @@ export const ACTIVITY_ACTION_REGISTRY = {
   },
   'auth.login_failed': {
     category: 'security',
+    freeTextFields: [],
     summarySchema: z
       .object({
         reason: z.string().min(1),
@@ -609,10 +654,12 @@ export const ACTIVITY_ACTION_REGISTRY = {
   },
   'auth.logout': {
     category: 'security',
+    freeTextFields: [],
     summarySchema: emptySummarySchema,
   },
   'auth.user_switched': {
     category: 'security',
+    freeTextFields: [],
     summarySchema: z
       .object({
         fromUserId: z.number().int().positive(),
@@ -624,6 +671,7 @@ export const ACTIVITY_ACTION_REGISTRY = {
   },
   'auth.self_registered': {
     category: 'security',
+    freeTextFields: [],
     summarySchema: z
       .object({
         pendingApproval: z.boolean().optional(),
@@ -632,6 +680,7 @@ export const ACTIVITY_ACTION_REGISTRY = {
   },
   'user.created': {
     category: 'security',
+    freeTextFields: [],
     summarySchema: z
       .object({
         role: z.enum(['admin', 'member', 'viewer']),
@@ -641,6 +690,7 @@ export const ACTIVITY_ACTION_REGISTRY = {
   },
   'user.approved': {
     category: 'security',
+    freeTextFields: [],
     summarySchema: z
       .object({
         role: z.enum(['admin', 'member', 'viewer']).optional(),
@@ -649,6 +699,7 @@ export const ACTIVITY_ACTION_REGISTRY = {
   },
   'user.updated': {
     category: 'security',
+    freeTextFields: [],
     summarySchema: z
       .object({
         changes: z.record(z.string(), fieldChangeSchema),
@@ -657,6 +708,7 @@ export const ACTIVITY_ACTION_REGISTRY = {
   },
   'user.password_changed': {
     category: 'security',
+    freeTextFields: [],
     summarySchema: z
       .object({
         selfService: z.boolean().optional(),
@@ -665,6 +717,7 @@ export const ACTIVITY_ACTION_REGISTRY = {
   },
   'user.password_reset': {
     category: 'security',
+    freeTextFields: [],
     summarySchema: z
       .object({
         sessionsRevoked: nonNegInt.optional(),
@@ -673,6 +726,7 @@ export const ACTIVITY_ACTION_REGISTRY = {
   },
   'user.deleted': {
     category: 'security',
+    freeTextFields: [],
     summarySchema: z
       .object({
         role: z.enum(['admin', 'member', 'viewer']).optional(),
@@ -684,6 +738,7 @@ export const ACTIVITY_ACTION_REGISTRY = {
   },
   'user.restored': {
     category: 'security',
+    freeTextFields: [],
     summarySchema: z
       .object({
         role: z.enum(['admin', 'member', 'viewer']).optional(),
@@ -692,6 +747,7 @@ export const ACTIVITY_ACTION_REGISTRY = {
   },
   'session.revoked': {
     category: 'security',
+    freeTextFields: [],
     summarySchema: z
       .object({
         targetUserId: z.number().int().positive().optional(),
@@ -702,6 +758,7 @@ export const ACTIVITY_ACTION_REGISTRY = {
   },
   'setting.updated': {
     category: 'settings',
+    freeTextFields: [],
     summarySchema: z
       .object({
         key: z.string().min(1),
@@ -714,6 +771,7 @@ export const ACTIVITY_ACTION_REGISTRY = {
   },
   'container_type_unit.added': {
     category: 'settings',
+    freeTextFields: [],
     summarySchema: z
       .object({
         containerType: z.string().min(1),
@@ -724,6 +782,7 @@ export const ACTIVITY_ACTION_REGISTRY = {
   },
   'container_type_unit.removed': {
     category: 'settings',
+    freeTextFields: [],
     summarySchema: z
       .object({
         containerType: z.string().min(1),
@@ -734,6 +793,7 @@ export const ACTIVITY_ACTION_REGISTRY = {
   },
   'connected_app.authorized': {
     category: 'connected_app',
+    freeTextFields: [],
     summarySchema: z
       .object({
         clientId: z.string().min(1),
@@ -744,6 +804,7 @@ export const ACTIVITY_ACTION_REGISTRY = {
   },
   'connected_app.authorization_denied': {
     category: 'connected_app',
+    freeTextFields: [],
     summarySchema: z
       .object({
         clientId: z.string().min(1),
@@ -753,6 +814,7 @@ export const ACTIVITY_ACTION_REGISTRY = {
   },
   'connected_app.revoked': {
     category: 'connected_app',
+    freeTextFields: [],
     summarySchema: z
       .object({
         clientId: z.string().min(1).optional(),
@@ -763,6 +825,7 @@ export const ACTIVITY_ACTION_REGISTRY = {
   },
   'connected_app.revoked_all': {
     category: 'connected_app',
+    freeTextFields: [],
     summarySchema: z
       .object({
         count: nonNegInt,
@@ -772,6 +835,7 @@ export const ACTIVITY_ACTION_REGISTRY = {
   },
   'connected_app.refresh_reused': {
     category: 'connected_app',
+    freeTextFields: [],
     summarySchema: z
       .object({
         clientId: z.string().min(1).optional(),
@@ -782,6 +846,7 @@ export const ACTIVITY_ACTION_REGISTRY = {
   },
   'transfer.refused': {
     category: 'connected_app',
+    freeTextFields: [],
     summarySchema: z
       .object({
         transferId: z.string().min(1),
@@ -792,6 +857,7 @@ export const ACTIVITY_ACTION_REGISTRY = {
   },
   'system.initialized': {
     category: 'security',
+    freeTextFields: [],
     summarySchema: z
       .object({
         adminName: z.string().min(1).optional(),
@@ -802,6 +868,7 @@ export const ACTIVITY_ACTION_REGISTRY = {
   },
   'error_log.resolved': {
     category: 'security',
+    freeTextFields: [],
     summarySchema: z
       .object({
         errorLogId: z.number().int().positive(),
@@ -811,6 +878,7 @@ export const ACTIVITY_ACTION_REGISTRY = {
   },
   'error_log.cleaned_up': {
     category: 'security',
+    freeTextFields: [],
     summarySchema: z
       .object({
         deletedCount: nonNegInt,

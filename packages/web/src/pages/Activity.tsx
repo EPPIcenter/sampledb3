@@ -668,8 +668,9 @@ export default function Activity() {
           <div className="space-y-4">
             <p className="text-sm text-[rgb(var(--app-text-muted))]">
               This will permanently replace stored free-text values (comment, description, notes,
-              or protocol) in this Activity event with <code>[redacted]</code>. Counts, labels, and
-              timestamps stay intact, and an admin-only redaction event will be recorded.
+              protocol, or properties) in this Activity event with <code>[redacted]</code>. Counts,
+              labels, and timestamps stay intact, and an admin-only redaction event will be
+              recorded.
             </p>
             {eventToRedact && (
               <p className="text-sm font-medium text-[rgb(var(--app-text))] rounded-lg border border-[rgb(var(--app-border))] bg-[rgb(var(--app-surface))] p-3">

@@ -2,7 +2,7 @@ import type { Hono } from 'hono'
 import type { Database } from '../db/client'
 import { createAdminMiddleware } from '../middleware/auth'
 import { parseId, requireParam } from '../lib/common-validators'
-import { handleRouteError, ValidationError } from '../lib/error-handler'
+import { handleRouteError, UnauthorizedError, ValidationError } from '../lib/error-handler'
 import { redactActivityEvent } from '../lib/activity/redaction'
 
 /**
@@ -21,7 +21,7 @@ export function registerActivityRedactionRoutes(activity: Hono, database: Databa
 
       const user = c.get('user')
       if (!user) {
-        throw new ValidationError('Authenticated administrator required')
+        throw new UnauthorizedError('Authenticated administrator required')
       }
 
       const result = await redactActivityEvent(database, id, user.id)

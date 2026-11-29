@@ -203,6 +203,17 @@ describe('activity-sentences', () => {
     expect(
       hasRedactableFreeText(
         makeEvent({
+          action: 'derivation.updated',
+          summary: {
+            changes: { properties: { from: '{"secret":"a"}', to: '{"secret":"b"}' } },
+          },
+        }),
+      ),
+    ).toBe(true)
+
+    expect(
+      hasRedactableFreeText(
+        makeEvent({
           redactedAt: '2026-11-11 10:00:00',
           summary: { changes: { comment: { from: '[redacted]', to: '[redacted]' } } },
         }),

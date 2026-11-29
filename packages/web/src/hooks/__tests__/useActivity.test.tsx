@@ -80,7 +80,7 @@ describe('useActivity hooks', () => {
         action: 'container.updated',
         category: 'data',
         redactedAt: '2026-11-11 10:00:00',
-        redactedBy: 1,
+        redactedByUser: { id: 1, name: 'Ada Admin' },
       },
       redactedFields: ['changes.comment'],
       redactionEventId: 15,

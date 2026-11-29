@@ -1,5 +1,6 @@
 import {
   activityListWireSchema,
+  activityRedactionWireSchema,
   recentActivityWireSchema,
   recordHistoryWireSchema,
   type ActivityCategoryWire,
@@ -7,6 +8,7 @@ import {
   type ActivityEventWire,
   type ActivityListWire,
   type ActivityOutcomeWire,
+  type ActivityRedactionWire,
   type RecentActivityWire,
   type RecordHistoryWire,
 } from '@sampledb/contract/wire'
@@ -19,22 +21,12 @@ export type {
   ActivityEventWire,
   ActivityListWire,
   ActivityOutcomeWire,
+  ActivityRedactionWire,
   RecentActivityWire,
   RecordHistoryWire,
 }
 
-export interface ActivityRedactionResponse {
-  event: {
-    id: number
-    action: string
-    category: string
-    redactedAt: string
-    redactedBy: number
-    summary?: Record<string, unknown>
-  }
-  redactedFields: string[]
-  redactionEventId: number
-}
+export type ActivityRedactionResponse = ActivityRedactionWire
 
 export interface ActivityListParams {
   page?: number
@@ -85,7 +77,8 @@ export const activityLogApi = {
     return parseWithSchema(recentActivityWireSchema, body, 'GET /activity/recent')
   },
 
-  redact: async (eventId: number): Promise<ActivityRedactionResponse> => {
-    return api.post<ActivityRedactionResponse>(`/activity/${encodeURIComponent(String(eventId))}/redact`)
+  redact: async (eventId: number): Promise<ActivityRedactionWire> => {
+    const body = await api.post<unknown>(`/activity/${encodeURIComponent(String(eventId))}/redact`)
+    return parseWithSchema(activityRedactionWireSchema, body, 'POST /activity/:id/redact')
   },
 }

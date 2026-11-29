@@ -9,33 +9,95 @@
  *   repeats the removed text
  */
 import { eq } from 'drizzle-orm'
+import type { ActivityRedactionWire } from '@sampledb/contract/wire'
 import type { Database } from '../../db/client'
 import { activityEvents } from '../../db/schema'
 import { withWriteTransaction } from '../../db/write-transaction'
 import { utcNow } from '../datetime'
 import { NotFoundError } from '../error-handler'
+import { loadUserAttributions } from '../user-attribution'
 import { getActivityActionDefinition } from './actions'
 import { recordActivity } from './recorder'
 
 export const REDACTED_PLACEHOLDER = '[redacted]'
 
-const DEFAULT_FREE_TEXT_KEYS = ['comment', 'description', 'notes', 'protocol'] as const
-
-export interface RedactActivityEventResult {
-  event: {
-    id: number
-    action: string
-    category: string
-    redactedAt: string
-    redactedBy: number
-    summary: Record<string, unknown> | null
-  }
-  redactedFields: string[]
-  redactionEventId: number
-}
+export type RedactActivityEventResult = ActivityRedactionWire
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+/**
+ * Recursively replace every string value inside `value` with `REDACTED_PLACEHOLDER`,
+ * preserving non-string scalars (`null`, numbers, booleans).
+ */
+function redactValueStrings(value: unknown): { next: unknown; changed: boolean } {
+  if (typeof value === 'string') {
+    return { next: REDACTED_PLACEHOLDER, changed: true }
+  }
+  if (Array.isArray(value)) {
+    let changed = false
+    const next: unknown[] = []
+    for (const item of value) {
+      const res = redactValueStrings(item)
+      if (res.changed) changed = true
+      next.push(res.next)
+    }
+    return { next: changed ? next : value, changed }
+  }
+  if (isPlainRecord(value)) {
+    let changed = false
+    const next: Record<string, unknown> = { ...value }
+    for (const [k, v] of Object.entries(value)) {
+      const res = redactValueStrings(v)
+      if (res.changed) {
+        next[k] = res.next
+        changed = true
+      }
+    }
+    return { next: changed ? next : value, changed }
+  }
+  return { next: value, changed: false }
+}
+
+/**
+ * Walk a dot-separated path (e.g. `notes`, `changes.comment`, `changes.properties`, or deeper
+ * nested paths) inside `node`, replacing string values (and any strings nested inside an object
+ * or array at the target path) with `REDACTED_PLACEHOLDER`.
+ */
+function redactAtPath(
+  node: Record<string, unknown>,
+  segments: readonly string[],
+): { next: Record<string, unknown>; changed: boolean } {
+  if (segments.length === 0) {
+    return { next: node, changed: false }
+  }
+  const [head, ...tail] = segments
+  if (!(head in node)) {
+    return { next: node, changed: false }
+  }
+  const current = node[head]
+  if (tail.length === 0) {
+    const res = redactValueStrings(current)
+    if (!res.changed) {
+      return { next: node, changed: false }
+    }
+    return {
+      next: { ...node, [head]: res.next },
+      changed: true,
+    }
+  }
+  if (!isPlainRecord(current)) {
+    return { next: node, changed: false }
+  }
+  const child = redactAtPath(current, tail)
+  if (!child.changed) {
+    return { next: node, changed: false }
+  }
+  return {
+    next: { ...node, [head]: child.next },
+    changed: true,
+  }
 }
 
 function redactSummaryFreeText(
@@ -46,51 +108,18 @@ function redactSummaryFreeText(
     return { nextSummary: null, redactedFields: [] }
   }
 
-  const nextSummary: Record<string, unknown> = { ...summary }
-  const redactedFields = new Set<string>()
   const def = getActivityActionDefinition(action)
+  const declaredPaths = def?.freeTextFields ?? []
+  let nextSummary: Record<string, unknown> = { ...summary }
+  const redactedFields = new Set<string>()
 
-  const candidatePaths = new Set<string>(def?.freeTextFields ?? [])
-  for (const key of DEFAULT_FREE_TEXT_KEYS) {
-    candidatePaths.add(key)
-    candidatePaths.add(`changes.${key}`)
-  }
-
-  let clonedChanges: Record<string, unknown> | null = isPlainRecord(nextSummary.changes)
-    ? { ...nextSummary.changes }
-    : null
-
-  for (const path of candidatePaths) {
-    if (path.startsWith('changes.')) {
-      if (!clonedChanges) continue
-      const field = path.slice('changes.'.length)
-      const changeEntry = clonedChanges[field]
-      if (!isPlainRecord(changeEntry)) continue
-
-      const nextEntry: Record<string, unknown> = { ...changeEntry }
-      let changed = false
-      if (typeof nextEntry.from === 'string') {
-        nextEntry.from = REDACTED_PLACEHOLDER
-        changed = true
-      }
-      if (typeof nextEntry.to === 'string') {
-        nextEntry.to = REDACTED_PLACEHOLDER
-        changed = true
-      }
-      if (changed) {
-        clonedChanges[field] = nextEntry
-        redactedFields.add(path)
-      }
-    } else {
-      if (typeof nextSummary[path] === 'string') {
-        nextSummary[path] = REDACTED_PLACEHOLDER
-        redactedFields.add(path)
-      }
+  for (const path of declaredPaths) {
+    const segments = path.split('.').filter((s) => s.length > 0)
+    const res = redactAtPath(nextSummary, segments)
+    if (res.changed) {
+      nextSummary = res.next
+      redactedFields.add(path)
     }
-  }
-
-  if (clonedChanges) {
-    nextSummary.changes = clonedChanges
   }
 
   return {
@@ -148,14 +177,18 @@ export async function redactActivityEvent(
       targets: [{ entityType: 'activity_event', entityId: existing.id, relation: 'updated' }],
     })
 
+    const redactedById = updated.redactedBy ?? adminUserId
+    const userMap = await loadUserAttributions(tx, [redactedById])
+    const redactedByUser = userMap.get(redactedById)
+
     return {
       event: {
         id: updated.id,
         action: updated.action,
         category: updated.category,
         redactedAt: updated.redactedAt ?? now,
-        redactedBy: updated.redactedBy ?? adminUserId,
-        summary: updated.summary ?? null,
+        ...(redactedByUser ? { redactedByUser } : {}),
+        ...(updated.summary != null ? { summary: updated.summary } : {}),
       },
       redactedFields,
       redactionEventId: recorded.eventId ?? 0,

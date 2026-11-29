@@ -1,11 +1,13 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { eq } from 'drizzle-orm'
+import { parseActivityRedactionWire } from '@sampledb/contract/wire'
 import {
   setupAuthenticatedRouteTest,
   type AuthenticatedRouteTestContext,
 } from '../../../__tests__/helpers/authenticated-route-test'
 import { activityEvents, activityEventTargets, users } from '../../../db/schema'
 import { createActivityRoutes } from '../../../routes/activity'
+import { ACTIVITY_ACTION_REGISTRY } from '../actions'
 import { buildFieldChanges, capDeleteCascadeTargets } from '../helpers'
 import { REDACTED_PLACEHOLDER } from '../redaction'
 import { recordActivity } from '../recorder'
@@ -104,10 +106,12 @@ describe('activity helpers and redaction (#172)', () => {
         method: 'POST',
       })
       expect(res.status).toBe(200)
-      const body = await res.json()
+      const rawBody = (await res.json()) as Record<string, unknown>
+      expect('redactedBy' in (rawBody.event as Record<string, unknown>)).toBe(false)
+      const body = parseActivityRedactionWire(rawBody)
       expect(body.redactedFields).toEqual(['changes.comment'])
       expect(body.event.redactedAt).toBeTruthy()
-      expect(body.event.redactedBy).toBe(adminUserId)
+      expect(body.event.redactedByUser).toEqual({ id: adminUserId, name: 'Admin User' })
       expect(body.event.summary).toEqual({
         containerType: 'micronix_tube',
         changes: {
@@ -270,6 +274,101 @@ describe('activity helpers and redaction (#172)', () => {
 
       const badIdRes = await ctx.request('/api/activity/not-a-number/redact', { method: 'POST' })
       expect(badIdRes.status).toBe(400)
+    })
+
+    it('redacts nested changes.properties on derivation.updated, control_batch.updated, and reagent.updated (S3)', async () => {
+      const cases = [
+        {
+          action: 'derivation.updated',
+          targetType: 'derivation' as const,
+          targetId: 101,
+          summary: {
+            changes: {
+              protocol: { from: 'Old SOP secret', to: 'New SOP secret' },
+              notes: { from: 'Old note', to: 'New note' },
+              properties: {
+                from: '{"patientName":"Jane Doe"}',
+                to: '{"patientName":"John Smith"}',
+              },
+              derivationDate: { from: '2026-01-01', to: '2026-01-02' },
+            },
+          },
+          expectedRedactedFields: ['changes.notes', 'changes.properties', 'changes.protocol'],
+          secretSubstrings: ['Jane Doe', 'John Smith', 'Old SOP secret', 'Old note'],
+        },
+        {
+          action: 'control_batch.updated',
+          targetType: 'control_batch' as const,
+          targetId: 202,
+          summary: {
+            controlDefinitionName: 'DBS High',
+            changes: {
+              name: { from: 'Batch-1', to: 'Batch-2' },
+              properties: {
+                from: '{"note":"Confidential donor info"}',
+                to: '{"note":"Updated donor info"}',
+              },
+            },
+          },
+          expectedRedactedFields: ['changes.properties'],
+          secretSubstrings: ['Confidential donor info', 'Updated donor info'],
+        },
+        {
+          action: 'reagent.updated',
+          targetType: 'reagent' as const,
+          targetId: 303,
+          summary: {
+            changes: {
+              vendor: { from: 'VendorA', to: 'VendorB' },
+              properties: {
+                from: '{"internalMemo":"Private phone 555-0199"}',
+                to: '{"internalMemo":"Private email a@b.com"}',
+              },
+            },
+          },
+          expectedRedactedFields: ['changes.properties'],
+          secretSubstrings: ['555-0199', 'a@b.com'],
+        },
+      ]
+
+      for (const tc of cases) {
+        const recorded = await recordActivity(ctx.db, {
+          action: tc.action,
+          targetType: tc.targetType,
+          targetId: tc.targetId,
+          summary: tc.summary,
+        })
+
+        const res = await ctx.request(`/api/activity/${recorded.eventId}/redact`, {
+          method: 'POST',
+        })
+        expect(res.status).toBe(200)
+        const body = parseActivityRedactionWire(await res.json())
+        expect(body.redactedFields).toEqual(tc.expectedRedactedFields)
+
+        const changes = body.event.summary?.changes as Record<string, { from?: unknown; to?: unknown }>
+        expect(changes.properties).toEqual({
+          from: REDACTED_PLACEHOLDER,
+          to: REDACTED_PLACEHOLDER,
+        })
+
+        // Verify original text is completely absent from DB
+        const row = await ctx.db
+          .select()
+          .from(activityEvents)
+          .where(eq(activityEvents.id, recorded.eventId!))
+          .get()
+        const serialized = JSON.stringify(row)
+        for (const secret of tc.secretSubstrings) {
+          expect(serialized).not.toContain(secret)
+        }
+      }
+    })
+
+    it('declares freeTextFields explicitly on every registered action (S3)', () => {
+      for (const [action, def] of Object.entries(ACTIVITY_ACTION_REGISTRY)) {
+        expect(Array.isArray(def.freeTextFields), `${action} must declare freeTextFields`).toBe(true)
+      }
     })
   })
 })

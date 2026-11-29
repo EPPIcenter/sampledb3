@@ -115,7 +115,7 @@ describe('activityLogApi', () => {
         action: 'container.updated',
         category: 'data',
         redactedAt: '2026-11-11 10:00:00',
-        redactedBy: 1,
+        redactedByUser: { id: 1, name: 'Ada Admin' },
       },
       redactedFields: ['changes.comment'],
       redactionEventId: 12,
@@ -124,5 +124,6 @@ describe('activityLogApi', () => {
     const res = await activityLogApi.redact(5)
     expect(api.post).toHaveBeenCalledWith('/activity/5/redact')
     expect(res.redactedFields).toEqual(['changes.comment'])
+    expect(res.event.redactedByUser).toEqual({ id: 1, name: 'Ada Admin' })
   })
 })

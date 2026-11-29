@@ -171,3 +171,27 @@ export type RecentActivityWire = z.infer<typeof recentActivityWireSchema>
 export function parseRecentActivityWire(body: unknown): RecentActivityWire {
   return recentActivityWireSchema.parse(body)
 }
+
+/** Response shape for `POST /api/activity/:id/redact`. */
+export const activityRedactionWireSchema = z
+  .object({
+    event: z
+      .object({
+        id: z.number().int().positive(),
+        action: z.string().min(1),
+        category: activityCategorySchema,
+        redactedAt: z.string(),
+        redactedByUser: userAttributionWireSchema.optional(),
+        summary: z.record(z.string(), z.unknown()).optional(),
+      })
+      .strict(),
+    redactedFields: z.array(z.string().min(1)),
+    redactionEventId: z.number().int().positive(),
+  })
+  .strict()
+
+export type ActivityRedactionWire = z.infer<typeof activityRedactionWireSchema>
+
+export function parseActivityRedactionWire(body: unknown): ActivityRedactionWire {
+  return activityRedactionWireSchema.parse(body)
+}

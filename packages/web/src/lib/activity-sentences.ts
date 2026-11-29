@@ -1,6 +1,6 @@
 import type { ActivityCategoryWire, ActivityEventWire } from '@sampledb/contract/wire'
 
-const FREE_TEXT_KEYS = ['comment', 'description', 'notes', 'protocol'] as const
+const FREE_TEXT_KEYS = ['comment', 'description', 'notes', 'protocol', 'properties'] as const
 const REDACTED_PLACEHOLDER = '[redacted]'
 
 type SummaryRecord = Record<string, unknown>
