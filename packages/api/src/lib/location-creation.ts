@@ -5,7 +5,7 @@ import { withWriteTransaction } from '../db/write-transaction'
 import { utcNow } from './datetime'
 import { ValidationError } from './error-handler'
 import { insertedRow } from './inserted-row'
-import { computeLocationPath } from './locations/location-path'
+import { computeLocationPath, MAX_LOCATION_PATH_DEPTH } from './locations/location-path'
 
 export interface CreateLocationInput {
   parentId?: number | null
@@ -48,13 +48,27 @@ export async function createLocation(
   }
 
   if (parentId !== null) {
-    const parent = await database
-      .select({ id: location.id })
-      .from(location)
-      .where(eq(location.id, parentId))
-      .get()
-    if (!parent) {
-      throw new ValidationError('Parent location not found')
+    let currentParentId: number | null = parentId
+    let ancestorDepth = 0
+    while (currentParentId !== null) {
+      const parent = await database
+        .select({ id: location.id, parentId: location.parentId })
+        .from(location)
+        .where(eq(location.id, currentParentId))
+        .get()
+      if (!parent) {
+        if (ancestorDepth === 0) {
+          throw new ValidationError('Parent location not found')
+        }
+        break
+      }
+      ancestorDepth += 1
+      if (ancestorDepth >= MAX_LOCATION_PATH_DEPTH) {
+        throw new ValidationError(
+          `Location path cannot exceed ${MAX_LOCATION_PATH_DEPTH} levels`,
+        )
+      }
+      currentParentId = parent.parentId
     }
   }
 
@@ -156,6 +170,11 @@ export async function createLocationPath(
 ): Promise<CreateLocationPathResult> {
   if (input.segments.length === 0) {
     throw new ValidationError('Location path must not be empty')
+  }
+  if (input.segments.length > MAX_LOCATION_PATH_DEPTH) {
+    throw new ValidationError(
+      `Location path cannot exceed ${MAX_LOCATION_PATH_DEPTH} levels`,
+    )
   }
   for (const segment of input.segments) {
     if (!segment || segment.trim().length === 0) {

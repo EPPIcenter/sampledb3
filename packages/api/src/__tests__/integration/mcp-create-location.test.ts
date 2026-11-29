@@ -407,12 +407,73 @@ describe('MCP create_location tool', () => {
       })
 
       expect(res.isError).toBe(true)
-      const message = getToolText(res)
-      expect(message).toContain('Unknown storage type "Frezzer"')
-      expect(message).toContain('Closest matches:')
-      expect(message).toContain('Freezer')
+      const errPayload = parseToolJson(res) as {
+        error: string
+        entity: string
+        input: string
+        message: string
+        closestMatches: string[]
+      }
+      expect(errPayload).toMatchObject({
+        error: 'UNKNOWN_NAME',
+        entity: 'storage_type',
+        input: 'Frezzer',
+        closestMatches: expect.arrayContaining(['Freezer']),
+      })
+      expect(errPayload.message).toContain('Unknown storage type "Frezzer"')
+      expect(errPayload.message).toContain('Closest matches:')
+      expect(errPayload.message).toContain('Freezer')
 
       expect(await ctx.db.select().from(location)).toHaveLength(0)
+    })
+
+    it('refuses paths exceeding MAX_LOCATION_PATH_DEPTH before inserting anything (A9)', async () => {
+      ctx = await setupMcpTest({
+        seed: async ({ db }) => {
+          await createTestStorageType(db, { name: 'Freezer' })
+        },
+      })
+
+      // 21 levels exceeds MAX_LOCATION_PATH_DEPTH (20) -> refused with nothing inserted
+      const tooDeepPath = Array.from({ length: 21 }, (_, i) => `Level ${i + 1}`).join(' → ')
+      const tooDeepRes = await ctx.client.callTool({
+        name: 'create_location',
+        arguments: {
+          path: tooDeepPath,
+          storageType: 'Freezer',
+          canContainCollections: true,
+        },
+      })
+      expect(tooDeepRes.isError).toBe(true)
+      expect(getToolText(tooDeepRes)).toMatch(/20|depth|levels/i)
+      expect(await ctx.db.select().from(location)).toHaveLength(0)
+
+      // Exactly 20 levels succeeds and every row has a non-null materialized path
+      const maxPath = Array.from({ length: 20 }, (_, i) => `Level ${i + 1}`).join(' → ')
+      const okRes = await ctx.client.callTool({
+        name: 'create_location',
+        arguments: {
+          path: maxPath,
+          storageType: 'Freezer',
+          canContainCollections: true,
+        },
+      })
+      expect(okRes.isError).not.toBe(true)
+      const allRows = await ctx.db.select().from(location)
+      expect(allRows).toHaveLength(20)
+      expect(allRows.every((r) => r.path !== null)).toBe(true)
+
+      // Adding a 21st level under the 20th via createLocation directly also throws ValidationError
+      const leaf = allRows.find((r) => r.name === 'Level 20')!
+      const { createLocation } = await import('../../lib/location-creation')
+      const { ValidationError } = await import('../../lib/error-handler')
+      await expect(
+        createLocation(ctx.db, {
+          parentId: leaf.id,
+          name: 'Level 21',
+        }),
+      ).rejects.toThrow(ValidationError)
+      expect(await ctx.db.select().from(location)).toHaveLength(20)
     })
 
     it('refuses empty or malformed paths and creates nothing', async () => {

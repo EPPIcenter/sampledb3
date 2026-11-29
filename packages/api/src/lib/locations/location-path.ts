@@ -8,7 +8,7 @@ export const LOCATION_PATH_SEPARATOR = ' → '
 const LOCATION_PATH_SPLIT_RE = /\s*(?:→|->|>|\/)\s*/
 const LEADING_SEPARATORS_RE = /^(?:→|->|>|\/)+\s*/
 const TRAILING_SEPARATORS_RE = /\s*(?:→|->|>|\/)+$/
-const MAX_LOCATION_PATH_DEPTH = 20
+export const MAX_LOCATION_PATH_DEPTH = 20
 
 /**
  * Split a Location path string into non-empty level names from root to leaf.

@@ -1,12 +1,13 @@
 import type { CallToolResult } from '@modelcontextprotocol/server'
 import type { Database } from '../../db/client'
-import { location, specimenType, study, tag } from '../../db/schema'
+import { location, specimenType, storageType, study, tag } from '../../db/schema'
 import { normalizeLocationPath } from '../locations/location-path'
 import { findClosestMatches } from '../closest-matches'
 
 export type ResolvableEntityKind =
   | 'study'
   | 'specimen_type'
+  | 'storage_type'
   | 'tag'
   | 'location'
   | 'export_configuration'
@@ -15,6 +16,7 @@ export type ResolvableEntityKind =
 const ENTITY_LABELS: Record<ResolvableEntityKind, string> = {
   study: 'Study short code',
   specimen_type: 'specimen type',
+  storage_type: 'storage type',
   tag: 'Tag',
   location: 'Location path',
   export_configuration: 'Export configuration',
@@ -82,6 +84,11 @@ export interface ResolvedStudy {
 }
 
 export interface ResolvedSpecimenType {
+  id: number
+  name: string
+}
+
+export interface ResolvedStorageType {
   id: number
   name: string
 }
@@ -170,6 +177,31 @@ export async function resolveSpecimenTypesByName(
     }
     throw new UnknownNameError('specimen_type', raw, findClosestMatches(trimmed, candidates))
   })
+}
+
+/**
+ * Resolve a single storage type by name (case-insensitive, trimmed).
+ * Throws UnknownNameError with closest storage type names when not found.
+ */
+export async function resolveStorageTypeByName(
+  db: Database,
+  name: string,
+): Promise<ResolvedStorageType> {
+  const trimmed = name.trim()
+  const rows = await db
+    .select({ id: storageType.id, name: storageType.name })
+    .from(storageType)
+
+  if (trimmed.length > 0) {
+    const match = findByExactOrCaseInsensitive(rows, (row) => row.name, trimmed)
+    if (match) return match
+  }
+
+  const closest = findClosestMatches(
+    trimmed,
+    rows.map((row) => row.name),
+  )
+  throw new UnknownNameError('storage_type', name, closest)
 }
 
 /**

@@ -2,10 +2,10 @@ import { eq } from 'drizzle-orm'
 import { z } from 'zod'
 import type { Database } from '../../../db/client'
 import { storageType, type Location } from '../../../db/schema'
-import { findClosestMatches } from '../../closest-matches'
 import { ValidationError } from '../../error-handler'
 import { createLocationPath } from '../../location-creation'
 import { splitLocationPath } from '../../locations/location-path'
+import { resolveStorageTypeByName } from '../name-resolvers'
 import { defineMcpTool, jsonToolResult, REQUIRE_USER_INTERACTION_META } from '../types'
 
 export { REQUIRE_USER_INTERACTION_META, splitLocationPath }
@@ -54,16 +54,15 @@ export const createLocationOutputSchema = z.object({
 
 type LocationLevel = z.infer<typeof locationLevelSchema>
 
-async function resolveStorageTypeByName(
+async function resolveRootStorageTypeId(
   database: Database,
   requestedName: string | undefined,
   rootName: string,
 ): Promise<string> {
-  const allTypes = await database.select().from(storageType).all()
-  const availableNames = allTypes.map((st) => st.name).sort((a, b) => a.localeCompare(b))
   const trimmed = requestedName?.trim()
-
   if (!trimmed) {
+    const allTypes = await database.select({ name: storageType.name }).from(storageType).all()
+    const availableNames = allTypes.map((st) => st.name).sort((a, b) => a.localeCompare(b))
     const suffix =
       availableNames.length > 0
         ? ` Available storage types: ${availableNames.join(', ')}.`
@@ -73,25 +72,8 @@ async function resolveStorageTypeByName(
     )
   }
 
-  const exact = allTypes.find((st) => st.name === trimmed)
-  if (exact) {
-    return String(exact.id)
-  }
-
-  const lower = trimmed.toLowerCase()
-  const caseInsensitive = allTypes.find((st) => st.name.toLowerCase() === lower)
-  if (caseInsensitive) {
-    return String(caseInsensitive.id)
-  }
-
-  const suggestions = findClosestMatches(trimmed, availableNames)
-  const suffix =
-    suggestions.length > 0
-      ? ` Closest matches: ${suggestions.join(', ')}.`
-      : availableNames.length > 0
-        ? ` Available storage types: ${availableNames.join(', ')}.`
-        : ' No storage types are configured yet.'
-  throw new ValidationError(`Unknown storage type "${trimmed}".${suffix}`)
+  const resolved = await resolveStorageTypeByName(database, trimmed)
+  return String(resolved.id)
 }
 
 async function loadStorageTypeNameMap(
@@ -146,39 +128,29 @@ export const createLocationTool = defineMcpTool({
   },
   _meta: REQUIRE_USER_INTERACTION_META,
   handler: async (args, ctx) => {
-    try {
-      const segments = splitLocationPath(args.path)
-      const result = await createLocationPath(ctx.db, {
-        segments,
-        canContainCollections: args.canContainCollections,
-        storageTypeId: (txDb, rootName) =>
-          resolveStorageTypeByName(txDb, args.storageType, rootName),
-        description: args.description,
-        createdBy: ctx.user.id,
-      })
+    const segments = splitLocationPath(args.path)
+    const result = await createLocationPath(ctx.db, {
+      segments,
+      canContainCollections: args.canContainCollections,
+      storageTypeId: (txDb, rootName) =>
+        resolveRootStorageTypeId(txDb, args.storageType, rootName),
+      description: args.description,
+      createdBy: ctx.user.id,
+    })
 
-      const allLevels = [...result.existing, ...result.created]
-      const storageTypeNames = await loadStorageTypeNameMap(ctx.db, allLevels)
+    const allLevels = [...result.existing, ...result.created]
+    const storageTypeNames = await loadStorageTypeNameMap(ctx.db, allLevels)
 
-      const existing = result.existing.map((row) => toLocationLevel(row, storageTypeNames))
-      const created = result.created.map((row) => toLocationLevel(row, storageTypeNames))
-      const finalLocation = toLocationLevel(result.location, storageTypeNames)
+    const existing = result.existing.map((row) => toLocationLevel(row, storageTypeNames))
+    const created = result.created.map((row) => toLocationLevel(row, storageTypeNames))
+    const finalLocation = toLocationLevel(result.location, storageTypeNames)
 
-      const payload: z.infer<typeof createLocationOutputSchema> = {
-        location: finalLocation,
-        created,
-        existing,
-      }
-
-      return jsonToolResult(payload)
-    } catch (error) {
-      if (error instanceof ValidationError) {
-        return {
-          content: [{ type: 'text', text: error.message }],
-          isError: true,
-        }
-      }
-      throw error
+    const payload: z.infer<typeof createLocationOutputSchema> = {
+      location: finalLocation,
+      created,
+      existing,
     }
+
+    return jsonToolResult(payload)
   },
 })
