@@ -45,6 +45,31 @@ function applyAuthDefaults(
   }
 }
 
+function applyActivityDefaults(
+  actual: Record<string, unknown>,
+  overrides: MockApiOverrides
+): Record<string, unknown> {
+  const activityLogApi = actual.activityLogApi as Record<string, unknown>
+  return {
+    ...actual,
+    activityLogApi: overrides.activityLogApi ?? {
+      ...activityLogApi,
+      list: vi.fn().mockResolvedValue({
+        events: [],
+        pagination: { page: 1, limit: 25, total: 0, totalPages: 0, hasMore: false },
+      }),
+      recordHistory: vi.fn().mockImplementation((entityType: string, entityId: string | number) =>
+        Promise.resolve({
+          record: { type: entityType, id: String(entityId) },
+          events: [],
+          pagination: { page: 1, limit: 20, total: 0, totalPages: 0, hasMore: false },
+          createdBeforeTracking: false,
+        })
+      ),
+    },
+  }
+}
+
 /**
  * Vitest factory for `vi.mock('../../lib/api/<domain>', ...)`.
  * Loads only the target module (avoids loading the full API graph per mock).
@@ -78,6 +103,7 @@ export async function createMockedDomainModule(
   }
 
   if (moduleId === 'auth') return applyAuthDefaults(out, overrides)
+  if (moduleId === 'activity') return applyActivityDefaults(out, overrides)
 
   return out
 }

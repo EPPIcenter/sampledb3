@@ -23,6 +23,7 @@ export type ApiModuleId =
   | 'admin'
   | 'qpcr'
   | 'error-logs'
+  | 'activity'
   | 'client'
 
 export const API_MODULE_IDS: ApiModuleId[] = [
@@ -47,6 +48,7 @@ export const API_MODULE_IDS: ApiModuleId[] = [
   'admin',
   'qpcr',
   'error-logs',
+  'activity',
   'client',
 ]
 
@@ -84,6 +86,7 @@ export const API_KEY_TO_MODULE: Record<string, ApiModuleId> = {
   adminApi: 'admin',
   qpcrExperimentsApi: 'qpcr',
   errorLogsApi: 'error-logs',
+  activityLogApi: 'activity',
   default: 'client',
 }
 
@@ -124,6 +127,7 @@ const MODULE_API_KEYS: Record<ApiModuleId, string[]> = {
   admin: ['adminApi'],
   qpcr: ['qpcrExperimentsApi'],
   'error-logs': ['errorLogsApi'],
+  activity: ['activityLogApi'],
   client: ['default'],
 }
 

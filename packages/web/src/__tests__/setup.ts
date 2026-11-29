@@ -20,7 +20,7 @@ if (typeof window !== 'undefined') {
   (window as { localStorage?: typeof localStorageMock }).localStorage = localStorageMock
 }
 
-// Default auth + table view mocks so UserProvider and table views resolve without real HTTP.
+// Default auth, settings, and activity mocks so providers and RecordHistoryPanel resolve without real HTTP.
 vi.mock('../lib/api/auth', async () => {
   const { createMockedDomainModule } = await import('./helpers/mock-api')
   return createMockedDomainModule('auth')
@@ -28,6 +28,10 @@ vi.mock('../lib/api/auth', async () => {
 vi.mock('../lib/api/settings', async () => {
   const { createMockedDomainModule } = await import('./helpers/mock-api')
   return createMockedDomainModule('settings')
+})
+vi.mock('../lib/api/activity', async () => {
+  const { createMockedDomainModule } = await import('./helpers/mock-api')
+  return createMockedDomainModule('activity')
 })
 
 // jsdom does not provide IntersectionObserver; mock it for components that use it (must be a constructor)
