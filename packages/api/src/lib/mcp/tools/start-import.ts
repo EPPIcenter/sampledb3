@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { ValidationError } from '../../error-handler'
+import { requireTransferPublicOrigin } from '../origin'
 import { createUploadTransfer } from '../../transfers/transfer-service'
 import {
   bulkImportAtomicModeSchema,
@@ -59,9 +59,7 @@ export const startImportTool = defineMcpTool({
     openWorldHint: false,
   },
   handler: async (args, ctx) => {
-    if (!ctx.publicOrigin) {
-      throw new ValidationError('PUBLIC_ORIGIN is not configured; cannot issue transfer links.')
-    }
+    const publicOrigin = requireTransferPublicOrigin(ctx.publicOrigin)
 
     let resolvedDefaultStudyShortCode: string | undefined
     if (args.defaultStudyShortCode !== undefined) {
@@ -70,7 +68,7 @@ export const startImportTool = defineMcpTool({
     }
 
     const transfer = await createUploadTransfer(ctx.db, {
-      publicOrigin: ctx.publicOrigin,
+      publicOrigin,
       userId: ctx.user.id,
       connectedAppId: ctx.connection.id,
       purpose: 'bulk_import',

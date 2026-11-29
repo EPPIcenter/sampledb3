@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { ValidationError } from '../../error-handler'
+import { requireTransferPublicOrigin } from '../origin'
 import { createUploadTransfer } from '../../transfers/transfer-service'
 import { defineMcpTool } from '../types'
 
@@ -32,12 +32,10 @@ export const uploadFilterFileTool = defineMcpTool({
     readOnlyHint: true,
   },
   handler: async (args, ctx) => {
-    if (!ctx.publicOrigin) {
-      throw new ValidationError('PUBLIC_ORIGIN is not configured; cannot issue transfer links.')
-    }
+    const publicOrigin = requireTransferPublicOrigin(ctx.publicOrigin)
 
     const transfer = await createUploadTransfer(ctx.db, {
-      publicOrigin: ctx.publicOrigin,
+      publicOrigin,
       userId: ctx.user.id,
       connectedAppId: ctx.connection.id,
       purpose: 'export_filter',

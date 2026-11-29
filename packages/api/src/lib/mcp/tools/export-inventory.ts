@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { ValidationError } from '../../error-handler'
+import { requireTransferPublicOrigin } from '../origin'
 import { formatExportTimestamp } from '../../export/container-export'
 import { runInventoryCsvExport } from '../../export/inventory-csv'
 import { createDownloadTransfer } from '../../transfers/transfer-service'
@@ -28,9 +28,7 @@ export const exportInventoryTool = defineMcpTool({
     readOnlyHint: true,
   },
   handler: async (_args, ctx) => {
-    if (!ctx.publicOrigin) {
-      throw new ValidationError('PUBLIC_ORIGIN is not configured; cannot issue transfer links.')
-    }
+    const publicOrigin = requireTransferPublicOrigin(ctx.publicOrigin)
 
     const now = ctx.now()
     const exported = await runInventoryCsvExport(ctx.db, {
@@ -41,7 +39,7 @@ export const exportInventoryTool = defineMcpTool({
 
     const transfer = await createDownloadTransfer(ctx.db, {
       stagingDir: ctx.stagingDir,
-      publicOrigin: ctx.publicOrigin,
+      publicOrigin,
       userId: ctx.user.id,
       connectedAppId: ctx.connection.id,
       purpose: 'export_inventory',

@@ -6,7 +6,7 @@ import {
   UnauthorizedError,
   handleRouteError,
 } from '../lib/error-handler'
-import { getMcpResourceUrl, getPublicOrigin, normalizePublicOrigin } from '../lib/mcp/origin'
+import { createPublicOriginResolver, getMcpResourceUrl } from '../lib/mcp/origin'
 import {
   DEFAULT_ORPHAN_CLIENT_RETENTION_MS,
   OAUTH_SCOPE,
@@ -38,14 +38,6 @@ export interface CreateOAuthRoutesOptions {
   orphanClientRetentionMs?: number
 }
 
-function makeOriginResolver(
-  override: CreateOAuthRoutesOptions['publicOrigin'],
-): () => string | null {
-  if (typeof override === 'function') return override
-  if (override !== undefined) return () => normalizePublicOrigin(override)
-  return getPublicOrigin
-}
-
 function requirePublicOrigin(resolveOrigin: () => string | null): string {
   const origin = resolveOrigin()
   if (!origin) {
@@ -67,7 +59,7 @@ export function createOAuthWellKnownRoutes(
   options: CreateOAuthRoutesOptions = {},
 ) {
   const wellKnown = new Hono()
-  const resolveOrigin = makeOriginResolver(options.publicOrigin)
+  const resolveOrigin = createPublicOriginResolver(options.publicOrigin)
 
   const handleProtectedResourceMetadata = async (c: Context) => {
     try {
@@ -125,7 +117,7 @@ export function createOAuthRoutes(
   options: CreateOAuthRoutesOptions = {},
 ) {
   const oauth = new Hono()
-  const resolveOrigin = makeOriginResolver(options.publicOrigin)
+  const resolveOrigin = createPublicOriginResolver(options.publicOrigin)
   const getNow = options.now ?? (() => new Date())
   const registerLimit = options.registerRateLimit ?? DEFAULT_REGISTER_RATE_LIMIT
   const orphanRetentionMs = options.orphanClientRetentionMs ?? DEFAULT_ORPHAN_CLIENT_RETENTION_MS

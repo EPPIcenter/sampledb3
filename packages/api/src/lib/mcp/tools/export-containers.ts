@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { ValidationError } from '../../error-handler'
+import { requireTransferPublicOrigin } from '../origin'
 import { runContainerExportFile } from '../../export/container-export'
 import { createDownloadTransfer } from '../../transfers/transfer-service'
 import {
@@ -77,9 +77,7 @@ export const exportContainersTool = defineMcpTool({
     readOnlyHint: true,
   },
   handler: async (args, ctx) => {
-    if (!ctx.publicOrigin) {
-      throw new ValidationError('PUBLIC_ORIGIN is not configured; cannot issue transfer links.')
-    }
+    const publicOrigin = requireTransferPublicOrigin(ctx.publicOrigin)
 
     const previewLimit = Math.min(Math.max(0, args.previewLimit), MAX_PREVIEW_ROWS)
     const now = ctx.now()
@@ -108,7 +106,7 @@ export const exportContainersTool = defineMcpTool({
 
     const transfer = await createDownloadTransfer(ctx.db, {
       stagingDir: ctx.stagingDir,
-      publicOrigin: ctx.publicOrigin,
+      publicOrigin,
       userId: ctx.user.id,
       connectedAppId: ctx.connection.id,
       purpose: 'export_containers',

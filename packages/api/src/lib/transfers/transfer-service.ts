@@ -140,6 +140,15 @@ export function resolveTransferMaxUploadBytes(explicit?: number): number {
   return DEFAULT_TRANSFER_MAX_UPLOAD_BYTES
 }
 
+/** Resolve an optional route `maxUploadBytes` override (number, function, or configured default). */
+export function createMaxUploadBytesResolver(
+  override?: number | (() => number),
+): () => number {
+  if (typeof override === 'function') return override
+  if (override !== undefined) return () => resolveTransferMaxUploadBytes(override)
+  return () => resolveTransferMaxUploadBytes()
+}
+
 /** SHA-256 hex digest of a raw transfer link token. Raw tokens are never stored in SQLite. */
 export function hashTransferToken(token: string): string {
   return createHash('sha256').update(token).digest('hex')

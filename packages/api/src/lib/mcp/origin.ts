@@ -1,3 +1,5 @@
+import { ValidationError } from '../error-handler'
+
 const DEFAULT_DEV_ORIGINS = ['http://localhost:5173', 'http://localhost:3000']
 
 /**
@@ -43,6 +45,23 @@ export function getPublicOrigin(): string | null {
   }
   const port = Number(process.env.PORT) || 3000
   return `http://localhost:${port}`
+}
+
+/** Resolve an optional route `publicOrigin` override (static string, function, or default). */
+export function createPublicOriginResolver(
+  override?: string | (() => string | null),
+): () => string | null {
+  if (typeof override === 'function') return override
+  if (override !== undefined) return () => normalizePublicOrigin(override)
+  return getPublicOrigin
+}
+
+/** Ensure `publicOrigin` is configured before issuing a Transfer link from an MCP tool. */
+export function requireTransferPublicOrigin(publicOrigin: string | null): string {
+  if (!publicOrigin) {
+    throw new ValidationError('PUBLIC_ORIGIN is not configured; cannot issue transfer links.')
+  }
+  return publicOrigin
 }
 
 /** Canonical MCP endpoint resource identifier (`<publicOrigin>/api/mcp`). */

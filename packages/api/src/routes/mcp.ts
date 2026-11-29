@@ -11,16 +11,15 @@ import {
 import { MCP_SERVER_INSTRUCTIONS } from '../lib/mcp/instructions'
 import {
   buildMcpWwwAuthenticateHeader,
+  createPublicOriginResolver,
   getAllowedOrigins,
-  getPublicOrigin,
   isOriginAllowed,
-  normalizePublicOrigin,
 } from '../lib/mcp/origin'
 import { getDefaultMcpTools, registerMcpToolsForConnection } from '../lib/mcp/tools'
 import type { McpConnectionContext, McpToolDefinition } from '../lib/mcp/types'
 import { isConnectedAppsEnabled } from '../lib/settings'
 import {
-  resolveTransferMaxUploadBytes,
+  createMaxUploadBytesResolver,
   resolveTransferStagingDir,
 } from '../lib/transfers/transfer-service'
 import { rateLimit } from '../middleware/rate-limit'
@@ -65,20 +64,9 @@ export function createMcpRoutes(database: Database, options: CreateMcpRoutesOpti
       : options.allowedOrigins
         ? () => options.allowedOrigins as readonly string[]
         : getAllowedOrigins
-  const explicitPublicOrigin = options.publicOrigin
-  const resolvePublicOrigin =
-    typeof explicitPublicOrigin === 'function'
-      ? explicitPublicOrigin
-      : explicitPublicOrigin !== undefined
-        ? () => normalizePublicOrigin(explicitPublicOrigin)
-        : getPublicOrigin
+  const resolvePublicOrigin = createPublicOriginResolver(options.publicOrigin)
   const stagingDir = options.stagingDir ?? resolveTransferStagingDir()
-  const getMaxUploadBytes =
-    typeof options.maxUploadBytes === 'function'
-      ? options.maxUploadBytes
-      : options.maxUploadBytes !== undefined
-        ? () => resolveTransferMaxUploadBytes(options.maxUploadBytes as number)
-        : () => resolveTransferMaxUploadBytes()
+  const getMaxUploadBytes = createMaxUploadBytesResolver(options.maxUploadBytes)
 
   const registeredTools: readonly McpToolDefinition[] = [
     ...(options.tools ?? getDefaultMcpTools()),

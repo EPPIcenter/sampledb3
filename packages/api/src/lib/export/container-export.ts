@@ -661,6 +661,23 @@ export async function runContainerExportCount(
   return { count: containers.length, summary }
 }
 
+async function resolveExportColumnKeysWithFallback(
+  database: Database,
+  enrichedData: ContainerExportData[],
+  columns?: string[],
+  userId?: number | null,
+): Promise<string[]> {
+  if (enrichedData.length > 0) {
+    return resolveExportColumnKeys(database, enrichedData, columns, userId)
+  }
+  if (columns && columns.length > 0) {
+    return [...columns]
+  }
+  return (await getDefaultExportConfiguration(database, userId))?.columns ?? [
+    ...DEFAULT_EXPORT_COLUMN_KEYS,
+  ]
+}
+
 /**
  * Preview the first `limit` rows of a Container export for any of the three selection kinds,
  * enriching only the preview slice while returning the full count and Export summary.
@@ -685,14 +702,12 @@ export async function runContainerExportPreview(
   const enrichedData =
     previewContainers.length > 0 ? await enrichContainerData(database, previewContainers) : []
 
-  const columnKeys =
-    enrichedData.length > 0
-      ? await resolveExportColumnKeys(database, enrichedData, columns, userId)
-      : columns && columns.length > 0
-        ? [...columns]
-        : (await getDefaultExportConfiguration(database, userId))?.columns ?? [
-            ...DEFAULT_EXPORT_COLUMN_KEYS,
-          ]
+  const columnKeys = await resolveExportColumnKeysWithFallback(
+    database,
+    enrichedData,
+    columns,
+    userId,
+  )
 
   const rows = filterContainerExportColumns(enrichedData, columnKeys)
 
@@ -749,14 +764,12 @@ export async function runContainerExportFile(
   const enrichedData =
     containers.length > 0 ? await enrichContainerData(database, containers) : []
 
-  const columnKeys =
-    enrichedData.length > 0
-      ? await resolveExportColumnKeys(database, enrichedData, columns, userId)
-      : columns && columns.length > 0
-        ? [...columns]
-        : (await getDefaultExportConfiguration(database, userId))?.columns ?? [
-            ...DEFAULT_EXPORT_COLUMN_KEYS,
-          ]
+  const columnKeys = await resolveExportColumnKeysWithFallback(
+    database,
+    enrichedData,
+    columns,
+    userId,
+  )
 
   const previewRows =
     previewLimit > 0

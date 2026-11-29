@@ -3,9 +3,9 @@ import type { Database } from '../db/client'
 import { ExpectedNotFoundError, PayloadTooLargeError, handleRouteError } from '../lib/error-handler'
 import { isConnectedAppsEnabled } from '../lib/settings'
 import {
+  createMaxUploadBytesResolver,
   lookupTransferByIdAndToken,
   readStagedTransferFile,
-  resolveTransferMaxUploadBytes,
   resolveTransferStagingDir,
   sanitizeDownloadFileName,
   saveUploadedTransferFile,
@@ -78,12 +78,7 @@ export function createTransferRoutes(
   const stagingDir = options.stagingDir ?? resolveTransferStagingDir()
   const getNow = options.now ?? (() => new Date())
   const limitConfig = options.rateLimit ?? DEFAULT_TRANSFER_RATE_LIMIT
-  const getMaxUploadBytes =
-    typeof options.maxUploadBytes === 'function'
-      ? options.maxUploadBytes
-      : options.maxUploadBytes !== undefined
-        ? () => resolveTransferMaxUploadBytes(options.maxUploadBytes as number)
-        : () => resolveTransferMaxUploadBytes()
+  const getMaxUploadBytes = createMaxUploadBytesResolver(options.maxUploadBytes)
 
   router.use('*', rateLimit(limitConfig.maxRequests, limitConfig.windowMs))
 

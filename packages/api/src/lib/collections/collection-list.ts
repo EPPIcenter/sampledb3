@@ -422,86 +422,50 @@ export async function findCollections(
     }
   }
 
-  if (includeType('box')) {
-    const boxes = await database
-      .select({ id: box.id, name: box.name, locationId: box.locationId })
-      .from(box)
-      .where(query ? likeContains(box.name, query) : undefined)
+  const paperParentSpecs = [
+    { type: 'box' as const, table: box, sheetParentCol: sheet.boxId },
+    { type: 'bag' as const, table: bag, sheetParentCol: sheet.bagId },
+  ]
 
-    const filteredBoxes = boxes.filter((b) => matchesLocation(b.locationId))
-    const boxIds = filteredBoxes.map((b) => b.id)
+  for (const spec of paperParentSpecs) {
+    if (!includeType(spec.type)) continue
+    const parents = await database
+      .select({ id: spec.table.id, name: spec.table.name, locationId: spec.table.locationId })
+      .from(spec.table)
+      .where(query ? likeContains(spec.table.name, query) : undefined)
+
+    const filteredParents = parents.filter((p) => matchesLocation(p.locationId))
+    const parentIds = filteredParents.map((p) => p.id)
 
     const [sheetCounts, paperCounts] =
-      boxIds.length > 0
+      parentIds.length > 0
         ? await Promise.all([
             database
-              .select({ boxId: sheet.boxId, count: sql<number>`COUNT(*)`.as('count') })
+              .select({ parentId: spec.sheetParentCol, count: sql<number>`COUNT(*)`.as('count') })
               .from(sheet)
-              .where(inArray(sheet.boxId, boxIds))
-              .groupBy(sheet.boxId),
+              .where(inArray(spec.sheetParentCol, parentIds))
+              .groupBy(spec.sheetParentCol),
             database
-              .select({ boxId: sheet.boxId, count: sql<number>`COUNT(*)`.as('count') })
+              .select({ parentId: spec.sheetParentCol, count: sql<number>`COUNT(*)`.as('count') })
               .from(paper)
               .innerJoin(sheet, eq(paper.sheetId, sheet.id))
-              .where(inArray(sheet.boxId, boxIds))
-              .groupBy(sheet.boxId),
+              .where(inArray(spec.sheetParentCol, parentIds))
+              .groupBy(spec.sheetParentCol),
           ])
         : [[], []]
 
-    const sheetMap = new Map(sheetCounts.map((s) => [s.boxId, s.count]))
-    const paperMap = new Map(paperCounts.map((p) => [p.boxId, p.count]))
+    const sheetMap = new Map(sheetCounts.map((s) => [s.parentId, s.count]))
+    const paperMap = new Map(paperCounts.map((p) => [p.parentId, p.count]))
 
-    for (const b of filteredBoxes) {
-      const locPath = locationPathMap.get(b.locationId)
+    for (const p of filteredParents) {
+      const locPath = locationPathMap.get(p.locationId)
       entries.push({
-        id: b.id,
-        type: 'box',
-        name: b.name,
+        id: p.id,
+        type: spec.type,
+        name: p.name,
         ...(locPath ? { locationPath: locPath } : {}),
-        containerCount: paperMap.get(b.id) ?? 0,
-        sheetCount: sheetMap.get(b.id) ?? 0,
-      })
-    }
-  }
-
-  if (includeType('bag')) {
-    const bags = await database
-      .select({ id: bag.id, name: bag.name, locationId: bag.locationId })
-      .from(bag)
-      .where(query ? likeContains(bag.name, query) : undefined)
-
-    const filteredBags = bags.filter((b) => matchesLocation(b.locationId))
-    const bagIds = filteredBags.map((b) => b.id)
-
-    const [sheetCounts, paperCounts] =
-      bagIds.length > 0
-        ? await Promise.all([
-            database
-              .select({ bagId: sheet.bagId, count: sql<number>`COUNT(*)`.as('count') })
-              .from(sheet)
-              .where(inArray(sheet.bagId, bagIds))
-              .groupBy(sheet.bagId),
-            database
-              .select({ bagId: sheet.bagId, count: sql<number>`COUNT(*)`.as('count') })
-              .from(paper)
-              .innerJoin(sheet, eq(paper.sheetId, sheet.id))
-              .where(inArray(sheet.bagId, bagIds))
-              .groupBy(sheet.bagId),
-          ])
-        : [[], []]
-
-    const sheetMap = new Map(sheetCounts.map((s) => [s.bagId, s.count]))
-    const paperMap = new Map(paperCounts.map((p) => [p.bagId, p.count]))
-
-    for (const b of filteredBags) {
-      const locPath = locationPathMap.get(b.locationId)
-      entries.push({
-        id: b.id,
-        type: 'bag',
-        name: b.name,
-        ...(locPath ? { locationPath: locPath } : {}),
-        containerCount: paperMap.get(b.id) ?? 0,
-        sheetCount: sheetMap.get(b.id) ?? 0,
+        containerCount: paperMap.get(p.id) ?? 0,
+        sheetCount: sheetMap.get(p.id) ?? 0,
       })
     }
   }
