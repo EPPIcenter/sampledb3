@@ -2,7 +2,7 @@ import { Hono } from 'hono'
 import { z } from 'zod'
 import type { Database } from '../db/client'
 import { importDerivationsFromCsv, validateDerivationsCsv, type BulkDerivationSettings } from '../lib/derivations-csv'
-import { runBulkCombinedImport, validateBulkCombinedPayload } from '../lib/bulk-combined-import'
+import { emptyBulkCombinedValidateSummary, runBulkCombinedImport, validateBulkCombinedPayload } from '../lib/bulk-combined-import'
 import { mapBulkCombinedZodRowIssues } from '../lib/bulk-validate-zod'
 import { createAuthMiddleware, createMemberMiddleware } from '../middleware/auth'
 import { handleRouteError } from '../lib/error-handler'
@@ -121,7 +121,7 @@ imports.post('/bulk-combined/validate', memberMiddleware, async (c) => {
     if (!parsed.success) {
       const rowErrors = mapBulkCombinedZodRowIssues(parsed.error, body)
       if (rowErrors) {
-        return c.json({ valid: false, errors: rowErrors })
+        return c.json({ valid: false, errors: rowErrors, summary: emptyBulkCombinedValidateSummary() })
       }
       throw parsed.error
     }

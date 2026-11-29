@@ -4,7 +4,12 @@
  * same Collection; nothing is created unless nothing matches and a location is given.
  */
 import { and, eq } from 'drizzle-orm'
-import { newCollectionName, type ContainerWriteInput } from '@sampledb/contract'
+import {
+  BULK_IMPORT_CONTAINER_TEMPLATES,
+  getBulkImportCollectionNameColumn,
+  newCollectionName,
+  type ContainerWriteInput,
+} from '@sampledb/contract'
 import type { Database } from '../../db/client'
 import { sheet } from '../../db/schema'
 import { GRID_COLLECTION_TABLES, PARENT_COLLECTION_TABLES, type GridCollectionType, type ParentCollectionType } from './tables'
@@ -13,8 +18,12 @@ import {
   CollectionLocationNotAllowedError,
   CollectionLocationNotFoundError,
 } from '../collections/collection-lifecycle'
+import { resolveLocationPath } from '../location-helpers'
+import type { RegistrationErrorMeta } from './types'
 
 export type { GridCollectionType, ParentCollectionType } from './tables'
+
+const COLLECTION_BARCODE_COLUMN = BULK_IMPORT_CONTAINER_TEMPLATES.micronix_tube.acceptedExtraColumns[0]
 
 type GridCollectionInput = NonNullable<
   Extract<ContainerWriteInput, { containerType: 'micronix_tube' | 'cryovial_tube' | 'static_well' }>['collection']
@@ -30,7 +39,7 @@ export type PlannedCollection =
   | { type: ParentCollectionType; name: string; locationId: number }
   | { type: 'sheet'; name: string; parentType: ParentCollectionType; parent: CollectionTarget }
 
-export type Resolution = { target: CollectionTarget } | { error: string; clash?: true }
+export type Resolution = { target: CollectionTarget } | { error: string; clash?: true; meta?: RegistrationErrorMeta }
 
 type Candidate = {
   target: CollectionTarget
@@ -71,13 +80,26 @@ function distinctCandidates(candidates: Candidate[]): Candidate[] {
   return [...seen.values()]
 }
 
-function locationError(locationId: number, database: Database): string | null {
+function locationError(
+  locationId: number,
+  database: Database,
+): { error: string; meta: RegistrationErrorMeta } | null {
   try {
     assertLocationCanContainCollections(database, locationId)
     return null
   } catch (error) {
-    if (error instanceof CollectionLocationNotFoundError || error instanceof CollectionLocationNotAllowedError) {
-      return error.message
+    if (error instanceof CollectionLocationNotFoundError) {
+      return {
+        error: error.message,
+        meta: { kind: 'location_not_found', value: String(locationId) },
+      }
+    }
+    if (error instanceof CollectionLocationNotAllowedError) {
+      const path = resolveLocationPath(database, locationId)
+      return {
+        error: error.message,
+        meta: { kind: 'location_cannot_contain_collections', value: path ?? String(locationId) },
+      }
     }
     throw error
   }
@@ -143,6 +165,7 @@ export class CollectionPlanner {
 
   async resolveGrid(type: GridCollectionType, collection: GridCollectionInput): Promise<Resolution> {
     const label = LABELS[type]
+    const nameCol = getBulkImportCollectionNameColumn(type)
     const candidates: Candidate[] = []
     /** The identifier that first found each Collection, by targetKey. */
     const foundBy = new Map<string, 'id' | 'barcode' | 'name'>()
@@ -156,7 +179,12 @@ export class CollectionPlanner {
 
     if (collection.id != null) {
       const byId = this.storedGrid(type, 'id', collection.id)
-      if (!byId) return { error: `${label} not found: id ${collection.id}` }
+      if (!byId) {
+        return {
+          error: `${label} not found: id ${collection.id}`,
+          meta: { kind: 'missing_collection', column: nameCol, value: String(collection.id) },
+        }
+      }
       found('id', [byId])
     }
     const barcode = trimmedIdentifier(collection.barcode)
@@ -175,30 +203,65 @@ export class CollectionPlanner {
       // foundBy and matches are both in the order the Collections were first found.
       const identifiers = AND.format(foundBy.values())
       const names = AND.format(matches.map((m) => `'${m.name}'`))
-      return { error: `Collection ${identifiers} point to different ${PLURALS[type]}: ${names}.` }
+      return {
+        error: `Collection ${identifiers} point to different ${PLURALS[type]}: ${names}.`,
+        meta: {
+          kind: 'collection_conflict',
+          column: name ? nameCol : COLLECTION_BARCODE_COLUMN,
+          value: name ?? barcode,
+        },
+      }
     }
     const match = matches.at(0)
     if (match) {
       if (barcode && match.barcode !== barcode) {
         const actual = match.barcode ? `has barcode '${match.barcode}'` : 'has no barcode'
-        return { error: `${label} '${match.name}' ${actual}, not '${barcode}'.` }
+        return {
+          error: `${label} '${match.name}' ${actual}, not '${barcode}'.`,
+          meta: { kind: 'collection_conflict', column: COLLECTION_BARCODE_COLUMN, value: barcode },
+        }
       }
       if (name && match.name !== name) {
         // The name matched nothing, so the id or, failing that, the barcode found this one.
         const found = collection.id != null ? `${label} id ${collection.id}` : `${label} with barcode '${barcode ?? ''}'`
-        return { error: `${found} is named '${match.name}', not '${name}'.` }
+        return {
+          error: `${found} is named '${match.name}', not '${name}'.`,
+          meta: { kind: 'collection_conflict', column: nameCol, value: name },
+        }
       }
       const conflict = this.locationConflict(match, collection.locationId)
-      if (conflict) return { error: conflict }
+      if (conflict) {
+        return {
+          error: conflict,
+          meta: { kind: 'collection_conflict', column: nameCol, value: match.name },
+        }
+      }
       return { target: match.target }
     }
 
     if (collection.locationId == null) {
-      return { error: 'Collection not found and no location provided' }
+      const identifierColumn = name ? nameCol : COLLECTION_BARCODE_COLUMN
+      const identifierValue = name ?? barcode
+      return {
+        error: 'Collection not found and no location provided',
+        meta: {
+          kind: 'missing_collection',
+          column: identifierColumn,
+          ...(identifierValue ? { value: identifierValue } : {}),
+          ...(name
+            ? { suggestionSource: { type: 'collection', collectionType: type, by: 'name', query: name } }
+            : barcode
+              ? { suggestionSource: { type: 'collection', collectionType: type, by: 'barcode', query: barcode } }
+              : {}),
+        },
+      }
     }
     const newName = newCollectionName({ name, barcode })
     if (!newName) {
-      return { error: `A new ${label.toLowerCase()} needs a name or a barcode.` }
+      return {
+        error: `A new ${label.toLowerCase()} needs a name or a barcode.`,
+        meta: { kind: 'missing_required_value', column: nameCol },
+      }
     }
     if (!name) {
       // Created from a barcode alone, the Collection takes the barcode as its name, and names are
@@ -208,16 +271,18 @@ export class CollectionPlanner {
         return {
           error: `A new ${kind} with barcode '${newName}' and no name would be named '${newName}', but a ${kind} with that name already exists. Give the new ${kind} a name.`,
           clash: true,
+          meta: { kind: 'collection_conflict', column: COLLECTION_BARCODE_COLUMN, value: newName },
         }
       }
       if (this.plannedCandidates(type, (p) => p.name === newName).length > 0) {
         return {
           error: `A new ${kind} with barcode '${newName}' and no name would be named '${newName}', but this request already creates a ${kind} with that name. Give the new ${kind} a name.`,
+          meta: { kind: 'collection_conflict', column: COLLECTION_BARCODE_COLUMN, value: newName },
         }
       }
     }
     const badLocation = locationError(collection.locationId, this.database)
-    if (badLocation) return { error: badLocation }
+    if (badLocation) return badLocation
     this.planned.push({ type, name: newName, barcode, locationId: collection.locationId })
     return { target: { plannedIndex: this.planned.length - 1 } }
   }
@@ -225,11 +290,17 @@ export class CollectionPlanner {
   async resolveParent(parent: ParentCollectionInput): Promise<Resolution> {
     const type = parent.type
     const label = LABELS[type]
+    const nameCol = getBulkImportCollectionNameColumn(type)
     const candidates: Candidate[] = []
 
     if (parent.id != null) {
       const byId = this.storedParent(type, 'id', parent.id)
-      if (!byId) return { error: `${label} not found: id ${parent.id}` }
+      if (!byId) {
+        return {
+          error: `${label} not found: id ${parent.id}`,
+          meta: { kind: 'missing_collection', column: nameCol, value: String(parent.id) },
+        }
+      }
       candidates.push(byId)
     }
     const name = trimmedIdentifier(parent.name)
@@ -242,32 +313,60 @@ export class CollectionPlanner {
     const match = matches.at(0)
     if (match) {
       if (matches.length > 1 || (name && match.name !== name)) {
-        return { error: `${label} id ${parent.id ?? ''} is named '${match.name}', not '${name ?? ''}'.` }
+        return {
+          error: `${label} id ${parent.id ?? ''} is named '${match.name}', not '${name ?? ''}'.`,
+          meta: { kind: 'collection_conflict', column: nameCol, value: name ?? match.name },
+        }
       }
       const conflict = this.locationConflict(match, parent.locationId)
-      if (conflict) return { error: conflict }
+      if (conflict) {
+        return {
+          error: conflict,
+          meta: { kind: 'collection_conflict', column: nameCol, value: match.name },
+        }
+      }
       return { target: match.target }
     }
 
     if (!name) {
-      return { error: `A new ${label.toLowerCase()} needs a name.` }
+      return {
+        error: `A new ${label.toLowerCase()} needs a name.`,
+        meta: { kind: 'missing_required_value', column: nameCol },
+      }
     }
     if (parent.locationId == null) {
-      return { error: `Collection (${type}) not found: ${name}` }
+      return {
+        error: `Collection (${type}) not found: ${name}`,
+        meta: {
+          kind: 'missing_collection',
+          column: nameCol,
+          value: name,
+          suggestionSource: { type: 'collection', collectionType: type, by: 'name', query: name },
+        },
+      }
     }
     const badLocation = locationError(parent.locationId, this.database)
-    if (badLocation) return { error: badLocation }
+    if (badLocation) return badLocation
     this.planned.push({ type, name, locationId: parent.locationId })
     return { target: { plannedIndex: this.planned.length - 1 } }
   }
 
   async resolveSheet(collection: SheetCollectionInput): Promise<Resolution> {
+    const sheetCol = getBulkImportCollectionNameColumn('sheet')
     const name = trimmedIdentifier(collection.name)
     if (collection.id != null) {
       const row = await this.database.select().from(sheet).where(eq(sheet.id, collection.id)).get()
-      if (!row) return { error: `Sheet not found: id ${collection.id}` }
+      if (!row) {
+        return {
+          error: `Sheet not found: id ${collection.id}`,
+          meta: { kind: 'missing_collection', column: sheetCol, value: String(collection.id) },
+        }
+      }
       if (name && name !== row.name) {
-        return { error: `Sheet id ${collection.id} is named '${row.name}', not '${name}'.` }
+        return {
+          error: `Sheet id ${collection.id} is named '${row.name}', not '${name}'.`,
+          meta: { kind: 'collection_conflict', column: sheetCol, value: name },
+        }
       }
       if (collection.parent) {
         const plannedBefore = this.planned.length
@@ -278,14 +377,27 @@ export class CollectionPlanner {
           // resolveParent may have planned a new box or bag for this row. The row is refused, so
           // drop it: a later container naming that box or bag must not find it planned.
           this.planned.length = plannedBefore
-          return { error: `Sheet id ${collection.id} is not in that ${collection.parent.type}.` }
+          return {
+            error: `Sheet id ${collection.id} is not in that ${collection.parent.type}.`,
+            meta: { kind: 'collection_conflict', column: sheetCol, value: name ?? row.name },
+          }
         }
       }
       return { target: { existingId: row.id } }
     }
 
-    if (!name) return { error: 'A sheet needs an id or a name.' }
-    if (!collection.parent) return { error: 'A sheet named without an id needs its box or bag.' }
+    if (!name) {
+      return {
+        error: 'A sheet needs an id or a name.',
+        meta: { kind: 'missing_required_value', column: sheetCol },
+      }
+    }
+    if (!collection.parent) {
+      return {
+        error: 'A sheet named without an id needs its box or bag.',
+        meta: { kind: 'missing_required_value', column: getBulkImportCollectionNameColumn('box') },
+      }
+    }
 
     const parentType = collection.parent.type
     const parent = await this.resolveParent(collection.parent)

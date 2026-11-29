@@ -1,5 +1,15 @@
 import { describe, it, expect } from 'bun:test'
 import {
+  BULK_IMPORT_BASE_TEMPLATE_COLUMNS,
+  BULK_IMPORT_COLUMN_NAMES,
+  BULK_IMPORT_CONTAINER_TEMPLATES,
+  getBulkImportCollectionNameColumn,
+} from '../bulk-import-template'
+import {
+  BULK_IMPORT_NEW_SUBJECTS_CAP,
+  BULK_IMPORT_PROBLEM_KINDS,
+  bulkImportColumnNameSchema,
+  bulkImportProblemKindSchema,
   bulkCombinedContainerSchema,
   bulkCombinedRequestSchema,
   bulkCombinedValidateRequestSchema,
@@ -192,6 +202,84 @@ describe('bulkCombinedValidateResponseSchema', () => {
     })
     expect(result.success).toBe(true)
   })
+
+  it('accepts rich validation problems and summary with newSubjects and collectionsCreated', () => {
+    const result = bulkCombinedValidateResponseSchema.safeParse({
+      valid: false,
+      errors: [
+        {
+          subjectIndex: 0,
+          specimenIndex: 0,
+          rowIndex: 2,
+          kind: 'unknown_specimen_type',
+          column: 'specimen_type_name',
+          value: 'Whol Blood',
+          suggestions: ['Whole Blood'],
+          message: "Specimen type 'Whol Blood' not found",
+        },
+      ],
+      summary: {
+        subjectsCreated: 2,
+        subjectsUpdated: 1,
+        specimensCreated: 3,
+        specimensReused: 1,
+        containersCreated: 4,
+        collectionsCreated: [
+          { type: 'micronix_plate', name: 'Plate-1', locationPath: 'Freezer 1 → Shelf A' },
+        ],
+        newSubjects: {
+          names: ['S1', 'S2'],
+          total: 2,
+          truncated: false,
+        },
+      },
+    })
+    expect(result.success).toBe(true)
+    expect(BULK_IMPORT_NEW_SUBJECTS_CAP).toBeGreaterThan(0)
+  })
+
+  it('rejects problem kinds outside the closed set and column names outside the template definitions', () => {
+    expect(bulkImportProblemKindSchema.safeParse('unknown_specimen_type').success).toBe(true)
+    expect(bulkImportProblemKindSchema.safeParse('made_up_kind').success).toBe(false)
+    expect(BULK_IMPORT_PROBLEM_KINDS.length).toBeGreaterThan(10)
+
+    const badKind = bulkCombinedValidateResponseSchema.safeParse({
+      valid: false,
+      errors: [{ subjectIndex: 0, kind: 'not_a_kind', message: 'oops' }],
+    })
+    expect(badKind.success).toBe(false)
+
+    const badColumn = bulkCombinedValidateResponseSchema.safeParse({
+      valid: false,
+      errors: [{ subjectIndex: 0, kind: 'missing_required_value', column: 'not_a_column', message: 'oops' }],
+    })
+    expect(badColumn.success).toBe(false)
+  })
+})
+
+describe('template column definitions as single source of truth', () => {
+  it('derives BULK_IMPORT_COLUMN_NAMES from the template definitions', () => {
+    const expected = new Set<string>([
+      ...BULK_IMPORT_BASE_TEMPLATE_COLUMNS,
+      ...Object.values(BULK_IMPORT_CONTAINER_TEMPLATES).flatMap((t) => [
+        ...t.templateColumns,
+        ...t.acceptedExtraColumns,
+      ]),
+    ])
+    expect(new Set(BULK_IMPORT_COLUMN_NAMES)).toEqual(expected)
+    for (const col of expected) {
+      expect(bulkImportColumnNameSchema.safeParse(col).success).toBe(true)
+    }
+    expect(bulkImportColumnNameSchema.safeParse('collection_name').success).toBe(false)
+  })
+
+  it('maps each Collection type to its template column name', () => {
+    expect(getBulkImportCollectionNameColumn('micronix_plate')).toBe('plate_name')
+    expect(getBulkImportCollectionNameColumn('cryovial_box')).toBe('box_name')
+    expect(getBulkImportCollectionNameColumn('box')).toBe('box_name')
+    expect(getBulkImportCollectionNameColumn('bag')).toBe('bag_name')
+    expect(getBulkImportCollectionNameColumn('sheet')).toBe('sheet_name')
+  })
 })
 
 describe('bulkCombinedImportResponseSchema', () => {
@@ -202,6 +290,23 @@ describe('bulkCombinedImportResponseSchema', () => {
         subjectsUpdated: 0,
         specimensCreated: 1,
         containersCreated: 1,
+      },
+    })
+    expect(result.success).toBe(true)
+  })
+
+  it('accepts import summary with specimensReused and collectionsCreated', () => {
+    const result = bulkCombinedImportResponseSchema.safeParse({
+      summary: {
+        subjectsCreated: 1,
+        subjectsUpdated: 0,
+        specimensCreated: 1,
+        specimensReused: 2,
+        containersCreated: 3,
+        collectionsCreated: [
+          { type: 'box', name: 'Box-1', locationPath: 'Room 1 → Shelf B' },
+          { type: 'sheet', name: 'Sheet-1', locationPath: 'Room 1 → Shelf B' },
+        ],
       },
     })
     expect(result.success).toBe(true)

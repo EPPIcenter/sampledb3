@@ -31,6 +31,32 @@ export async function buildLocationPath(sqliteDatabase: SQLiteDatabase, location
 }
 
 /**
+ * Resolve a Location's full `Parent → Child` path through Drizzle (works inside transactions).
+ * Walks `parentId` up to the root so nested Locations always include ancestors even if a
+ * materialized `path` column was not refreshed; falls back to the root's `path` when present.
+ */
+export function resolveLocationPath(database: Database, locationId: number): string | null {
+  const segments: string[] = []
+  let currentId = locationId
+  for (let depth = 0; depth < 20; depth++) {
+    const row = database
+      .select({ id: location.id, parentId: location.parentId, name: location.name, path: location.path })
+      .from(location)
+      .where(eq(location.id, currentId))
+      .get()
+    if (!row) return null
+    if (row.parentId === null) {
+      segments.push(row.path || row.name)
+      break
+    }
+    segments.push(row.name)
+    currentId = row.parentId
+  }
+  if (segments.length === 0) return null
+  return segments.reverse().join(' → ')
+}
+
+/**
  * Get all ancestors of a location (parent, grandparent, etc.)
  */
 export async function getLocationAncestors(sqliteDatabase: SQLiteDatabase, locationId: number): Promise<typeof location.$inferSelect[]> {

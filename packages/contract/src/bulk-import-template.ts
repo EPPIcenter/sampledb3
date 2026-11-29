@@ -119,6 +119,38 @@ export const BULK_IMPORT_CONTAINER_TEMPLATES: Readonly<
   },
 }
 
+function collectBulkImportColumnNames(): [BulkImportColumnName, ...BulkImportColumnName[]] {
+  const seen = new Set<BulkImportColumnName>()
+  for (const col of BULK_IMPORT_BASE_TEMPLATE_COLUMNS) seen.add(col)
+  for (const template of Object.values(BULK_IMPORT_CONTAINER_TEMPLATES)) {
+    for (const col of template.templateColumns) seen.add(col)
+    for (const col of template.acceptedExtraColumns) seen.add(col)
+  }
+  return [...seen] as [BulkImportColumnName, ...BulkImportColumnName[]]
+}
+
+/** Closed list of all canonical bulk import template column names, derived from the template definitions. */
+export const BULK_IMPORT_COLUMN_NAMES: readonly [BulkImportColumnName, ...BulkImportColumnName[]] =
+  collectBulkImportColumnNames()
+
+/** Map a physical Collection type (or Sheet) to its template column name from the template definitions. */
+export function getBulkImportCollectionNameColumn(
+  collectionType: BulkImportCollectionType | 'sheet',
+): BulkImportColumnName {
+  switch (collectionType) {
+    case 'micronix_plate':
+      return BULK_IMPORT_CONTAINER_TEMPLATES.micronix_tube.collectionNameColumn!
+    case 'cryovial_box':
+      return BULK_IMPORT_CONTAINER_TEMPLATES.cryovial_tube.collectionNameColumn!
+    case 'box':
+      return 'box_name'
+    case 'bag':
+      return 'bag_name'
+    case 'sheet':
+      return 'sheet_name'
+  }
+}
+
 export function normalizeBulkImportHeader(header: string): string {
   const lower = header.trim().toLowerCase()
   return BULK_IMPORT_HEADER_ALIASES[lower] ?? lower
