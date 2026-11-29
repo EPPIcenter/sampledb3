@@ -840,4 +840,46 @@ describe('Transfer links', () => {
     expect(existsSync(stagedPath)).toBe(false)
     expect(readdirSync(stagingDir).filter((name) => name.endsWith('.tmp'))).toEqual([])
   })
+
+  it('re-reads the clock before saving so an upload that finishes after expiry is refused (A12)', async () => {
+    const user = await makeUser('slow-upload@test.com', 'viewer')
+    const conn = await createTestConnectedApp(db, { userId: user.id })
+    const app = buildApp()
+
+    const issued = await createUploadTransfer(db, {
+      publicOrigin: 'https://sampledb.lab.org',
+      userId: user.id,
+      connectedAppId: conn.connectionId,
+      purpose: 'export_filter',
+      ttlSeconds: 60,
+      now,
+    })
+    const path = new URL(issued.url).pathname
+    const row = await db.select().from(transfers).where(eq(transfers.id, issued.id)).get()
+    const stagedPath = join(stagingDir, row!.storageKey)
+
+    // Start upload at T=59s (valid); while streaming body, clock advances past T=60s (expired)
+    now = new Date(now.getTime() + 59 * 1000)
+    let chunkIndex = 0
+    const slowBody = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        if (chunkIndex === 0) {
+          chunkIndex++
+          controller.enqueue(new TextEncoder().encode('barcode\n'))
+        } else {
+          now = new Date(now.getTime() + 5 * 1000)
+          controller.enqueue(new TextEncoder().encode('MTX-LATE\n'))
+          controller.close()
+        }
+      },
+    })
+
+    const res = await app.request(
+      new Request(`http://localhost${path}`, { method: 'PUT', body: slowBody }),
+    )
+    expect(res.status).toBe(404)
+    expect(existsSync(stagedPath)).toBe(false)
+    const rowAfter = await db.select().from(transfers).where(eq(transfers.id, issued.id)).get()
+    expect(rowAfter?.uploadedAt ?? null).toBeNull()
+  })
 })

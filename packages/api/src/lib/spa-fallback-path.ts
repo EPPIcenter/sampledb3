@@ -1,7 +1,23 @@
+import type { MiddlewareHandler } from 'hono'
+
 /** Normalize trailing slashes and check whether a path targets the OAuth approval route. */
 export function isOAuthAuthorizePath(requestPath: string): boolean {
   const pathOnly = requestPath.split('?')[0].replace(/\/+$/, '') || '/'
   return pathOnly === '/oauth/authorize'
+}
+
+/**
+ * Prevent framing the OAuth approval page (clickjacking defense).
+ * Mount BEFORE `secureHeaders()` so the post-`next()` header override wins over `SAMEORIGIN`.
+ */
+export function oauthAuthorizeFrameHeadersMiddleware(): MiddlewareHandler {
+  return async (c, next) => {
+    await next()
+    if (isOAuthAuthorizePath(new URL(c.req.url).pathname)) {
+      c.res.headers.set('X-Frame-Options', 'DENY')
+      c.res.headers.set('Content-Security-Policy', "frame-ancestors 'none'")
+    }
+  }
 }
 
 /** Avoid SPA fallback for missing real files, API endpoints, or well-known metadata paths. */

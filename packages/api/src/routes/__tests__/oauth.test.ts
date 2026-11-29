@@ -13,7 +13,10 @@ import { createAuthRoutes } from '../auth'
 import { createMcpRoutes } from '../mcp'
 import { connectedApps, oauthAuthorizationCodes, oauthClients, users } from '../../db/schema'
 import { hashConnectedAppToken } from '../../lib/mcp/auth'
-import { pruneOAuthArtifacts } from '../../lib/oauth/oauth-service'
+import {
+  matchesRegisteredRedirectUri,
+  pruneOAuthArtifacts,
+} from '../../lib/oauth/oauth-service'
 import { setConnectedAppsSettings } from '../../lib/settings'
 import { clearRateLimitStoreForTesting } from '../../middleware/rate-limit'
 import {
@@ -184,6 +187,40 @@ describe('OAuth 2.1 routes', () => {
       expect(body.grant_types).toEqual(['authorization_code', 'refresh_token'])
       expect(body.response_types).toEqual(['code'])
       expect(body.client_secret).toBeUndefined()
+    })
+
+    it('always registers and returns both authorization_code and refresh_token grant_types even when a narrower list is requested (A12)', async () => {
+      await setupOAuthTest()
+      const res = await ctx.request('/api/oauth/register', {
+        method: 'POST',
+        cookie: null,
+        json: {
+          client_name: 'Narrow Grant Client',
+          redirect_uris: ['http://127.0.0.1:43210/callback'],
+          grant_types: ['authorization_code'],
+        },
+      })
+      expect(res.status).toBe(201)
+      const body = (await res.json()) as { grant_types: string[] }
+      expect(body.grant_types).toEqual(['authorization_code', 'refresh_token'])
+    })
+
+    it('treats an explicit loopback port :80 as pinned instead of matching arbitrary ports (A12)', () => {
+      expect(
+        matchesRegisteredRedirectUri('http://127.0.0.1:80/cb', ['http://127.0.0.1:80/cb']),
+      ).toBe(true)
+      expect(
+        matchesRegisteredRedirectUri('http://127.0.0.1:9999/cb', ['http://127.0.0.1:80/cb']),
+      ).toBe(false)
+      expect(
+        matchesRegisteredRedirectUri('http://[::1]:9999/cb', ['http://[::1]:80/cb']),
+      ).toBe(false)
+      expect(
+        matchesRegisteredRedirectUri('http://127.0.0.1:9999/cb', ['http://127.0.0.1/cb']),
+      ).toBe(true)
+      expect(
+        matchesRegisteredRedirectUri('http://[::1]:9999/cb', ['http://[::1]/cb']),
+      ).toBe(true)
     })
 
     it('refuses non-loopback, non-http, fragmented, or malformed redirect URIs', async () => {

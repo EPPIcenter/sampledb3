@@ -157,7 +157,7 @@ export function createTransferRoutes(
         transfer,
         stagingDir,
         content: bytes,
-        now,
+        now: getNow(),
       })
 
       if (!saved) {

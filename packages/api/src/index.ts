@@ -54,7 +54,11 @@ import { handleRouteError } from './lib/error-handler'
 import { requestContextMiddleware } from './middleware/request-context'
 import { getAppBuildId } from './lib/app-build-id'
 import { omitOnWireMiddleware } from './middleware/omit-on-wire'
-import { isOAuthAuthorizePath, shouldServeSpaFallback } from './lib/spa-fallback-path'
+import {
+  isOAuthAuthorizePath,
+  oauthAuthorizeFrameHeadersMiddleware,
+  shouldServeSpaFallback,
+} from './lib/spa-fallback-path'
 import type { Context } from 'hono'
 
 const __filename = fileURLToPath(import.meta.url)
@@ -83,6 +87,7 @@ app.use('*', async (c, next) => {
   await next()
 })
 app.use('*', requestContextMiddleware())
+app.use('*', oauthAuthorizeFrameHeadersMiddleware())
 app.use('*', secureHeaders())
 const apiCors = cors({
   origin: getAllowedOrigins(),

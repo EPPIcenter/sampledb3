@@ -28,6 +28,8 @@ const ALLOWED_GRANT_TYPES = new Set(['authorization_code', 'refresh_token'])
 const ALLOWED_RESPONSE_TYPES = new Set(['code'])
 const PKCE_CHALLENGE_RE = /^[A-Za-z0-9_-]{43,128}$/
 const PKCE_VERIFIER_RE = /^[A-Za-z0-9._~-]{43,128}$/
+// WHATWG URL strips default port `:80` on http:, so detect an explicit port on the raw URI.
+const EXPLICIT_HTTP_PORT_RE = /^http:\/\/(?:\[[^\]]+\]|[^/:?#]+):(\d+)(?:[/?#]|$)/i
 
 /**
  * RFC 8252 §7.3 loopback redirect URI check.
@@ -64,7 +66,7 @@ export function matchesRegisteredRedirectUri(
     if (!isLoopbackRedirectUri(regUri)) continue
     const registered = new URL(regUri)
     if (
-      registered.port === '' &&
+      !EXPLICIT_HTTP_PORT_RE.test(regUri) &&
       registered.protocol === requested.protocol &&
       registered.hostname.toLowerCase() === requested.hostname.toLowerCase() &&
       registered.pathname === requested.pathname &&
@@ -138,8 +140,9 @@ export async function registerOAuthClient(
     })
   }
 
-  // Validate grant_types
-  let grantTypes = ['authorization_code', 'refresh_token']
+  // Validate grant_types. Every registered public client is issued and permitted both
+  // authorization_code and refresh_token grants, so per RFC 7591 §3.2.1 we always return both.
+  const grantTypes = ['authorization_code', 'refresh_token']
   if (record.grant_types !== undefined) {
     if (!Array.isArray(record.grant_types) || record.grant_types.length === 0) {
       throw new RouteError(400, {
@@ -163,7 +166,6 @@ export async function registerOAuthClient(
         error_description: 'grant_types must include authorization_code',
       })
     }
-    grantTypes = parsedGrants
   }
 
   // Validate response_types
