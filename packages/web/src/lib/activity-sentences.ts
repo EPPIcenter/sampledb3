@@ -666,3 +666,50 @@ export const ACTIVITY_CATEGORY_LABELS: Record<ActivityCategoryWire, string> = {
 export function formatActivityCategoryLabel(category: ActivityCategoryWire): string {
   return ACTIVITY_CATEGORY_LABELS[category]
 }
+
+const ACTIVITY_CATEGORY_BADGE_STYLES: Record<
+  ActivityCategoryWire,
+  { fill: string; border: string }
+> = {
+  import: {
+    fill: 'bg-emerald-50 text-emerald-700',
+    border: 'border-emerald-200',
+  },
+  move: {
+    fill: 'bg-amber-50 text-amber-700',
+    border: 'border-amber-200',
+  },
+  delete: {
+    fill: 'bg-rose-50 text-rose-700',
+    border: 'border-rose-200',
+  },
+  reference: {
+    fill: 'bg-indigo-50 text-indigo-700',
+    border: 'border-indigo-200',
+  },
+  security: {
+    fill: 'bg-red-50 text-red-700',
+    border: 'border-red-200',
+  },
+  settings: {
+    fill: 'bg-purple-50 text-purple-700',
+    border: 'border-purple-200',
+  },
+  connected_app: {
+    fill: 'bg-sky-50 text-sky-700',
+    border: 'border-sky-200',
+  },
+  data: {
+    fill: 'bg-app-accent-muted text-app-accent-hover',
+    border: 'border-app-accent/30',
+  },
+}
+
+/** Shared muted Tailwind classes for Activity category badges on the Activity page and Dashboard. */
+export function getActivityCategoryBadgeClass(
+  category: ActivityCategoryWire,
+  options?: { bordered?: boolean },
+): string {
+  const style = ACTIVITY_CATEGORY_BADGE_STYLES[category]
+  return options?.bordered ? `${style.fill} ${style.border}` : style.fill
+}

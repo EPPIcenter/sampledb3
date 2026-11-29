@@ -221,6 +221,28 @@ describe('Activity page', () => {
       expect(errorLogsLink).toHaveAttribute('href', '/admin/error-logs?search=req-admin-99')
       expect(screen.getByText(/"private text"/)).toBeInTheDocument()
     })
+
+    it('renders deactivated suffix on redactedByUser in expanded details (Finding 8)', async () => {
+      const user = userEvent.setup()
+      mockRole('admin')
+      vi.mocked(activityLogApi.list).mockResolvedValue(
+        makeListResponse([
+          makeEvent({
+            id: 21,
+            redactedAt: '2026-11-11 08:00:00',
+            redactedByUser: { id: 9, name: 'Former Admin', deactivated: true },
+            summary: { changes: { comment: { from: '[redacted]', to: '[redacted]' } } },
+            redactable: false,
+          }),
+        ]),
+      )
+
+      await render(<Activity />)
+      expect(await screen.findByText(/Updated Container MT-0042/)).toBeInTheDocument()
+
+      await user.click(screen.getByRole('button', { name: /expand event details/i }))
+      expect(screen.getByText(/by Former Admin \(deactivated\)/)).toBeInTheDocument()
+    })
   })
 
   describe('filtering and pagination', () => {

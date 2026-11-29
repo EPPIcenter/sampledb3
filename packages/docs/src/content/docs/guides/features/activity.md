@@ -55,12 +55,12 @@ Administrators see three extra categories on the Activity page.
 
 - **Security.** Sign-ins, grouped failed sign-ins, sign-outs, account switches, user management changes, password changes and resets, and ended sessions. Routine sign-in events are pruned automatically after 365 days by default, controlled by `ACTIVITY_AUTH_RETENTION_DAYS`.
 - **Settings.** Changes to system and shared application settings. Personal preferences are never recorded.
-- **Connected apps.** Approvals, denials, and disconnections of Connected apps.
+- **Connected apps.** Approvals, denials, disconnections, revocations after a reused refresh token, and refused Transfer links.
 
 Data, import, move, delete, reference, settings, user management, and Connected app events are kept indefinitely.
 
 ### Redacting free text
 
-Edit events keep short previews of free-text fields such as comments, descriptions, notes, and protocols. If someone accidentally enters sensitive text in one of those fields, clean up the record first and then remove the saved preview from the Activity event.
+Edit events keep short previews of free-text fields such as comments, descriptions, notes, protocols, and properties. If someone accidentally enters sensitive text in one of those fields, clean up the record first and then remove the saved preview from the Activity event.
 
 Only administrators can redact text. On the Activity page, click **Redact text** on an event that still holds free text, then confirm in the dialog. SampleDB permanently replaces the stored free-text values in that event with `[redacted]` and marks the event as redacted. Counts, labels, and timestamps stay intact. SampleDB also records an admin-only `activity.redacted` event naming the redacted event without repeating the removed text.

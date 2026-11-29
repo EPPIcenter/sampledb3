@@ -5,6 +5,7 @@ import { formatDate, formatDateTime, parseDisplayDate } from '../../lib/date-uti
 import {
   formatActivityActorSentence,
   formatActivityCategoryLabel,
+  getActivityCategoryBadgeClass,
   getActivityTargetUrl,
 } from '../../lib/activity-sentences'
 
@@ -93,24 +94,6 @@ function getCategoryIcon(category: ActivityCategoryWire) {
   }
 }
 
-/* Dashboard palette: muted badge colors that fit the lab theme */
-function getCategoryBadgeColor(category: ActivityCategoryWire): string {
-  switch (category) {
-    case 'import':
-      return 'bg-emerald-50 text-emerald-700'
-    case 'move':
-      return 'bg-amber-50 text-amber-700'
-    case 'delete':
-      return 'bg-rose-50 text-rose-700'
-    case 'reference':
-      return 'bg-indigo-50 text-indigo-700'
-    case 'data':
-      return 'bg-app-accent-muted text-app-accent-hover'
-    default:
-      return 'bg-slate-100 text-slate-700'
-  }
-}
-
 function groupEventsByDate(events: ActivityEventWire[]): {
   today: ActivityEventWire[]
   yesterday: ActivityEventWire[]
@@ -154,7 +137,7 @@ function renderEventCardContent(event: ActivityEventWire) {
 
   return (
     <div className="flex items-start gap-3">
-      <div className={`flex-shrink-0 p-1.5 rounded-lg ${getCategoryBadgeColor(event.category)}`}>
+      <div className={`flex-shrink-0 p-1.5 rounded-lg ${getActivityCategoryBadgeClass(event.category)}`}>
         {getCategoryIcon(event.category)}
       </div>
       <div className="flex-1 min-w-0">
@@ -162,7 +145,7 @@ function renderEventCardContent(event: ActivityEventWire) {
           {headline}
         </p>
         <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[rgb(var(--app-text-muted))]">
-          <span className={`px-1.5 py-0.5 text-[11px] font-medium rounded ${getCategoryBadgeColor(event.category)}`}>
+          <span className={`px-1.5 py-0.5 text-[11px] font-medium rounded ${getActivityCategoryBadgeClass(event.category)}`}>
             {formatActivityCategoryLabel(event.category)}
           </span>
           {event.connectedApp?.name && (

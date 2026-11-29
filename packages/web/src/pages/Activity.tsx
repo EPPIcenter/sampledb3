@@ -16,6 +16,7 @@ import {
   formatActivityActor,
   formatActivityCategoryLabel,
   formatActivitySentence,
+  getActivityCategoryBadgeClass,
   getActivityTargetUrl,
 } from '../lib/activity-sentences'
 import { formatDate, formatDateTime } from '../lib/date-utils'
@@ -39,27 +40,6 @@ const CHANNEL_OPTIONS: ReadonlyArray<{ value: ActivityChannelWire; label: string
   { value: 'transfer', label: 'Transfer link' },
   { value: 'system', label: 'System' },
 ]
-
-function getCategoryBadgeStyle(category: ActivityCategoryWire): string {
-  switch (category) {
-    case 'import':
-      return 'bg-emerald-50 text-emerald-700 border-emerald-200'
-    case 'move':
-      return 'bg-amber-50 text-amber-700 border-amber-200'
-    case 'delete':
-      return 'bg-rose-50 text-rose-700 border-rose-200'
-    case 'reference':
-      return 'bg-indigo-50 text-indigo-700 border-indigo-200'
-    case 'security':
-      return 'bg-red-50 text-red-700 border-red-200'
-    case 'settings':
-      return 'bg-purple-50 text-purple-700 border-purple-200'
-    case 'connected_app':
-      return 'bg-sky-50 text-sky-700 border-sky-200'
-    case 'data':
-      return 'bg-app-accent-muted text-app-accent-hover border-app-accent/30'
-  }
-}
 
 export default function Activity() {
   const { isAdmin } = useUser()
@@ -475,7 +455,7 @@ export default function Activity() {
                         <div className="flex-1 min-w-0">
                           <div className="flex flex-wrap items-center gap-2">
                             <span
-                              className={`inline-flex items-center px-2 py-0.5 rounded text-xs font-medium border ${getCategoryBadgeStyle(event.category)}`}
+                              className={`inline-flex items-center px-2 py-0.5 rounded text-xs font-medium border ${getActivityCategoryBadgeClass(event.category, { bordered: true })}`}
                             >
                               {formatActivityCategoryLabel(event.category)}
                             </span>
@@ -612,7 +592,7 @@ export default function Activity() {
                                 <dd className="mt-0.5 text-[rgb(var(--app-text))]">
                                   {formatDateTime(event.redactedAt)}
                                   {event.redactedByUser?.name
-                                    ? ` by ${event.redactedByUser.name}`
+                                    ? ` by ${event.redactedByUser.deactivated ? `${event.redactedByUser.name} (deactivated)` : event.redactedByUser.name}`
                                     : ''}
                                 </dd>
                               </div>
