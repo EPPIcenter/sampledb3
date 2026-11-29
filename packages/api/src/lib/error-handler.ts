@@ -10,6 +10,7 @@ import {
   redactTransferUrl,
 } from './observability'
 import { getRequestId } from '../middleware/request-context'
+import { UnrecordedActivityError } from './activity/guard'
 
 function logPersistFailure(logErr: unknown): void {
   const err = logErr instanceof Error ? logErr : new Error(String(logErr))
@@ -73,6 +74,11 @@ function logInternalError(error: unknown, c: Context): void {
 }
 
 export function handleRouteError(error: unknown, c: Context): Response {
+  // Never swallow test-mode Activity coverage guard failures as HTTP 500s.
+  if (error instanceof UnrecordedActivityError) {
+    throw error
+  }
+
   const database = getRequestDatabase(c)
   
   // Extract context for error logging

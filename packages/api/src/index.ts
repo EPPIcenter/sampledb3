@@ -52,6 +52,7 @@ import { isConnectedAppsEnabled } from './lib/settings'
 import { logWarn } from './lib/observability'
 import { handleRouteError } from './lib/error-handler'
 import { requestContextMiddleware } from './middleware/request-context'
+import { activityGuardMiddleware } from './lib/activity/guard'
 import { getAppBuildId } from './lib/app-build-id'
 import { omitOnWireMiddleware } from './middleware/omit-on-wire'
 import {
@@ -87,6 +88,9 @@ app.use('*', async (c, next) => {
   await next()
 })
 app.use('*', requestContextMiddleware())
+if (process.env.NODE_ENV === 'test') {
+  app.use('*', activityGuardMiddleware())
+}
 app.use('*', oauthAuthorizeFrameHeadersMiddleware())
 app.use('*', secureHeaders())
 const apiCors = cors({

@@ -12,6 +12,10 @@ import {
 import { logBackendError } from '../../error-logger'
 import { logError as logObservabilityError, logInfo } from '../../observability'
 import { runWithActorContext } from '../../activity/context'
+import {
+  UnrecordedActivityError,
+  assertMcpWriteToolRecordedActivity,
+} from '../../activity/guard'
 import { UnknownNameError } from '../name-resolvers'
 import type { McpConnectionContext, McpToolDefinition } from '../types'
 import { countContainersTool } from './count-containers'
@@ -175,6 +179,9 @@ async function runToolHandler(
       try {
         const result = await tool.handler(args as never, ctx)
         const outcome: McpToolOutcome = result.isError ? 'rejected' : 'ok'
+        if (outcome === 'ok') {
+          assertMcpWriteToolRecordedActivity(tool.name, tool.access)
+        }
         logToolCall(
           tool.name,
           outcome,
@@ -184,6 +191,9 @@ async function runToolHandler(
         )
         return result
       } catch (error) {
+        if (error instanceof UnrecordedActivityError) {
+          throw error
+        }
         if (error instanceof UnknownNameError) {
           logToolCall(tool.name, 'unknown_name', startedAt, ctx)
           return error.toToolResult()

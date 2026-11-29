@@ -31,6 +31,7 @@ import {
   runWithActorContext,
   updateActorContext,
 } from '../lib/activity/context'
+import { runWithMcpGuardCapture } from '../lib/activity/guard'
 import {
   createMaxUploadBytesResolver,
   resolveTransferStagingDir,
@@ -211,15 +212,17 @@ export function createMcpRoutes(database: Database, options: CreateMcpRoutesOpti
 
       await server.connect(transport)
       try {
+        const handleTransport = () =>
+          runWithMcpGuardCapture(() => transport.handleRequest(boundedRequest))
         if (getActorContext()) {
-          return await transport.handleRequest(boundedRequest)
+          return await handleTransport()
         }
         return await runWithActorContext(
           {
             ...mcpActor,
             requestId: connectionContext.requestId,
           },
-          () => transport.handleRequest(boundedRequest),
+          handleTransport,
         )
       } finally {
         await server.close().catch(() => {})
