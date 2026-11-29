@@ -10,7 +10,8 @@
  * Maps Drizzle rows into explicit `@sampledb/contract/wire` DTOs (ADR 0005) and never
  * includes actor email addresses on the wire.
  */
-import { and, desc, eq, gte, inArray, lte, or, sql, type SQL } from 'drizzle-orm'
+import { and, desc, eq, getTableColumns, gte, inArray, lte, or, sql, type SQL } from 'drizzle-orm'
+import { union } from 'drizzle-orm/sqlite-core'
 import {
   ACTIVITY_CATEGORIES,
   PUBLIC_ACTIVITY_CATEGORIES,
@@ -149,19 +150,41 @@ function normalizeDateBound(raw: string, bound: 'from' | 'to'): { sqlOp: 'gte' |
   }
 }
 
-function buildTargetMatchCondition(target: ActivityTargetFilter): SQL {
+function buildTargetFilterWhere(target: ActivityTargetFilter): SQL {
   if (target.entityId !== undefined) {
-    const inTargets = sql`EXISTS (SELECT 1 FROM ${activityEventTargets} WHERE ${activityEventTargets.eventId} = ${activityEvents.id} AND ${activityEventTargets.entityType} = ${target.entityType} AND ${activityEventTargets.entityId} = ${target.entityId})`
-    const isPrimary = and(
-      eq(activityEvents.targetType, target.entityType),
-      eq(activityEvents.targetId, target.entityId),
-    )
-    return or(inTargets, isPrimary)!
+    return and(
+      eq(activityEventTargets.entityType, target.entityType),
+      eq(activityEventTargets.entityId, target.entityId),
+    )!
+  }
+  return eq(activityEventTargets.entityType, target.entityType)
+}
+
+/**
+ * Build a deduplicated subquery over `activity_event_targets` driven by its primary key
+ * `(entity_type, entity_id, event_id, relation)` so target-filtered queries join into
+ * `activity_events` by INTEGER PRIMARY KEY instead of scanning `activity_events`.
+ */
+function buildTargetGroupSubquery(
+  db: Database,
+  targets: readonly ActivityTargetFilter[],
+  alias: string,
+) {
+  if (targets.length === 1) {
+    return db
+      .selectDistinct({ eventId: activityEventTargets.eventId })
+      .from(activityEventTargets)
+      .where(buildTargetFilterWhere(targets[0]!))
+      .as(alias)
   }
 
-  const inTargets = sql`EXISTS (SELECT 1 FROM ${activityEventTargets} WHERE ${activityEventTargets.eventId} = ${activityEvents.id} AND ${activityEventTargets.entityType} = ${target.entityType})`
-  const isPrimary = eq(activityEvents.targetType, target.entityType)
-  return or(inTargets, isPrimary)!
+  const [first, second, ...rest] = targets.map((target) =>
+    db
+      .select({ eventId: activityEventTargets.eventId })
+      .from(activityEventTargets)
+      .where(buildTargetFilterWhere(target)),
+  )
+  return union(first!, second!, ...rest).as(alias)
 }
 
 function buildPagination(page: number, limit: number, total: number): ActivityPaginationWire {
@@ -453,22 +476,20 @@ export async function listActivityEvents(
     }
     resolvedStudyId = studyRow.id
   }
+  const resolvedTargetGroups: Array<readonly ActivityTargetFilter[]> = []
   if (resolvedStudyId !== undefined) {
-    conditions.push(
-      buildTargetMatchCondition({ entityType: 'study', entityId: String(resolvedStudyId) }),
-    )
+    resolvedTargetGroups.push([{ entityType: 'study', entityId: String(resolvedStudyId) }])
   }
 
   if (options.targets && options.targets.length > 0) {
-    const targetConditions = options.targets.map((t) => buildTargetMatchCondition(t))
-    conditions.push(targetConditions.length === 1 ? targetConditions[0] : or(...targetConditions)!)
+    resolvedTargetGroups.push(options.targets)
   }
 
   if (options.targetGroups && options.targetGroups.length > 0) {
     for (const group of options.targetGroups) {
-      if (group.length === 0) continue
-      const groupConditions = group.map((t) => buildTargetMatchCondition(t))
-      conditions.push(groupConditions.length === 1 ? groupConditions[0] : or(...groupConditions)!)
+      if (group.length > 0) {
+        resolvedTargetGroups.push(group)
+      }
     }
   }
 
@@ -520,23 +541,66 @@ export async function listActivityEvents(
 
   const whereClause = and(...conditions)
 
-  const countRow = await db
-    .select({ count: sql<number>`COUNT(*)` })
-    .from(activityEvents)
-    .where(whereClause)
-    .get()
-  const total = Number(countRow?.count ?? 0)
+  let total: number
+  let rows: ActivityEventRow[]
 
-  const rows =
-    total === 0
-      ? []
-      : await db
-          .select()
-          .from(activityEvents)
-          .where(whereClause)
-          .orderBy(desc(activityEvents.occurredAt), desc(activityEvents.id))
-          .limit(limit)
-          .offset(offset)
+  if (resolvedTargetGroups.length > 0) {
+    const drivingTargets = buildTargetGroupSubquery(
+      db,
+      resolvedTargetGroups[0]!,
+      'activity_target_filter_0',
+    )
+    const extraTargetSubqueries = resolvedTargetGroups
+      .slice(1)
+      .map((group, idx) => buildTargetGroupSubquery(db, group, `activity_target_filter_${idx + 1}`))
+
+    let countBuilder = db
+      .select({ count: sql<number>`COUNT(*)` })
+      .from(drivingTargets)
+      .innerJoin(activityEvents, eq(activityEvents.id, drivingTargets.eventId))
+      .$dynamic()
+    for (const sub of extraTargetSubqueries) {
+      countBuilder = countBuilder.innerJoin(sub, eq(activityEvents.id, sub.eventId))
+    }
+    const countRow = await countBuilder.where(whereClause).get()
+    total = Number(countRow?.count ?? 0)
+
+    if (total === 0) {
+      rows = []
+    } else {
+      let rowsBuilder = db
+        .select(getTableColumns(activityEvents))
+        .from(drivingTargets)
+        .innerJoin(activityEvents, eq(activityEvents.id, drivingTargets.eventId))
+        .$dynamic()
+      for (const sub of extraTargetSubqueries) {
+        rowsBuilder = rowsBuilder.innerJoin(sub, eq(activityEvents.id, sub.eventId))
+      }
+      rows = await rowsBuilder
+        .where(whereClause)
+        .orderBy(desc(activityEvents.occurredAt), desc(activityEvents.id))
+        .limit(limit)
+        .offset(offset)
+    }
+  } else {
+    const countRow = await db
+      .select({ count: sql<number>`COUNT(*)` })
+      .from(activityEvents)
+      .where(whereClause)
+      .get()
+    total = Number(countRow?.count ?? 0)
+
+    rows =
+      total === 0
+        ? []
+        : await db
+            .select()
+            .from(activityEvents)
+            .where(whereClause)
+            .orderBy(desc(activityEvents.occurredAt), desc(activityEvents.id))
+            .limit(limit)
+            .offset(offset)
+  }
 
   const events = await mapEventRowsToWire(db, rows)
 
@@ -580,15 +644,18 @@ export async function getRecordHistory(
     }
   }
 
-  const whereClause = and(
-    inArray(activityEvents.category, [...allowedCategories]),
-    buildTargetMatchCondition({ entityType: options.entityType, entityId: options.entityId }),
+  const targetEventIds = buildTargetGroupSubquery(
+    db,
+    [{ entityType: options.entityType, entityId: options.entityId }],
+    'record_history_targets',
   )
+  const categoryFilter = inArray(activityEvents.category, [...allowedCategories])
 
   const countRow = await db
     .select({ count: sql<number>`COUNT(*)` })
-    .from(activityEvents)
-    .where(whereClause)
+    .from(targetEventIds)
+    .innerJoin(activityEvents, eq(activityEvents.id, targetEventIds.eventId))
+    .where(categoryFilter)
     .get()
   const total = Number(countRow?.count ?? 0)
 
@@ -596,9 +663,10 @@ export async function getRecordHistory(
     total === 0
       ? []
       : await db
-          .select()
-          .from(activityEvents)
-          .where(whereClause)
+          .select(getTableColumns(activityEvents))
+          .from(targetEventIds)
+          .innerJoin(activityEvents, eq(activityEvents.id, targetEventIds.eventId))
+          .where(categoryFilter)
           .orderBy(desc(activityEvents.occurredAt), desc(activityEvents.id))
           .limit(limit)
           .offset(offset)
