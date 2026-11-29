@@ -22,12 +22,16 @@ describe('collection-table-columns', () => {
     expect(keys).toContain('barcode')
     expect(keys).toContain('status')
     expect(keys).toContain('subject_name')
+    expect(keys).not.toContain('created_by')
+    expect(keys).not.toContain('updated_by')
   })
 
   it('sheet table columns do not include any ID columns', () => {
     const keys = COLLECTION_SHEET_TABLE_COLUMNS.map((c) => c.key)
     expect(keys).not.toContain('container_id')
     expect(keys).not.toContain('specimen_id')
+    expect(keys).not.toContain('created_by')
+    expect(keys).not.toContain('updated_by')
     expect(keys).toContain('sheet')
     expect(keys).toContain('position')
   })
@@ -117,5 +121,35 @@ describe('collection-table-columns', () => {
     for (const key of Object.keys(row)) {
       expect(exportKeys.has(key), `Row key "${key}" should exist in export columns`).toBe(true)
     }
+  })
+
+  it('supports opt-in created_by and updated_by columns with active, deactivated, and blank values (#164)', () => {
+    const cols = getTableColumnsFromExportConfig(
+      ['barcode', 'created_by', 'updated_by'],
+      COLLECTION_GRID_TABLE_ROW_KEYS
+    )
+    expect(cols).toEqual([
+      { key: 'barcode', label: 'Barcode' },
+      { key: 'created_by', label: 'Created By' },
+      { key: 'updated_by', label: 'Updated By' },
+    ])
+
+    const authored = buildCollectionTableRow({
+      barcode: 'MTX-1',
+      container: {
+        remainingQuantity: 1,
+        createdByUser: { id: 1, name: 'Alice' },
+        updatedByUser: { id: 2, name: 'Bob', deactivated: true },
+      },
+    })
+    expect(authored.created_by).toBe('Alice')
+    expect(authored.updated_by).toBe('Bob (deactivated)')
+
+    const legacy = buildCollectionTableRow({
+      barcode: 'MTX-2',
+      container: { remainingQuantity: 1 },
+    })
+    expect(legacy.created_by).toBe('')
+    expect(legacy.updated_by).toBe('')
   })
 })

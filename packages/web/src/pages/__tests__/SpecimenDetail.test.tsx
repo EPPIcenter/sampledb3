@@ -134,4 +134,23 @@ describe('SpecimenDetail', () => {
     expect(mockNavigate).not.toHaveBeenCalledWith('/specimens')
     expect(screen.getByRole('dialog', { name: /add container/i })).toBeInTheDocument()
   })
+
+  it('shows Record authorship with user names and Not recorded tooltip (#164)', async () => {
+    vi.mocked(specimensApi.get).mockResolvedValueOnce({
+      specimen: {
+        id: 1,
+        specimenTypeId: 1,
+        specimenType: { id: 1, name: 'Blood' },
+        studySubjectId: 1,
+        created: '2026-03-10 10:00:00',
+        lastUpdated: '2026-03-12 12:00:00',
+        createdByUser: { id: 1, name: 'Alice Specimen' },
+      },
+    } as Awaited<ReturnType<typeof specimensApi.get>>)
+
+    await render(<SpecimenDetail />)
+    expect(await screen.findByText(/Created Mar 10, 2026 by Alice Specimen/i)).toBeInTheDocument()
+    const notRecorded = screen.getByText('Not recorded')
+    expect(notRecorded).toHaveAttribute('title', 'Created before SampleDB recorded creators')
+  })
 })

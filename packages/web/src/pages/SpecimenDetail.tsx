@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useParams, Link, useNavigate, useSearchParams } from 'react-router-dom'
 import EntityBreadcrumbs from '../components/EntityBreadcrumbs'
 import AddContainerForSpecimenModal from '../components/AddContainerForSpecimenModal'
+import RecordAuthorship from '../components/RecordAuthorship'
 import { getSpecimenTypeIcon, getContainerTypeIcon, getContainerTypeName } from '../lib/icons'
 import { useModifierHotkey, useHotkey } from '../hooks/useHotkey'
 import { useUser } from '../contexts/UserContext'
@@ -19,7 +20,7 @@ import {
   getQueryErrorMessage,
 } from '../ui'
 import '../styles/subject-specimen.css'
-import { formatDate, parseDisplayDate } from '../lib/date-utils'
+import { formatDate } from '../lib/date-utils'
 
 interface Container {
   id: number
@@ -222,13 +223,17 @@ export default function SpecimenDetail() {
                   </dd>
                 </div>
               )}
-              <div>
-                <dt className="text-xs font-medium text-[rgb(var(--app-text-muted))]">Created</dt>
-                <dd className="text-sm text-[rgb(var(--app-text))]">
-                  {parseDisplayDate(specimen.created).toLocaleDateString()}
-                </dd>
-              </div>
             </dl>
+            {(specimen.created || specimen.lastUpdated || specimen.createdByUser || specimen.updatedByUser) && (
+              <div className="mt-3 pt-3 border-t border-app-border">
+                <RecordAuthorship
+                  created={specimen.created}
+                  lastUpdated={specimen.lastUpdated}
+                  createdByUser={specimen.createdByUser}
+                  updatedByUser={specimen.updatedByUser}
+                />
+              </div>
+            )}
           </div>
 
           {showSourceCard && (

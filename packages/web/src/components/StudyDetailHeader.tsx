@@ -1,5 +1,6 @@
 import type { Study, StudySummary } from '../lib/api/studies';
 import EntityBreadcrumbs from './EntityBreadcrumbs'
+import RecordAuthorship from './RecordAuthorship'
 
 export interface StudyDetailHeaderProps {
   study: Study
@@ -62,6 +63,13 @@ export default function StudyDetailHeader({
         ) : (
           <span style={{ fontStyle: 'italic' }}>No description.</span>
         )}
+        <RecordAuthorship
+          created={study.created}
+          lastUpdated={study.lastUpdated}
+          createdByUser={study.createdByUser}
+          updatedByUser={study.updatedByUser}
+          className="mt-2"
+        />
       </div>
       <div className="study-detail-metrics" role="list" aria-label="Study metrics">
         <div className="study-detail-metric" role="listitem">

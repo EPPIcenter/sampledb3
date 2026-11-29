@@ -111,4 +111,31 @@ describe('SubjectDetail', () => {
     })
     expect(screen.getByRole('button', { name: /try again/i })).toBeInTheDocument()
   })
+
+  it('renders Subject Record authorship in the header (#164)', async () => {
+    vi.mocked(subjectsApi.getSummary).mockResolvedValueOnce({
+      subject: {
+        id: 1,
+        studyId: 1,
+        name: 'Subject 1',
+        created: '2026-02-05 10:00:00',
+        lastUpdated: '2026-02-06 11:00:00',
+        createdByUser: { id: 1, name: 'Alice Subj' },
+        updatedByUser: { id: 2, name: 'Bob Subj', deactivated: true },
+        study: { id: 1, title: 'Study 1', shortCode: 'ST1' },
+      },
+      specimens: [],
+      summary: {
+        totalSpecimens: 0,
+        totalContainers: 0,
+        specimenTypes: [],
+        collectionDateRange: null,
+        timeline: [],
+      },
+    })
+
+    await render(<SubjectDetail />)
+    expect(await screen.findByText(/Created Feb 5, 2026 by Alice Subj/i)).toBeInTheDocument()
+    expect(screen.getByText(/Updated Feb 6, 2026 by Bob Subj \(deactivated\)/i)).toBeInTheDocument()
+  })
 })

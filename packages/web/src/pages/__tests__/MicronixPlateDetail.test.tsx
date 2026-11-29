@@ -223,4 +223,24 @@ describe('MicronixPlateDetail', () => {
       downloadSpy.mockRestore()
     })
   })
+
+  it('shows plate Record authorship in the header (#164)', async () => {
+    vi.mocked(collectionsApi.getMicronixPlate).mockResolvedValueOnce({
+      plate: {
+        ...mockPlate,
+        created: '2026-06-01 10:00:00',
+        lastUpdated: '2026-06-02 10:00:00',
+        createdByUser: { id: 1, name: 'Alice Plate' },
+      },
+      wells: mockWells,
+      unplaced: [],
+    })
+
+    await render(<MicronixPlateDetail />)
+    expect(await screen.findByText(/Created Jun 1, 2026 by Alice Plate/i)).toBeInTheDocument()
+    expect(screen.getByText('Not recorded')).toHaveAttribute(
+      'title',
+      'Created before SampleDB recorded creators'
+    )
+  })
 })

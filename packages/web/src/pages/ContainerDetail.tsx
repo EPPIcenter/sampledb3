@@ -13,6 +13,7 @@ import { DetailPageSkeleton, PageError, SectionMessage, fromQuery, getQueryError
 import ContainerDerivationModal from '../components/ContainerDerivationModal'
 import ContainerEditModal from '../components/ContainerEditModal'
 import DerivationChainView from '../components/DerivationChainView'
+import RecordAuthorship from '../components/RecordAuthorship'
 import { useUser } from '../contexts/UserContext'
 import { formatDerivationType } from '../lib/derivation-types'
 import {
@@ -21,7 +22,7 @@ import {
   hasContainerDisplayIdentifier,
 } from '../lib/container-display'
 import '../styles/storage.css'
-import { formatDate, parseDisplayDate } from '../lib/date-utils'
+import { formatDate } from '../lib/date-utils'
 
 function statusColor(name: string): string {
   const key = name.toLowerCase()
@@ -437,17 +438,14 @@ export default function ContainerDetail() {
               )}
             </div>
           )}
-          {(container.created || container.lastUpdated) && (
+          {(container.created || container.lastUpdated || container.createdByUser || container.updatedByUser) && (
             <div className="mt-3 pt-3 border-t border-app-border flex justify-end">
-              <p className="text-xs" style={{ color: 'rgb(var(--app-text-muted))' }}>
-                {container.created && (
-                  <span>Created {parseDisplayDate(container.created).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}</span>
-                )}
-                {container.created && container.lastUpdated && ' · '}
-                {container.lastUpdated && (
-                  <span>Updated {parseDisplayDate(container.lastUpdated).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}</span>
-                )}
-              </p>
+              <RecordAuthorship
+                created={container.created}
+                lastUpdated={container.lastUpdated}
+                createdByUser={container.createdByUser}
+                updatedByUser={container.updatedByUser}
+              />
             </div>
           )}
         </div>

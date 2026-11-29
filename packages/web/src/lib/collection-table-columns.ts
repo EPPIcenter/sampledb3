@@ -4,6 +4,7 @@
  * (container_id, specimen_id, subject_id, study_id, control_batch_id).
  * Only user-facing and specimen/source details are included.
  */
+import type { UserAttributionWire } from '@sampledb/contract/wire'
 import { getExportColumnLabel } from './export-columns'
 
 export interface CollectionTableColumn {
@@ -33,6 +34,8 @@ export interface CollectionEntryContainer {
   specimenTypeName?: string | null
   created?: string | null
   lastUpdated?: string | null
+  createdByUser?: UserAttributionWire
+  updatedByUser?: UserAttributionWire
 }
 
 /** Optional context from the parent collection (plate/box/bag/sheet) for row building. */
@@ -111,6 +114,8 @@ export const COLLECTION_GRID_TABLE_ROW_KEYS = new Set([
   'location_path',
   'created',
   'last_updated',
+  'created_by',
+  'updated_by',
 ])
 
 /** Sheet tables add 'sheet'; use this for box/bag/sheet detail pages. */
@@ -159,6 +164,10 @@ export function buildCollectionTableRow(entry: CollectionTableEntry): Collection
   const specimenTypeName = container?.specimenTypeName ?? ''
   const created = container?.created ?? ''
   const lastUpdated = container?.lastUpdated ?? ''
+  const formatUser = (user?: UserAttributionWire) =>
+    user ? (user.deactivated ? `${user.name} (deactivated)` : user.name) : ''
+  const createdBy = formatUser(container?.createdByUser)
+  const updatedBy = formatUser(container?.updatedByUser)
 
   return {
     position: entry.position ?? '',
@@ -185,6 +194,8 @@ export function buildCollectionTableRow(entry: CollectionTableEntry): Collection
     location_path: context?.locationPath ?? '',
     created,
     last_updated: lastUpdated,
+    created_by: createdBy,
+    updated_by: updatedBy,
   }
 }
 

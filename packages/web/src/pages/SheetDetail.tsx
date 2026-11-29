@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom'
 import EntityBreadcrumbs from '../components/EntityBreadcrumbs'
+import RecordAuthorship from '../components/RecordAuthorship'
 import CollectionTableWithExport from '../components/CollectionTableWithExport'
 import { useSheet } from '../hooks/useCollections'
 import { DetailPageSkeleton, PageError, fromQuery, getQueryErrorMessage } from '../ui'
@@ -134,6 +135,13 @@ export default function SheetDetail() {
         {sheet.locationPath && (
           <p className="mt-1 text-sm font-mono" style={{ color: 'rgb(var(--app-text-muted))' }}>{sheet.locationPath}</p>
         )}
+        <RecordAuthorship
+          created={sheet.created}
+          lastUpdated={sheet.lastUpdated}
+          createdByUser={sheet.createdByUser}
+          updatedByUser={sheet.updatedByUser}
+          className="mt-1"
+        />
       </div>
 
       <div className="storage-card p-6 storage-reveal storage-reveal-2">

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom'
 import EntityBreadcrumbs from '../components/EntityBreadcrumbs'
+import RecordAuthorship from '../components/RecordAuthorship'
 import CollectionGrid from '../components/CollectionGrid'
 import CollectionTableWithExport from '../components/CollectionTableWithExport'
 import { useCryovialBox } from '../hooks/useCollections'
@@ -207,6 +208,13 @@ export default function CryovialBoxDetail() {
         {box.locationPath && (
           <p className="mt-1 text-sm font-mono" style={{ color: 'rgb(var(--app-text-muted))' }}>{box.locationPath}</p>
         )}
+        <RecordAuthorship
+          created={box.created}
+          lastUpdated={box.lastUpdated}
+          createdByUser={box.createdByUser}
+          updatedByUser={box.updatedByUser}
+          className="mt-1"
+        />
       </div>
 
       <div className="storage-card p-4 mb-6 storage-reveal storage-reveal-2">

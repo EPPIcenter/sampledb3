@@ -1,6 +1,6 @@
 import { api } from './client'
 import type { CollectionDeletePreflight } from '@sampledb/contract'
-import type { Location } from './types'
+import type { Location, UserAttributionWire } from './types'
 
 // Collection response types
 interface MicronixPlateResponse {
@@ -12,8 +12,8 @@ interface MicronixPlateResponse {
   locationPath?: string | null
   created: string
   lastUpdated: string
-  createdBy?: number | null
-  updatedBy?: number | null
+  createdByUser?: UserAttributionWire
+  updatedByUser?: UserAttributionWire
 }
 
 interface CryovialBoxResponse {
@@ -25,8 +25,8 @@ interface CryovialBoxResponse {
   locationPath?: string | null
   created: string
   lastUpdated: string
-  createdBy?: number | null
-  updatedBy?: number | null
+  createdByUser?: UserAttributionWire
+  updatedByUser?: UserAttributionWire
 }
 
 interface BoxResponse {
@@ -37,8 +37,8 @@ interface BoxResponse {
   locationPath?: string | null
   created: string
   lastUpdated: string
-  createdBy?: number | null
-  updatedBy?: number | null
+  createdByUser?: UserAttributionWire
+  updatedByUser?: UserAttributionWire
 }
 
 interface BagResponse {
@@ -49,8 +49,8 @@ interface BagResponse {
   locationPath?: string | null
   created: string
   lastUpdated: string
-  createdBy?: number | null
-  updatedBy?: number | null
+  createdByUser?: UserAttributionWire
+  updatedByUser?: UserAttributionWire
 }
 
 interface SheetResponse {
@@ -64,8 +64,8 @@ interface SheetResponse {
   bag?: { id: number; name: string } | null
   created: string
   lastUpdated: string
-  createdBy?: number | null
-  updatedBy?: number | null
+  createdByUser?: UserAttributionWire
+  updatedByUser?: UserAttributionWire
 }
 
 export interface WellEntry {

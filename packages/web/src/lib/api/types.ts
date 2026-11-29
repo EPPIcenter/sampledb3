@@ -1,3 +1,7 @@
+import type { UserAttributionWire } from '@sampledb/contract/wire'
+
+export type { UserAttributionWire }
+
 export interface Study {
   id: number
   title: string
@@ -7,6 +11,8 @@ export interface Study {
   leadPerson: string
   created: string
   lastUpdated: string
+  createdByUser?: UserAttributionWire
+  updatedByUser?: UserAttributionWire
 }
 
 export interface StudySubject {
@@ -15,6 +21,8 @@ export interface StudySubject {
   name: string
   created: string
   lastUpdated: string
+  createdByUser?: UserAttributionWire
+  updatedByUser?: UserAttributionWire
   specimenCount?: number
 }
 
@@ -28,6 +36,8 @@ export interface Specimen {
   collectionDate?: string
   created: string
   lastUpdated: string
+  createdByUser?: UserAttributionWire
+  updatedByUser?: UserAttributionWire
   specimenType?: { id: number; name: string }
   sourceType?: 'subject' | 'control' | 'reagent' | 'cell_line' | 'plasmid' | 'standard'
   sourceId?: number
