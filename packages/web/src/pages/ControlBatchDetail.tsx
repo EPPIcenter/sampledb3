@@ -5,7 +5,10 @@ import { useHotkey } from '../hooks/useHotkey'
 import { controlsApi } from '../lib/api/controls'
 import { invalidateAfterBulkWrite } from '../lib/query-client'
 import { controlKeys, useControlBatchSummary, useDeleteControlBatchSpecimen } from '../hooks/useControls'
+import { activityKeys } from '../hooks/useActivity'
+import { dashboardKeys } from '../hooks/useDashboard'
 import EntityBreadcrumbs from '../components/EntityBreadcrumbs'
+import RecordHistoryPanel from '../components/RecordHistoryPanel'
 import SimpleTimeline from '../components/SimpleTimeline'
 import { getContainerTypeIcon, getContainerTypeName } from '../lib/icons'
 import SpecimenForm from '../components/forms/SpecimenForm'
@@ -35,6 +38,8 @@ export default function ControlBatchDetail() {
   // Batch names, counts, and specimens also appear in the overview and definition pages.
   const refreshSummary = () => {
     void queryClient.invalidateQueries({ queryKey: controlKeys.all })
+    void queryClient.invalidateQueries({ queryKey: activityKeys.all })
+    void queryClient.invalidateQueries({ queryKey: dashboardKeys.all })
   }
 
   // Close modal on Escape
@@ -396,6 +401,8 @@ export default function ControlBatchDetail() {
             )}
           </div>
         </div>
+
+        <RecordHistoryPanel entityType="control_batch" entityId={batch.id} className="mt-8" />
 
         <Modal
           isOpen={createSpecimenModalOpen}

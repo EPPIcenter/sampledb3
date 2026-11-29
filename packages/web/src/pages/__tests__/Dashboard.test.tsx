@@ -7,6 +7,7 @@ import { specimensApi } from '../../lib/api/specimens'
 import { subjectsApi } from '../../lib/api/subjects'
 import { containersApi } from '../../lib/api/containers'
 import { locationsApi } from '../../lib/api/locations'
+import { activityLogApi } from '../../lib/api/activity'
 
 vi.mock('../../lib/api/studies', async () => {
   const { createMockedDomainModule } = await import('../../__tests__/helpers/mock-api')
@@ -35,11 +36,11 @@ vi.mock('../../lib/api/locations', async () => {
   return createMockedDomainModule('locations', { locationsApi: { list: vi.fn() } })
 })
 
-vi.mock('../../lib/api/search', async () => {
+vi.mock('../../lib/api/activity', async () => {
   const { createMockedDomainModule } = await import('../../__tests__/helpers/mock-api')
   const { dashboardPageMock } = await import('../../__tests__/helpers/mock-api-templates')
-  const { activityApi } = dashboardPageMock()
-  return createMockedDomainModule('search', { activityApi })
+  const { activityLogApi } = dashboardPageMock()
+  return createMockedDomainModule('activity', { activityLogApi })
 })
 
 vi.mock('../../lib/api/statistics', async () => {
@@ -105,6 +106,10 @@ describe('Dashboard', () => {
       locations: [],
       pagination: { total: 42, page: 1, limit: 1, totalPages: 42 },
     } as never)
+    vi.mocked(activityLogApi.recent).mockResolvedValue({
+      events: [],
+      trackingStartedAt: '2026-11-01 00:00:00',
+    })
   })
 
   it('shows each count in full on its tile', async () => {
@@ -154,6 +159,47 @@ describe('Dashboard', () => {
     } as never)
     await user.click(within(subjects).getByRole('button', { name: 'Retry loading Subjects' }))
     expect(await within(tile('Subjects')).findByText('7')).toBeInTheDocument()
+  })
+
+  it('renders grouped recent activity events with via Claude Code badge and retries on error', async () => {
+    const user = userEvent.setup()
+    vi.mocked(activityLogApi.recent).mockRejectedValueOnce(new Error('Recent activity unavailable'))
+
+    await render(<Dashboard />)
+
+    const card = await findTile('Recent Activity')
+    expect(await within(card).findByRole('alert')).toHaveTextContent('Recent activity unavailable')
+
+    vi.mocked(activityLogApi.recent).mockResolvedValueOnce({
+      events: [
+        {
+          id: 21,
+          occurredAt: new Date().toISOString().replace('T', ' ').slice(0, 19),
+          category: 'import',
+          action: 'import.bulk_combined',
+          outcome: 'succeeded',
+          actor: { type: 'user', id: 2, name: 'Maya' },
+          channel: 'mcp',
+          connectedApp: { id: 'conn-1', name: 'Claude Code' },
+          target: { type: 'study', id: '3', label: 'MAL-01' },
+          summary: {
+            atomicMode: 'full_file',
+            studyShortCodes: ['MAL-01'],
+            containersCreated: 96,
+            specimensCreated: 0,
+            subjectsCreated: 0,
+          },
+          count: 1,
+        },
+      ],
+      trackingStartedAt: '2026-11-01 00:00:00',
+    })
+
+    await user.click(within(card).getByRole('button', { name: /retry/i }))
+    expect(
+      await within(card).findByText('Maya imported 96 Containers into MAL-01'),
+    ).toBeInTheDocument()
+    expect(within(card).getByText('via Claude Code')).toBeInTheDocument()
   })
 })
 

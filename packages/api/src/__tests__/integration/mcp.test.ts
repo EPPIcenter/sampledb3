@@ -8,6 +8,7 @@ import { ExpectedNotFoundError, NotFoundError } from '../../lib/error-handler'
 import { MCP_SERVER_INSTRUCTIONS } from '../../lib/mcp/instructions'
 import { isMcpEndpointPath } from '../../lib/mcp/origin'
 import { defineMcpTool } from '../../lib/mcp/types'
+import { exemptCurrentRequestFromActivityGuard } from '../../lib/activity/context'
 import { setConnectedAppsSettings } from '../../lib/settings'
 import { clearRateLimitStoreForTesting, rateLimit } from '../../middleware/rate-limit'
 import { createSettingsRoutes } from '../../routes/settings'
@@ -324,6 +325,7 @@ describe('MCP endpoint', () => {
         access: 'write',
         inputSchema: z.object({ note: z.string() }),
         handler: ({ note }, toolCtx) => {
+          exemptCurrentRequestFromActivityGuard('Synthetic test-only write tool')
           writeSpy({ note, effectiveRole: toolCtx.effectiveRole, userId: toolCtx.user.id })
           return {
             content: [{ type: 'text', text: `recorded:${note}:${toolCtx.effectiveRole}` }],

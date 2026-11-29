@@ -20,6 +20,8 @@ import { listAllowedContainerTypesForSpecimenType } from '../lib/reference-data'
 import { createAdminMiddleware, createAuthMiddleware } from '../middleware/auth'
 import { utcNow } from '../lib/datetime'
 import { chunkArray, SQL_IN_CHUNK_SIZE } from '../lib/sql-helpers'
+import { withWriteTransaction } from '../db/write-transaction'
+import { exemptCurrentRequestFromActivityGuard, recordActivity } from '../lib/activity'
 
 const createSchema = z.object({
   name: z.string().min(1, 'Name is required'),
@@ -240,10 +242,32 @@ specimenTypes.post('/:id/container-types', adminMiddleware, async (c) => {
       throw new NotFoundError('Specimen type', id)
     }
 
-    await database.insert(specimenTypeContainerType).values({
-      specimenTypeId: id,
-      containerType,
-    }).onConflictDoNothing()
+    await withWriteTransaction(database, async (tx) => {
+      const inserted = await tx
+        .insert(specimenTypeContainerType)
+        .values({
+          specimenTypeId: id,
+          containerType,
+        })
+        .onConflictDoNothing()
+        .returning()
+
+      if (inserted.length > 0) {
+        await recordActivity(tx, {
+          action: 'specimen_type.container_type_added',
+          targetType: 'specimen_type',
+          targetId: id,
+          targetLabel: specType.name,
+          summary: {
+            specimenTypeName: specType.name,
+            containerType,
+          },
+          targets: [{ entityType: 'specimen_type', entityId: id, relation: 'updated' }],
+        })
+      } else {
+        exemptCurrentRequestFromActivityGuard('Container type already allowed for specimen type')
+      }
+    })
 
     return c.json({ success: true, containerType })
   } catch (error) {
@@ -275,17 +299,41 @@ specimenTypes.delete('/:id/container-types/:containerType', adminMiddleware, asy
       }, 400)
     }
 
-    const deleted = await database
-      .delete(specimenTypeContainerType)
-      .where(
-        and(
-          eq(specimenTypeContainerType.specimenTypeId, id),
-          eq(specimenTypeContainerType.containerType, containerType as any)
-        )
-      )
-      .returning()
+    const deletedCount = await withWriteTransaction(database, async (tx) => {
+      const specType = await tx
+        .select({ name: specimenType.name })
+        .from(specimenType)
+        .where(eq(specimenType.id, id))
+        .get()
 
-    if (deleted.length === 0) {
+      const deleted = await tx
+        .delete(specimenTypeContainerType)
+        .where(
+          and(
+            eq(specimenTypeContainerType.specimenTypeId, id),
+            eq(specimenTypeContainerType.containerType, containerType as any)
+          )
+        )
+        .returning()
+
+      if (deleted.length > 0) {
+        await recordActivity(tx, {
+          action: 'specimen_type.container_type_removed',
+          targetType: 'specimen_type',
+          targetId: id,
+          targetLabel: specType?.name ?? null,
+          summary: {
+            ...(specType?.name ? { specimenTypeName: specType.name } : {}),
+            containerType,
+          },
+          targets: [{ entityType: 'specimen_type', entityId: id, relation: 'updated' }],
+        })
+      }
+
+      return deleted.length
+    })
+
+    if (deletedCount === 0) {
       return c.json({ error: 'Container type association not found' }, 404)
     }
     return c.json({ success: true })

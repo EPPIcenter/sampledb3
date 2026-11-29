@@ -1,4 +1,5 @@
 import type { Context, Next } from 'hono'
+import { getActorContext, runWithActorContext } from '../lib/activity/context'
 import { generateRequestId, logRequest } from '../lib/observability'
 
 declare module 'hono' {
@@ -32,15 +33,28 @@ export function requestContextMiddleware() {
     c.header(REQUEST_ID_HEADER, requestId)
 
     const start = Date.now()
-    await next()
+    let actorUserId: number | undefined
+    await runWithActorContext(
+      {
+        actorType: 'anonymous',
+        channel: 'web',
+        requestId,
+      },
+      async () => {
+        await next()
+        actorUserId = getActorContext()?.userId
+      },
+    )
 
     const connectedAppId = c.get('connectedAppId')
+    const userId = c.get('user')?.id ?? actorUserId
     logRequest({
       method: c.req.method,
       path: new URL(c.req.url).pathname,
       status: c.res.status,
       duration: Date.now() - start,
       requestId,
+      ...(userId !== undefined ? { userId } : {}),
       ...(connectedAppId ? { connectedAppId } : {}),
     })
   }

@@ -12,6 +12,8 @@ import {
   useLocationDetail,
   useLocationsList,
 } from '../hooks/useLocations'
+import { activityKeys } from '../hooks/useActivity'
+import { dashboardKeys } from '../hooks/useDashboard'
 import { getRootLocations, getLocationChildren, getLocationDescendants, getLocationAncestors, getLocationLabel } from '../lib/location-tree'
 import { Modal, PageError, SectionMessage, fromQuery, getQueryErrorMessage } from '../ui'
 import { LocationDetailsSkeleton, SkeletonCard } from '../ui'
@@ -100,6 +102,8 @@ export default function Locations() {
       preserveOnNextSync.current = preserveState
       // Details too: a create, edit, or delete changes parent contents and hierarchy stats.
       await queryClient.invalidateQueries({ queryKey: locationKeys.all })
+      void queryClient.invalidateQueries({ queryKey: activityKeys.all })
+      void queryClient.invalidateQueries({ queryKey: dashboardKeys.all })
     },
     [queryClient]
   )

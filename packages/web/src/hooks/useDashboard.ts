@@ -6,7 +6,7 @@ import { specimensApi } from '../lib/api/specimens'
 import { subjectsApi } from '../lib/api/subjects'
 import { containersApi } from '../lib/api/containers'
 import { locationsApi } from '../lib/api/locations'
-import { activityApi } from '../lib/api/search'
+import { activityLogApi, type RecentActivityWire } from '../lib/api/activity'
 import { statisticsApi, type StatisticsData } from '../lib/api/statistics'
 import { controlsApi } from '../lib/api/controls'
 import { qpcrExperimentsApi, type QpcrExperiment } from '../lib/api/qpcr'
@@ -29,18 +29,9 @@ export const DASHBOARD_METRICS: readonly DashboardMetric[] = [
 /** Count of records created in each trend window. */
 export type DashboardTrendCounts = { current: number; previous: number }
 
-export type DashboardActivityItem = {
-  id: number
-  type: 'specimen' | 'study' | 'container' | 'subject' | 'control' | 'location'
-  timestamp: string
-  label?: string
-  context?: string
-}
-
 export type DashboardSecondaryData = {
   statistics: StatisticsData | null
   studies: Study[]
-  activity: DashboardActivityItem[]
   hasControls: boolean
 }
 
@@ -51,6 +42,7 @@ export const dashboardKeys = {
   trends: () => [...dashboardKeys.all, 'trends'] as const,
   trend: (metric: DashboardTrendMetric) => [...dashboardKeys.trends(), metric] as const,
   secondary: () => [...dashboardKeys.all, 'secondary'] as const,
+  recentActivity: (limit = 10) => [...dashboardKeys.all, 'recent-activity', limit] as const,
   qpcr: () => [...dashboardKeys.all, 'qpcr'] as const,
   summaries: (ids: number[]) =>
     [...dashboardKeys.all, 'summaries', [...ids].sort((a, b) => a - b)] as const,
@@ -114,34 +106,26 @@ export function useDashboardSecondary() {
   return useQuery({
     queryKey: dashboardKeys.secondary(),
     queryFn: async (): Promise<DashboardSecondaryData> => {
-      const [statisticsRes, studiesListRes, activityRes, controlsRes] = await Promise.all([
+      const [statisticsRes, studiesListRes, controlsRes] = await Promise.all([
         statisticsApi.get().catch(() => null as StatisticsData | null),
         studiesApi.list(undefined, { limit: 15 }).catch(() => ({ studies: [] as Study[] })),
-        activityApi.recent(20).catch(() => ({ activity: [] as unknown[] })),
         controlsApi.list().catch(() => ({ controls: [] as unknown[] })),
       ])
-
-      const activities = activityRes.activity as Array<{
-        id: number
-        type: string
-        timestamp: string
-        label?: string
-        context?: string
-      }>
 
       return {
         statistics: statisticsRes,
         studies: studiesListRes.studies,
-        activity: activities.map((item) => ({
-          id: item.id,
-          type: item.type as DashboardActivityItem['type'],
-          timestamp: item.timestamp,
-          label: item.label,
-          context: item.context,
-        })),
         hasControls: controlsRes.controls.length > 0,
       }
     },
+  })
+}
+
+/** Recent grouped Activity events for the dashboard Recent Activity card (ADR 0001, ADR 0013). */
+export function useDashboardRecentActivity(limit = 10) {
+  return useQuery<RecentActivityWire>({
+    queryKey: dashboardKeys.recentActivity(limit),
+    queryFn: () => activityLogApi.recent(limit),
   })
 }
 

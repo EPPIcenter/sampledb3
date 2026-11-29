@@ -11,6 +11,13 @@ export function buildNavigationCommands(d: CommandDependencies): Command[] {
       action: () => d.navigate('/'),
     },
     {
+      id: 'nav-activity',
+      label: 'Go to Activity',
+      category: 'Navigation',
+      keywords: ['activity', 'history', 'events', 'log'],
+      action: () => d.navigate('/activity'),
+    },
+    {
       id: 'nav-studies',
       label: 'Go to Studies',
       category: 'Navigation',

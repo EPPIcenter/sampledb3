@@ -10,6 +10,12 @@ import { requireParam } from '../lib/common-validators'
 import { handleRouteError } from '../lib/error-handler'
 import { insertedRow } from '../lib/inserted-row'
 import { stripRawAuditColumns } from '../lib/user-attribution'
+import { withWriteTransaction } from '../db/write-transaction'
+import {
+  buildFieldChanges,
+  exemptCurrentRequestFromActivityGuard,
+  recordActivity,
+} from '../lib/activity'
 
 /**
  * Create reagents routes with database injection
@@ -93,17 +99,33 @@ reagents.post('/', memberMiddleware, async (c) => {
     const data = schema.parse(body)
     const user = c.get('user')
     
-    const newReagent = insertedRow(
-      await database
-        .insert(reagent)
-        .values({
-          ...data,
-          createdBy: user?.id,
-          updatedBy: user?.id,
-        })
-        .returning(),
-      'reagent',
-    )
+    const newReagent = await withWriteTransaction(database, async (tx) => {
+      const created = insertedRow(
+        await tx
+          .insert(reagent)
+          .values({
+            ...data,
+            createdBy: user?.id,
+            updatedBy: user?.id,
+          })
+          .returning(),
+        'reagent',
+      )
+
+      await recordActivity(tx, {
+        action: 'reagent.created',
+        targetType: 'reagent',
+        targetId: created.id,
+        targetLabel: created.name,
+        summary: {
+          reagentType: created.reagentType,
+          vendor: created.vendor ?? null,
+        },
+        targets: [{ entityType: 'reagent', entityId: created.id, relation: 'created' }],
+      })
+
+      return created
+    })
     return c.json({ reagent: stripRawAuditColumns(newReagent) }, 201)
   } catch (error) {
     return handleRouteError(error, c)
@@ -134,17 +156,58 @@ reagents.patch('/:id', memberMiddleware, async (c) => {
     const data = schema.parse(body)
     const user = c.get('user')
     
-    const [updated] = await database
-      .update(reagent)
-      .set({
-        ...data,
-        lastUpdated: utcNow(),
-        updatedBy: user?.id,
-      })
-      .where(eq(reagent.id, id))
-      .returning()
+    const updated = await withWriteTransaction(database, async (tx) => {
+      const existing = await tx
+        .select()
+        .from(reagent)
+        .where(eq(reagent.id, id))
+        .get()
 
-    // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- runtime invariant per avoid-masking-bugs: update must return row
+      if (!existing) {
+        return null
+      }
+
+      const [row] = await tx
+        .update(reagent)
+        .set({
+          ...data,
+          lastUpdated: utcNow(),
+          updatedBy: user?.id,
+        })
+        .where(eq(reagent.id, id))
+        .returning()
+
+      const changes = buildFieldChanges(
+        existing as Record<string, unknown>,
+        row as Record<string, unknown>,
+        [
+          'name',
+          'reagentType',
+          'vendor',
+          'catalogNumber',
+          'lotNumber',
+          'receivedDate',
+          'expirationDate',
+          'storageTemp',
+          'properties',
+        ],
+      )
+      if (Object.keys(changes).length > 0) {
+        await recordActivity(tx, {
+          action: 'reagent.updated',
+          targetType: 'reagent',
+          targetId: id,
+          targetLabel: row.name,
+          summary: { changes },
+          targets: [{ entityType: 'reagent', entityId: id, relation: 'updated' }],
+        })
+      } else {
+        exemptCurrentRequestFromActivityGuard('No reagent fields changed')
+      }
+
+      return row
+    })
+
     if (!updated) {
       return c.json({ error: 'Reagent not found' }, 404)
     }

@@ -12,9 +12,9 @@ export function createDerivationsBulkGateway(): DerivationsBulkGateway {
         throw new Error(getQueryErrorMessage(error, 'Failed to validate CSV'))
       }
     },
-    async importCsv(csvContent, settings) {
+    async importCsv(csvContent, settings, fileName) {
       try {
-        return await derivationsApi.importCsv(csvContent, { dryRun: false, settings })
+        return await derivationsApi.importCsv(csvContent, { dryRun: false, settings, fileName })
       } catch (error: unknown) {
         throw new Error(getQueryErrorMessage(error, 'Failed to import derivations'))
       }

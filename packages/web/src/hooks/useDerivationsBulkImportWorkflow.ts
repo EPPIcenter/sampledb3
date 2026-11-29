@@ -79,8 +79,8 @@ export function useDerivationsBulkImportWorkflow(options: UseDerivationsBulkImpo
     }
   }, [])
 
-  const loadCsvText = useCallback((csvContent: string) => {
-    dispatch(fileLoadedEvent(csvContent))
+  const loadCsvText = useCallback((csvContent: string, fileName?: string) => {
+    dispatch(fileLoadedEvent(csvContent, fileName))
   }, [])
 
   const failFileRead = useCallback(() => {
@@ -125,6 +125,7 @@ export function useDerivationsBulkImportWorkflow(options: UseDerivationsBulkImpo
         gateway,
         selectCsvForImport(state, options.settings.containerType),
         options.settings,
+        state.fileName,
       )
       events.forEach((e) => dispatch(e))
       if (events.some((e) => e.type === 'IMPORTED')) {

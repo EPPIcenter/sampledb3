@@ -28,8 +28,16 @@ import { withWriteTransaction } from '../../db/write-transaction'
 import { validateCollectionDate } from '../validation'
 import { ConflictError, NotFoundError, ValidationError, sqliteConstraintConflict } from '../error-handler'
 import { insertedRow } from '../inserted-row'
+import {
+  capCollectionRefs,
+  extractBaseFileName,
+  withActivityScope,
+  type ActivityTarget,
+  type CollectionRef,
+} from '../activity'
 
 export interface CreateBatchWithSpecimensRequest {
+  fileName?: string
   batch: {
     controlDefinitionId: number
     /** Omit to have the server generate a unique name from the definition and production date. */
@@ -42,6 +50,26 @@ export interface CreateBatchWithSpecimensRequest {
     collectionDate?: string
     containers: BatchContainerInput[]
   }>
+}
+
+function inferBatchContainerType(types: ReadonlySet<string>): string {
+  if (types.size === 0) return 'none'
+  if (types.size === 1) return [...types][0]!
+  return 'mixed'
+}
+
+function appendUniqueCollections(
+  dest: CreatedCollection[],
+  seen: Set<string>,
+  incoming?: readonly CreatedCollection[],
+): void {
+  if (!incoming) return
+  for (const col of incoming) {
+    const key = `${col.type}:${col.id}`
+    if (seen.has(key)) continue
+    seen.add(key)
+    dest.push({ type: col.type, id: col.id, name: col.name })
+  }
 }
 
 export interface CreatedCollection {
@@ -236,73 +264,121 @@ export async function createBatchWithSpecimens(
 
   const preparedSpecimens = await prepareSpecimensForBatch(database, data.specimens)
 
-  return withWriteTransaction(database, async (tx) => {
-    const batchResult = await tx
-      .insert(controlBatch)
-      .values({
-        controlDefinitionId: data.batch.controlDefinitionId,
-        name: batchName,
-        productionDate: data.batch.productionDate || null,
-        properties: data.batch.properties ?? null,
-        createdBy: userId ?? null,
-        updatedBy: userId ?? null,
-      })
-      .returning()
+  return withWriteTransaction(database, async (tx) =>
+    withActivityScope(
+      tx,
+      { action: 'control_batch.created_with_specimens' },
+      async (scope) => {
+        const batchResult = await tx
+          .insert(controlBatch)
+          .values({
+            controlDefinitionId: data.batch.controlDefinitionId,
+            name: batchName,
+            productionDate: data.batch.productionDate || null,
+            properties: data.batch.properties ?? null,
+            createdBy: userId ?? null,
+            updatedBy: userId ?? null,
+          })
+          .returning()
 
-    const batchRecord = insertedRow(batchResult, 'control batch')
-    const batchId = extractId(batchRecord)
+        const batchRecord = insertedRow(batchResult, 'control batch')
+        const batchId = extractId(batchRecord)
 
-    const createdSpecimens: CreatedSpecimen[] = []
+        const createdSpecimens: CreatedSpecimen[] = []
+        const createdCollections: CreatedCollection[] = []
+        const seenCollections = new Set<string>()
+        const containerTypes = new Set<string>()
+        const targets: ActivityTarget[] = [
+          { entityType: 'control_batch', entityId: batchId, relation: 'created' },
+          { entityType: 'control_definition', entityId: definition.id, relation: 'parent' },
+        ]
+        let containersCreated = 0
 
-    for (const { specType, specData, preparedContainers } of preparedSpecimens) {
-      const specimenResult = await tx
-        .insert(specimen)
-        .values({
-          controlBatchId: batchId,
-          specimenTypeId: specType.id,
-          collectionDate: specData.collectionDate || null,
-          createdBy: userId ?? null,
-          updatedBy: userId ?? null,
-        })
-        .returning()
+        for (const { specType, specData, preparedContainers } of preparedSpecimens) {
+          const specimenResult = await tx
+            .insert(specimen)
+            .values({
+              controlBatchId: batchId,
+              specimenTypeId: specType.id,
+              collectionDate: specData.collectionDate || null,
+              createdBy: userId ?? null,
+              updatedBy: userId ?? null,
+            })
+            .returning()
 
-      const specimenRecord = insertedRow(specimenResult, 'specimen')
-      const specimenId = extractId(specimenRecord)
+          const specimenRecord = insertedRow(specimenResult, 'specimen')
+          const specimenId = extractId(specimenRecord)
+          targets.push({ entityType: 'specimen', entityId: specimenId, relation: 'created' })
 
-      const containerIds: number[] = []
-      for (const prepared of preparedContainers) {
-        const containerResult = await createContainerForSpecimen(specimenId, prepared.writeInput, tx, {
-          userId,
-          quantity: prepared.quantity,
-        })
-        if (!containerResult.success || containerResult.containerId == null) {
-          throw batchInputError(containerResult.error || 'Failed to create container', containerResult.conflict)
+          const containerIds: number[] = []
+          for (const prepared of preparedContainers) {
+            containerTypes.add(prepared.writeInput.containerType)
+            const containerResult = await createContainerForSpecimen(specimenId, prepared.writeInput, tx, {
+              userId,
+              quantity: prepared.quantity,
+              newlyCreatedSpecimen: true,
+              skipControlBatchTargets: true,
+            })
+            if (!containerResult.success || containerResult.containerId == null) {
+              throw batchInputError(containerResult.error || 'Failed to create container', containerResult.conflict)
+            }
+            containerIds.push(containerResult.containerId)
+            targets.push({ entityType: 'container', entityId: containerResult.containerId, relation: 'created' })
+            appendUniqueCollections(createdCollections, seenCollections, containerResult.collectionsCreated)
+          }
+          containersCreated += containerIds.length
+
+          createdSpecimens.push({
+            id: specimenId,
+            specimenTypeName: specData.specimenTypeName,
+            containerCount: containerIds.length,
+            containerIds,
+          })
         }
-        containerIds.push(containerResult.containerId)
-      }
 
-      createdSpecimens.push({
-        id: specimenId,
-        specimenTypeName: specData.specimenTypeName,
-        containerCount: containerIds.length,
-        containerIds,
-      })
-    }
+        const cappedCollections = capCollectionRefs(createdCollections as CollectionRef[])
+        const baseFileName = extractBaseFileName(data.fileName)
 
-    return {
-      batch: {
-        id: batchId,
-        controlDefinitionId: batchRecord.controlDefinitionId,
-        name: batchRecord.name,
-        productionDate: batchRecord.productionDate,
-        properties: (batchRecord.properties as Record<string, unknown> | null) ?? null,
-        created: batchRecord.created,
-        lastUpdated: batchRecord.lastUpdated,
+        scope.setTarget({
+          targetType: 'control_batch',
+          targetId: batchId,
+          targetLabel: batchRecord.name,
+        })
+        scope.setSummary({
+          batchCount: 1,
+          containerType: inferBatchContainerType(containerTypes),
+          specimensCreated: createdSpecimens.length,
+          containersCreated,
+          ...(cappedCollections.items.length > 0
+            ? { collectionsCreated: cappedCollections.items }
+            : {}),
+          ...(cappedCollections.truncated
+            ? {
+                collectionsCreatedTotal: cappedCollections.totalCount,
+                collectionsCreatedTruncated: true,
+              }
+            : {}),
+          controlDefinitionName: definition.name,
+          ...(baseFileName !== undefined ? { fileName: baseFileName } : {}),
+        })
+        scope.addTargets(targets)
+
+        return {
+          batch: {
+            id: batchId,
+            controlDefinitionId: batchRecord.controlDefinitionId,
+            name: batchRecord.name,
+            productionDate: batchRecord.productionDate,
+            properties: (batchRecord.properties as Record<string, unknown> | null) ?? null,
+            created: batchRecord.created,
+            lastUpdated: batchRecord.lastUpdated,
+          },
+          specimens: createdSpecimens,
+          createdCollections,
+        }
       },
-      specimens: createdSpecimens,
-      createdCollections: [],
-    }
-  })
+    ),
+  )
 }
 
 /**
@@ -329,61 +405,99 @@ export async function addSpecimensToBatch(
 
   const preparedSpecimens = await prepareSpecimensForBatch(database, data.specimens)
 
-  return withWriteTransaction(database, async (tx) => {
-    const createdSpecimens: CreatedSpecimen[] = []
+  return withWriteTransaction(database, async (tx) =>
+    withActivityScope(
+      tx,
+      { action: 'specimen.registered' },
+      async (scope) => {
+        const createdSpecimens: CreatedSpecimen[] = []
+        const createdCollections: CreatedCollection[] = []
+        const seenCollections = new Set<string>()
+        const targets: ActivityTarget[] = [
+          { entityType: 'control_batch', entityId: batchId, relation: 'updated' },
+        ]
+        let containersCreated = 0
+        let reusedAny = false
+        const specimenTypeNames = new Set<string>()
 
-    for (const { specType, specData, preparedContainers } of preparedSpecimens) {
-      const existingSpecimen = findExistingControlSpecimen(
-        tx as unknown as Database,
-        batchId,
-        specType.id,
-        specData.collectionDate
-      )
+        for (const { specType, specData, preparedContainers } of preparedSpecimens) {
+          specimenTypeNames.add(specData.specimenTypeName)
+          const existingSpecimen = findExistingControlSpecimen(
+            tx as unknown as Database,
+            batchId,
+            specType.id,
+            specData.collectionDate
+          )
 
-      let specimenId: number
-      if (existingSpecimen) {
-        specimenId = existingSpecimen.id
-      } else {
-        const specimenResult = await tx
-          .insert(specimen)
-          .values({
-            controlBatchId: batchId,
-            specimenTypeId: specType.id,
-            collectionDate: specData.collectionDate || null,
-            createdBy: userId ?? null,
-            updatedBy: userId ?? null,
+          let specimenId: number
+          if (existingSpecimen) {
+            specimenId = existingSpecimen.id
+            reusedAny = true
+            targets.push({ entityType: 'specimen', entityId: specimenId, relation: 'updated' })
+          } else {
+            const specimenResult = await tx
+              .insert(specimen)
+              .values({
+                controlBatchId: batchId,
+                specimenTypeId: specType.id,
+                collectionDate: specData.collectionDate || null,
+                createdBy: userId ?? null,
+                updatedBy: userId ?? null,
+              })
+              .returning()
+
+            const specimenRecord = insertedRow(specimenResult, 'specimen')
+            specimenId = extractId(specimenRecord)
+            targets.push({ entityType: 'specimen', entityId: specimenId, relation: 'created' })
+          }
+
+          const containerIds: number[] = []
+          for (const prepared of preparedContainers) {
+            const containerResult = await createContainerForSpecimen(specimenId, prepared.writeInput, tx, {
+              userId,
+              quantity: prepared.quantity,
+              newlyCreatedSpecimen: !existingSpecimen,
+              skipControlBatchTargets: true,
+              skipSpecimenTargets: Boolean(existingSpecimen),
+            })
+            if (!containerResult.success || containerResult.containerId == null) {
+              throw batchInputError(containerResult.error || 'Failed to create container', containerResult.conflict)
+            }
+            containerIds.push(containerResult.containerId)
+            targets.push({ entityType: 'container', entityId: containerResult.containerId, relation: 'created' })
+            appendUniqueCollections(createdCollections, seenCollections, containerResult.collectionsCreated)
+          }
+          containersCreated += containerIds.length
+
+          createdSpecimens.push({
+            id: specimenId,
+            specimenTypeName: specData.specimenTypeName,
+            containerCount: containerIds.length,
+            containerIds,
           })
-          .returning()
-
-        const specimenRecord = insertedRow(specimenResult, 'specimen')
-        specimenId = extractId(specimenRecord)
-      }
-
-      const containerIds: number[] = []
-      for (const prepared of preparedContainers) {
-        const containerResult = await createContainerForSpecimen(specimenId, prepared.writeInput, tx, {
-          userId,
-          quantity: prepared.quantity,
-        })
-        if (!containerResult.success || containerResult.containerId == null) {
-          throw batchInputError(containerResult.error || 'Failed to create container', containerResult.conflict)
         }
-        containerIds.push(containerResult.containerId)
-      }
 
-      createdSpecimens.push({
-        id: specimenId,
-        specimenTypeName: specData.specimenTypeName,
-        containerCount: containerIds.length,
-        containerIds,
-      })
-    }
+        const singleType = specimenTypeNames.size === 1 ? [...specimenTypeNames][0] : undefined
+        scope.setTarget({
+          targetType: 'control_batch',
+          targetId: batchId,
+          targetLabel: existingBatch.name,
+        })
+        scope.setSummary({
+          ...(singleType ? { specimenType: singleType } : {}),
+          containersCreated,
+          ...(reusedAny ? { specimenReused: true } : {}),
+          controlBatchName: existingBatch.name,
+        })
+        scope.addTargets(targets)
 
-    return {
-      specimens: createdSpecimens,
-      createdCollections: [],
-    }
-  })
+        return {
+          specimens: createdSpecimens,
+          createdCollections,
+        }
+      },
+    ),
+  )
 }
 
 /**
@@ -394,27 +508,82 @@ export async function createBatchesWithSpecimens(
   database: Database,
   batches: CreateBatchWithSpecimensRequest[],
   userId?: number,
+  options?: { fileName?: string },
 ): Promise<Array<Awaited<ReturnType<typeof createBatchWithSpecimens>>>> {
-  return withWriteTransaction(database, async (tx) => {
-    const results: Array<Awaited<ReturnType<typeof createBatchWithSpecimens>>> = []
-    for (const [index, data] of batches.entries()) {
-      try {
-        results.push(await createBatchWithSpecimens(tx, data, userId))
-      } catch (error: unknown) {
-        // Keep conflicts 409 and validation errors 400; let unexpected failures propagate as 500.
-        if (!(error instanceof Error)) throw error
-        const conflict = sqliteConstraintConflict(error)
-        if (!conflict && !(error instanceof ConflictError) && !(error instanceof ValidationError)) {
-          throw error
+  return withWriteTransaction(database, async (tx) =>
+    withActivityScope(
+      tx,
+      { action: 'control_batch.created_with_specimens' },
+      async (scope) => {
+        const results: Array<Awaited<ReturnType<typeof createBatchWithSpecimens>>> = []
+        const containerTypes = new Set<string>()
+        const createdCollections: CreatedCollection[] = []
+        const seenCollections = new Set<string>()
+        const batchFileNames = new Set<string>()
+
+        for (const [index, data] of batches.entries()) {
+          const itemFileName = extractBaseFileName(data.fileName)
+          if (itemFileName) batchFileNames.add(itemFileName)
+          for (const spec of data.specimens) {
+            for (const container of spec.containers) {
+              containerTypes.add(container.containerType)
+            }
+          }
+          try {
+            const res = await createBatchWithSpecimens(tx, data, userId)
+            results.push(res)
+            appendUniqueCollections(createdCollections, seenCollections, res.createdCollections)
+          } catch (error: unknown) {
+            // Keep conflicts 409 and validation errors 400; let unexpected failures propagate as 500.
+            if (!(error instanceof Error)) throw error
+            const conflict = sqliteConstraintConflict(error)
+            if (!conflict && !(error instanceof ConflictError) && !(error instanceof ValidationError)) {
+              throw error
+            }
+            const reason = conflict ?? error.message
+            const sentence = /[.!?]$/.test(reason) ? reason : `${reason}.`
+            const label = data.batch.name ? ` ('${data.batch.name}')` : ''
+            const message = `Control batch ${index + 1}${label}: ${sentence} No control batches were created.`
+            if (conflict || error instanceof ConflictError) throw new ConflictError(message)
+            throw new ValidationError(message)
+          }
         }
-        const reason = conflict ?? error.message
-        const sentence = /[.!?]$/.test(reason) ? reason : `${reason}.`
-        const label = data.batch.name ? ` ('${data.batch.name}')` : ''
-        const message = `Control batch ${index + 1}${label}: ${sentence} No control batches were created.`
-        if (conflict || error instanceof ConflictError) throw new ConflictError(message)
-        throw new ValidationError(message)
-      }
-    }
-    return results
-  })
+
+        const specimensCreated = results.reduce((acc, r) => acc + r.specimens.length, 0)
+        const containersCreated = results.reduce(
+          (acc, r) => acc + r.specimens.reduce((s, sp) => s + sp.containerCount, 0),
+          0,
+        )
+        const singleBatch = results.length === 1 ? results[0].batch : null
+        const cappedCollections = capCollectionRefs(createdCollections as CollectionRef[])
+        const baseFileName =
+          extractBaseFileName(options?.fileName) ??
+          (batchFileNames.size === 1 ? [...batchFileNames][0] : undefined)
+
+        scope.setTarget({
+          targetType: singleBatch ? 'control_batch' : null,
+          targetId: singleBatch ? singleBatch.id : null,
+          targetLabel: singleBatch ? singleBatch.name : `${results.length} control batches`,
+        })
+        scope.setSummary({
+          batchCount: results.length,
+          containerType: inferBatchContainerType(containerTypes),
+          specimensCreated,
+          containersCreated,
+          ...(cappedCollections.items.length > 0
+            ? { collectionsCreated: cappedCollections.items }
+            : {}),
+          ...(cappedCollections.truncated
+            ? {
+                collectionsCreatedTotal: cappedCollections.totalCount,
+                collectionsCreatedTruncated: true,
+              }
+            : {}),
+          ...(baseFileName !== undefined ? { fileName: baseFileName } : {}),
+        })
+
+        return results
+      },
+    ),
+  )
 }

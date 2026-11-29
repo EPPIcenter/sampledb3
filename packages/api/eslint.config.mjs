@@ -1,5 +1,6 @@
 import tseslint from "@typescript-eslint/eslint-plugin";
 import parser from "@typescript-eslint/parser";
+import noDirectTransaction from "./eslint-rules/no-direct-transaction.mjs";
 import noPromiseTransactionCallback from "./eslint-rules/no-promise-transaction-callback.mjs";
 
 // tsconfig.json leaves out tests (they aren't built); tsconfig.eslint.json adds them so the
@@ -9,6 +10,13 @@ const typedLanguageOptions = {
   parserOptions: {
     project: "./tsconfig.eslint.json",
     tsconfigRootDir: import.meta.dirname,
+  },
+};
+
+const localPlugin = {
+  rules: {
+    "no-direct-transaction": noDirectTransaction,
+    "no-promise-transaction-callback": noPromiseTransactionCallback,
   },
 };
 
@@ -31,10 +39,21 @@ export default [
     files: ["src/**/*.ts"],
     languageOptions: typedLanguageOptions,
     plugins: {
-      local: { rules: { "no-promise-transaction-callback": noPromiseTransactionCallback } },
+      local: localPlugin,
     },
     rules: {
       "local/no-promise-transaction-callback": "error",
+    },
+  },
+  {
+    files: ["src/lib/**/*.ts", "src/routes/**/*.ts"],
+    ignores: ["src/**/__tests__/**"],
+    languageOptions: typedLanguageOptions,
+    plugins: {
+      local: localPlugin,
+    },
+    rules: {
+      "local/no-direct-transaction": "error",
     },
   },
 ];

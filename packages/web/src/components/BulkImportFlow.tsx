@@ -104,6 +104,7 @@ export default function BulkImportFlow({ fixedStudyShortCode, backLink }: BulkIm
     fixedStudyShortCode,
     missingCollections,
     atomicMode,
+    fileName: file?.name,
   })
 
   const getCollectionType = () =>

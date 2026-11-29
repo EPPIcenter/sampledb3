@@ -1,6 +1,12 @@
 import { Hono } from 'hono'
 import type { Database } from '../db/client'
 import { ExpectedNotFoundError, PayloadTooLargeError, handleRouteError } from '../lib/error-handler'
+import {
+  getActorContext,
+  runWithActorContext,
+  updateActorContext,
+} from '../lib/activity/context'
+import { resolveMcpEffectiveRole } from '../lib/mcp/auth'
 import { logInfo } from '../lib/observability'
 import { isConnectedAppsEnabled } from '../lib/settings'
 import {
@@ -84,6 +90,21 @@ export function createTransferRoutes(
   const getMaxUploadBytes = createMaxUploadBytesResolver(options.maxUploadBytes)
 
   router.use('*', rateLimit(limitConfig.maxRequests, limitConfig.windowMs))
+  router.use('*', async (c, next) => {
+    if (getActorContext()) {
+      updateActorContext({ channel: 'transfer' })
+      await next()
+    } else {
+      await runWithActorContext(
+        {
+          actorType: 'anonymous',
+          channel: 'transfer',
+          requestId: getRequestId(c),
+        },
+        () => next(),
+      )
+    }
+  })
 
   router.get('/:id/:token', async (c) => {
     try {
@@ -108,18 +129,32 @@ export function createTransferRoutes(
         throw new ExpectedNotFoundError('Transfer link is invalid or has expired')
       }
 
+      c.set('connectedAppId', transfer.connectedAppId)
+      updateActorContext({
+        actorType: 'user',
+        userId: transfer.userId,
+        actorName: transfer.userName,
+        actorRole: transfer.userRole ? resolveMcpEffectiveRole(transfer.userRole) : undefined,
+        channel: 'transfer',
+        connectedAppId: transfer.connectedAppId,
+        connectedAppName: transfer.connectedAppName,
+      })
+
       const bytes = await readStagedTransferFile(stagingDir, transfer.storageKey)
       if (!bytes) {
         await recordTransferRefusal(database, {
           transferId: transfer.id,
           reason: 'file_missing',
+          purpose: transfer.purpose,
           userId: transfer.userId,
+          connectedAppId: transfer.connectedAppId,
+          connectedAppName: transfer.connectedAppName,
           requestId,
+          now: getNow(),
         })
         throw new ExpectedNotFoundError('Transfer file is no longer available')
       }
 
-      c.set('connectedAppId', transfer.connectedAppId)
       // Preserve exact staged file bytes (including null columns in JSON Container exports)
       // and keep Content-Disposition / Cache-Control headers intact past omitOnWireMiddleware.
       keepNullsOnWire(c)
@@ -171,6 +206,15 @@ export function createTransferRoutes(
       }
 
       c.set('connectedAppId', transfer.connectedAppId)
+      updateActorContext({
+        actorType: 'user',
+        userId: transfer.userId,
+        actorName: transfer.userName,
+        actorRole: transfer.userRole ? resolveMcpEffectiveRole(transfer.userRole) : undefined,
+        channel: 'transfer',
+        connectedAppId: transfer.connectedAppId,
+        connectedAppName: transfer.connectedAppName,
+      })
 
       const maxUploadBytes = getMaxUploadBytes()
       let bytes: Buffer
@@ -181,8 +225,12 @@ export function createTransferRoutes(
           await recordTransferRefusal(database, {
             transferId: transfer.id,
             reason: 'too_large',
+            purpose: transfer.purpose,
             userId: transfer.userId,
+            connectedAppId: transfer.connectedAppId,
+            connectedAppName: transfer.connectedAppName,
             requestId,
+            now,
           })
         }
         throw error
@@ -200,8 +248,12 @@ export function createTransferRoutes(
         await recordTransferRefusal(database, {
           transferId: transfer.id,
           reason: 'expired_or_consumed',
+          purpose: transfer.purpose,
           userId: transfer.userId,
+          connectedAppId: transfer.connectedAppId,
+          connectedAppName: transfer.connectedAppName,
           requestId,
+          now: getNow(),
         })
         throw new ExpectedNotFoundError('Transfer link is invalid or has expired')
       }

@@ -3,6 +3,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { authApi } from '../lib/api/auth'
 import { useUser } from '../contexts/UserContext'
 import { connectedAppsKeys } from '../hooks/useConnectedApps'
+import { activityKeys } from '../hooks/useActivity'
 import ConnectedAppsSection from '../components/ConnectedAppsSection'
 import '../styles/profile.css'
 
@@ -82,6 +83,7 @@ function ProfileFormInner({ user }: { user: NonNullable<ReturnType<typeof useUse
         newPassword: passwordForm.newPassword,
       })
       void queryClient.invalidateQueries({ queryKey: connectedAppsKeys.mine() })
+      void queryClient.invalidateQueries({ queryKey: activityKeys.all })
       setSuccess('Password changed successfully')
       setTimeout(() => setSuccess(null), 3000)
       setPasswordForm({

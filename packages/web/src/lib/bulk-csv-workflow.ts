@@ -21,6 +21,7 @@ import {
   type ImportType,
 } from './bulk-import-validation'
 import { getQueryErrorMessage } from '../ui'
+import { extractBaseFileName } from './file-name'
 
 export type BulkCsvValidationError = BulkImportValidationError
 
@@ -51,6 +52,7 @@ export type BulkCsvWorkflowContext = {
   fixedStudyShortCode?: string
   missingCollections: MissingCollectionForPayload[]
   atomicMode: BulkCombinedAtomicMode
+  fileName?: string
 }
 
 function toCollectionOverrides(ctx: BulkCsvWorkflowContext): BulkImportCollectionOverride[] {
@@ -271,10 +273,15 @@ export async function runBulkCsvImport(
     }
   }
 
+  const fileName = extractBaseFileName(ctx.fileName)
+
   if (ctx.importType === 'subjects') {
     const parsed = parseSubjectsBulkImportCsv(csvText, ctx.fixedStudyShortCode)
     if (!parsed.ok) return { success: false, errors: parsed.errors }
-    const response = await subjectsApi.createBulk({ subjects: parsed.subjects })
+    const response = await subjectsApi.createBulk({
+      ...(fileName ? { fileName } : {}),
+      subjects: parsed.subjects,
+    })
     return {
       success: true,
       created: response.created,
@@ -291,6 +298,7 @@ export async function runBulkCsvImport(
     type SpecimenBulkItem = Parameters<typeof specimensApi.createBulk>[0]['specimens'][number]
     const specimens = validateRequestToSpecimensBulk(mapped.validateRequest)
     const response = await specimensApi.createBulk({
+      ...(fileName ? { fileName } : {}),
       specimens: specimens as SpecimenBulkItem[],
     })
     return {
@@ -301,7 +309,10 @@ export async function runBulkCsvImport(
     }
   }
 
-  const response = await importsApi.bulkCombined(mapped.importRequest)
+  const response = await importsApi.bulkCombined({
+    ...mapped.importRequest,
+    ...(fileName ? { fileName } : {}),
+  })
   return {
     success: !response.errors?.length,
     combinedSummary: response.summary,

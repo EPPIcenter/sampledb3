@@ -3,6 +3,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { adminApi } from '../lib/api/admin'
 import type { User, UserSession } from '../lib/api/auth'
 import { adminKeys, useAdminUsers } from '../hooks/useAdmin'
+import { activityKeys } from '../hooks/useActivity'
 import {
   connectedAppsKeys,
   useDisconnectUserConnectedApp,
@@ -71,6 +72,7 @@ export default function AdminUsers() {
 
   const refreshUsers = () => {
     void queryClient.invalidateQueries({ queryKey: adminKeys.users(showDeleted) })
+    void queryClient.invalidateQueries({ queryKey: activityKeys.all })
   }
 
   const filteredUsers = useMemo(() => {

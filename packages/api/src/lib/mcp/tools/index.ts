@@ -11,6 +11,11 @@ import {
 } from '../../error-handler'
 import { logBackendError } from '../../error-logger'
 import { logError as logObservabilityError, logInfo } from '../../observability'
+import { runWithActorContext } from '../../activity/context'
+import {
+  UnrecordedActivityError,
+  assertMcpWriteToolRecordedActivity,
+} from '../../activity/guard'
 import { UnknownNameError } from '../name-resolvers'
 import type { McpConnectionContext, McpToolDefinition } from '../types'
 import { countContainersTool } from './count-containers'
@@ -21,6 +26,7 @@ import { exportInventoryTool } from './export-inventory'
 import { exportSpecimensTool } from './export-specimens'
 import { findCollectionsTool } from './find-collections'
 import { importTool } from './import'
+import { listActivityTool } from './list-activity'
 import { listExportColumnsTool } from './list-export-columns'
 import { listLocationsTool } from './list-locations'
 import { listReferenceDataTool } from './list-reference-data'
@@ -43,6 +49,7 @@ export function getDefaultMcpTools(): readonly McpToolDefinition[] {
     listLocationsTool,
     findCollectionsTool,
     searchTool,
+    listActivityTool,
     listExportColumnsTool,
     countContainersTool,
     previewContainersTool,
@@ -159,59 +166,79 @@ async function runToolHandler(
       isError: true,
     }
   }
-  try {
-    const result = await tool.handler(args as never, ctx)
-    const outcome: McpToolOutcome = result.isError ? 'rejected' : 'ok'
-    logToolCall(
-      tool.name,
-      outcome,
-      startedAt,
-      ctx,
-      outcome === 'ok' ? extractToolResultCounts(result) : {},
-    )
-    return result
-  } catch (error) {
-    if (error instanceof UnknownNameError) {
-      logToolCall(tool.name, 'unknown_name', startedAt, ctx)
-      return error.toToolResult()
-    }
-    if (isClientFacingToolError(error)) {
-      logToolCall(tool.name, 'rejected', startedAt, ctx)
-      return {
-        isError: true,
-        content: [{ type: 'text', text: error.message }],
-      }
-    }
-
-    const underlying =
-      error instanceof RouteError && error.cause !== undefined ? error.cause : error
-    const errObj = underlying instanceof Error ? underlying : new Error(String(underlying))
-    logObservabilityError('MCP tool failed', errObj, {
-      tool: tool.name,
+  return runWithActorContext(
+    {
+      actorType: 'user',
       userId: ctx.user.id,
+      actorName: ctx.user.name,
+      actorRole: ctx.effectiveRole,
+      channel: 'mcp',
       connectedAppId: ctx.connection.id,
+      connectedAppName: ctx.connection.clientName,
       requestId: ctx.requestId,
-    })
-    await logBackendError(ctx.db, errObj, {
-      userId: ctx.user.id,
-      requestId: ctx.requestId,
-      url: '/api/mcp',
-      additionalContext: {
-        tool: tool.name,
-        connectedAppId: ctx.connection.id,
-      },
-    })
-    logToolCall(tool.name, 'failed', startedAt, ctx)
-    return {
-      isError: true,
-      content: [
-        {
-          type: 'text',
-          text: `Something went wrong running ${tool.name}. Reference: ${ctx.requestId}.`,
-        },
-      ],
-    }
-  }
+    },
+    async () => {
+      try {
+        const result = await tool.handler(args as never, ctx)
+        const outcome: McpToolOutcome = result.isError ? 'rejected' : 'ok'
+        if (outcome === 'ok') {
+          assertMcpWriteToolRecordedActivity(tool.name, tool.access)
+        }
+        logToolCall(
+          tool.name,
+          outcome,
+          startedAt,
+          ctx,
+          outcome === 'ok' ? extractToolResultCounts(result) : {},
+        )
+        return result
+      } catch (error) {
+        if (error instanceof UnrecordedActivityError) {
+          throw error
+        }
+        if (error instanceof UnknownNameError) {
+          logToolCall(tool.name, 'unknown_name', startedAt, ctx)
+          return error.toToolResult()
+        }
+        if (isClientFacingToolError(error)) {
+          logToolCall(tool.name, 'rejected', startedAt, ctx)
+          return {
+            isError: true,
+            content: [{ type: 'text', text: error.message }],
+          }
+        }
+
+        const underlying =
+          error instanceof RouteError && error.cause !== undefined ? error.cause : error
+        const errObj = underlying instanceof Error ? underlying : new Error(String(underlying))
+        logObservabilityError('MCP tool failed', errObj, {
+          tool: tool.name,
+          userId: ctx.user.id,
+          connectedAppId: ctx.connection.id,
+          requestId: ctx.requestId,
+        })
+        await logBackendError(ctx.db, errObj, {
+          userId: ctx.user.id,
+          requestId: ctx.requestId,
+          url: '/api/mcp',
+          additionalContext: {
+            tool: tool.name,
+            connectedAppId: ctx.connection.id,
+          },
+        })
+        logToolCall(tool.name, 'failed', startedAt, ctx)
+        return {
+          isError: true,
+          content: [
+            {
+              type: 'text',
+              text: `Something went wrong running ${tool.name}. Reference: ${ctx.requestId}.`,
+            },
+          ],
+        }
+      }
+    },
+  )
 }
 
 /**

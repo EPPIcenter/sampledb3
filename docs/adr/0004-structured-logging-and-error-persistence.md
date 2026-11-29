@@ -31,3 +31,11 @@ SampleDB runs on Fly with stdout captured for ops and an Admin **Error Logs** UI
 - **PR2:** Route consolidation file-by-file (`export.ts` first); introduce `ExpectedNotFoundError`; adjust `NotFoundError` branch to log at warning.
 - Maintainers: import observability for stdout, `error-logger` for DB persistence — never the other way around.
 - Tests: observability adapter (pretty vs JSON, request line shape); `ERROR_LOG_LEVEL` filtering; end-to-end throw → `error_logs` row with `requestId`.
+
+## Amendment (ADR 0013)
+
+[ADR 0013](./0013-activity-events.md) adds **Activity events** (`activity_events`) as a separate persistent sink for who did what in SampleDB. Security and **Connected app** events move from `error_logs` warnings to **Activity events**. That includes OAuth refresh token reuse and refused **Transfer links**, which previously wrote warning rows to `error_logs`.
+
+- `error_logs` stays focused on operational failures for debugging.
+- Structured stdout request lines now include `userId` when the request is authenticated, alongside `requestId` and `connectedAppId`.
+- `requestId` correlates stdout observability lines, `error_logs`, and `activity_events`.

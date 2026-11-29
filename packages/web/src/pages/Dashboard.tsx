@@ -13,6 +13,7 @@ import {
   useDashboardCounts,
   useDashboardTrend,
   useDashboardSecondary,
+  useDashboardRecentActivity,
   useDashboardStudySummaries,
   useDashboardQpcr,
   mergeStudiesWithSummaries,
@@ -57,6 +58,7 @@ export default function Dashboard() {
   const specimensTrend = useDashboardTrend('specimens', counts.specimens.isSuccess)
   const subjectsTrend = useDashboardTrend('subjects', counts.subjects.isSuccess)
   const secondaryQuery = useDashboardSecondary()
+  const recentActivityQuery = useDashboardRecentActivity()
   const qpcrQuery = useDashboardQpcr()
 
   const studyIds = useMemo(
@@ -73,7 +75,7 @@ export default function Dashboard() {
     () => mergeStudiesWithSummaries(secondaryQuery.data?.studies ?? [], summariesQuery.data),
     [secondaryQuery.data?.studies, summariesQuery.data]
   )
-  const recentActivity = secondaryQuery.data?.activity ?? []
+  const recentActivityEvents = recentActivityQuery.data?.events ?? []
   const statisticsData = secondaryQuery.data?.statistics ?? null
   const hasControls = secondaryQuery.data?.hasControls ?? false
   const recentQpcrExperiments = qpcrQuery.data ?? []
@@ -415,7 +417,13 @@ export default function Dashboard() {
             studies={recentStudies}
             loading={secondaryQuery.isPending}
           />
-          <ActivityFeed activities={recentActivity} loading={secondaryQuery.isPending} />
+          <ActivityFeed
+            events={recentActivityEvents}
+            trackingStartedAt={recentActivityQuery.data?.trackingStartedAt}
+            loading={recentActivityQuery.isPending}
+            error={recentActivityQuery.isError ? recentActivityQuery.error : undefined}
+            onRetry={() => void recentActivityQuery.refetch()}
+          />
         </div>
 
         <SystemInsights data={statisticsData} loading={secondaryQuery.isPending} />

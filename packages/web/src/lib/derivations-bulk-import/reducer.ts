@@ -1,11 +1,13 @@
 import { deriveMissingCollections, mergeMissingCollections } from './collections'
 import { csvForImport } from './csv'
+import { extractBaseFileName } from '../file-name'
 import type { DerivationsBulkEvent, DerivationsBulkState, MissingDerivationCollection } from './types'
 
 export function initialDerivationsBulkState(): DerivationsBulkState {
   return {
     step: 'upload',
     csvContent: '',
+    fileName: undefined,
     reviewHeaders: [],
     reviewRows: [],
     reviewFileRows: [],
@@ -32,6 +34,7 @@ export function derivationsBulkReducer(
       return guarded({
         ...state,
         csvContent: event.csvContent,
+        fileName: extractBaseFileName(event.fileName),
         validationResult: null,
         importResults: null,
         reviewHeaders: [],

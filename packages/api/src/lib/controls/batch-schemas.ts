@@ -64,6 +64,7 @@ export const createBloodControlBatchSchema = z.object({
 })
 
 export const createBatchWithSpecimensSchema = z.object({
+  fileName: z.string().min(1).optional(),
   batch: z.object({
     controlDefinitionId: z.number().int(),
     name: z.string().min(1),
@@ -79,6 +80,7 @@ export const createBatchWithSpecimensSchema = z.object({
  * batches for one definition and production date get different names.
  */
 export const createBatchesWithSpecimensSchema = z.object({
+  fileName: z.string().min(1).optional(),
   batches: z
     .array(
       createBatchWithSpecimensSchema.extend({

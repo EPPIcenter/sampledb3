@@ -227,6 +227,7 @@ describe('ReviewStep multi-batch CSV', () => {
       expect(mockCreateBatchesWithSpecimens).toHaveBeenCalledTimes(1)
     })
     expect(mockCreateBatchesWithSpecimens).toHaveBeenCalledWith({
+      fileName: 'test.csv',
       batches: [expect.objectContaining({ batch: expect.objectContaining({ controlDefinitionId: 21 }) })],
     })
   })
@@ -518,6 +519,7 @@ describe('ReviewStep multi-batch CSV batch names', () => {
     })
     const batches = mockCreateBatchesWithSpecimens.mock.calls[0][0].batches as Array<{ batch: { name?: string; productionDate?: string } }>
     expect(batches).toHaveLength(2)
+    expect(mockCreateBatchesWithSpecimens.mock.calls[0][0].fileName).toBe('a.csv, b.csv')
     for (const { batch } of batches) {
       expect(batch).not.toHaveProperty('name')
       expect(batch.productionDate).toBe('2024-06-01')
@@ -563,5 +565,33 @@ describe('ReviewStep CSV zero quantity', () => {
     const specimens = mockCreateBatchWithSpecimens.mock.calls[0][0].specimens as Array<{ containers: Array<{ quantity?: number }> }>
     const quantities = specimens.flatMap((s) => s.containers.map((c) => c.quantity))
     expect(quantities).toEqual([0, 0])
+  })
+
+  it('forwards uploaded CSV base fileName on single-batch and multi-batch submits (Spec 2)', async () => {
+    const user = userEvent.setup()
+    await render(
+      <ReviewStep
+        batchInfo={makeBatchInfo({ controlDefinitionId: 1, name: 'Batch FileName' })}
+        specimenTypes={[]}
+        csvFiles={[
+          makeCsvFile({
+            filename: 'C:\\exports\\single-controls.csv',
+            containerType: 'micronix_tube',
+            rows: [{ specimen_type_name: 'Whole Blood', position: 'A1', quantity: 50 }],
+          }),
+        ]}
+        onBack={() => {}}
+        onCancel={() => {}}
+        onSuccess={() => {}}
+        isAddMode={false}
+      />
+    )
+    await user.click(await screen.findByRole('button', { name: /Create Batch/i }))
+    await waitFor(() => {
+      expect(mockCreateBatchWithSpecimens).toHaveBeenCalledTimes(1)
+    })
+    expect(mockCreateBatchWithSpecimens.mock.calls[0][0]).toMatchObject({
+      fileName: 'single-controls.csv',
+    })
   })
 })

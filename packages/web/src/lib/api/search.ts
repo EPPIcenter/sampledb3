@@ -56,10 +56,3 @@ export const searchApi = {
       params: { q: query, type },
     }),
 }
-
-export const activityApi = {
-  recent: (limit?: number) =>
-    api.get<{ activity: Array<{ id: number; type: string; timestamp: string }> }>('/activity/recent', {
-      params: { limit },
-    }),
-}

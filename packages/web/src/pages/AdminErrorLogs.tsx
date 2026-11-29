@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
 import { errorLogsApi } from '../lib/api/error-logs'
 import type { ErrorLog, ErrorLogsQueryParams } from '../lib/api/error-logs'
@@ -11,6 +12,9 @@ import '../styles/admin.css'
 import { formatDateTime } from '../lib/date-utils'
 
 export default function AdminErrorLogs() {
+  const [searchParams] = useSearchParams()
+  const urlSearch = (searchParams.get('search') ?? searchParams.get('requestId') ?? '').trim()
+  const prevUrlSearchRef = useRef(urlSearch)
   const queryClient = useQueryClient()
   const [mutationError, setMutationError] = useState<string | null>(null)
   const [selectedLog, setSelectedLog] = useState<ErrorLog | null>(null)
@@ -20,18 +24,31 @@ export default function AdminErrorLogs() {
   const [copyFeedback, setCopyFeedback] = useState<string | null>(null)
   const copyFeedbackTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   
-  // Filter states - default to unresolved
+  // Filter states - default to unresolved unless deep-linked with a search/requestId
   const [filters, setFilters] = useState<Omit<ErrorLogsQueryParams, 'page' | 'limit'>>({
-    resolved: false,
+    resolved: urlSearch ? undefined : false,
   })
-  const [searchQuery, setSearchQuery] = useState('')
-  const [searchDebounced, setSearchDebounced] = useState('')
+  const [searchQuery, setSearchQuery] = useState(urlSearch)
+  const [searchDebounced, setSearchDebounced] = useState(urlSearch)
   
   // Client-side pagination
   const [page, setPage] = useState(1)
   const pageSize = 50
   const searchInputRef = useRef<HTMLInputElement>(null)
   useFocusSearchOnSlash(searchInputRef)
+
+  // Sync filter state when navigating between /admin/error-logs?search=... URLs while mounted.
+  useEffect(() => {
+    if (prevUrlSearchRef.current === urlSearch) return
+    prevUrlSearchRef.current = urlSearch
+    setSearchQuery(urlSearch)
+    setSearchDebounced(urlSearch)
+    setFilters((prev) => ({
+      ...prev,
+      resolved: urlSearch ? undefined : false,
+    }))
+    setPage(1)
+  }, [urlSearch])
 
   // Debounce search
   useEffect(() => {

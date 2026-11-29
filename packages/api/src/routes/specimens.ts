@@ -1,12 +1,15 @@
 import { Hono } from 'hono'
 import type { Database } from '../db/client'
-import { specimen, storageContainer, specimenType } from '../db/schema'
+import { withWriteTransaction } from '../db/write-transaction'
+import { controlBatch, specimen, specimenType, study } from '../db/schema'
 import { eq } from 'drizzle-orm'
 import { z } from 'zod'
 import { listSpecimens } from '../lib/specimens/specimen-read'
 import { validateSpecimenData } from '../lib/validation'
 import { createContainerForSpecimen, pickContainerQuantity } from '../lib/container-creation'
+import { resolveContainerByContainerId } from '../lib/container-move'
 import type { RegistrationContainer } from '../lib/specimen-registration'
+import { withActivityScope } from '../lib/activity'
 import { ConflictError, handleRouteError, NotFoundError, ValidationError } from '../lib/error-handler'
 import { containerSchema, containerSchemaWithLocation } from '../lib/schemas'
 import { createAuthMiddleware, createMemberMiddleware } from '../middleware/auth'
@@ -175,52 +178,130 @@ specimens.post('/', memberMiddleware, async (c) => {
     
     const now = utcNow()
     const user = c.get('user')
-    const insertData: any = {
-      studySubjectId: validation.resolved.studySubjectId,
-      controlBatchId: validation.resolved.controlBatchId,
-      specimenTypeId: validation.resolved.specimenTypeId,
+    const resolved = validation.resolved
+    const insertData: {
+      studySubjectId: number | null
+      controlBatchId: number | null
+      specimenTypeId: number
+      collectionDate?: string
+      created: string
+      lastUpdated: string
+      createdBy?: number
+      updatedBy?: number
+    } = {
+      studySubjectId: resolved.studySubjectId ?? null,
+      controlBatchId: resolved.controlBatchId ?? null,
+      specimenTypeId: resolved.specimenTypeId,
       created: now,
       lastUpdated: now,
       createdBy: user?.id,
       updatedBy: user?.id,
     }
-    
-    if (validation.resolved.collectionDate) {
-      insertData.collectionDate = validation.resolved.collectionDate
-    }
-    
-    const newSpecimen = insertedRow(
-      await dbInstance
-        .insert(specimen)
-        .values(insertData)
-        .returning(),
-      'specimen',
-    )
-    let containerResult: { success: boolean; containerId?: number; error?: string } | null = null
 
-    if (data.container) {
-      try {
-        const container = data.container as RegistrationContainer
-        const result = await createContainerForSpecimen(newSpecimen.id, container, dbInstance, {
-          userId: user?.id,
-          quantity: pickContainerQuantity(container),
-        })
-        if (!result.success) {
-          const message = result.error || 'Failed to create container'
-          throw result.conflict ? new ConflictError(message) : new ValidationError(message)
-        }
-        containerResult = result
-      } catch (err) {
-        await dbInstance.delete(storageContainer).where(eq(storageContainer.specimenId, newSpecimen.id))
-        await dbInstance.delete(specimen).where(eq(specimen.id, newSpecimen.id))
-        throw err
-      }
+    if (resolved.collectionDate) {
+      insertData.collectionDate = resolved.collectionDate
     }
-    
+
+    const { newSpecimen, containerResult } = await withWriteTransaction(dbInstance, (tx) =>
+      withActivityScope(tx, { action: 'specimen.registered' }, async (scope) => {
+        const createdSpecimen = insertedRow(
+          await tx.insert(specimen).values(insertData).returning(),
+          'specimen',
+        )
+        let createdContainer: { success: boolean; containerId?: number; error?: string } | null =
+          null
+        let collectionName: string | undefined
+
+        if (data.container) {
+          const container = data.container as RegistrationContainer
+          const result = await createContainerForSpecimen(createdSpecimen.id, container, tx, {
+            userId: user?.id,
+            quantity: pickContainerQuantity(container),
+            newlyCreatedSpecimen: true,
+          })
+          if (!result.success) {
+            const message = result.error || 'Failed to create container'
+            throw result.conflict ? new ConflictError(message) : new ValidationError(message)
+          }
+          createdContainer = result
+          if (result.containerId !== undefined) {
+            const containerInfo = await resolveContainerByContainerId(tx, result.containerId)
+            collectionName = containerInfo?.currentCollectionName ?? undefined
+          }
+        } else {
+          scope.addTarget({
+            entityType: 'specimen',
+            entityId: createdSpecimen.id,
+            relation: 'created',
+          })
+          if (resolved.studySubjectId != null) {
+            scope.addTarget({
+              entityType: 'subject',
+              entityId: resolved.studySubjectId,
+              relation: 'subject',
+            })
+          }
+          if (resolved.studyId != null) {
+            scope.addTarget({
+              entityType: 'study',
+              entityId: resolved.studyId,
+              relation: 'study',
+            })
+          }
+          if (resolved.controlBatchId != null) {
+            scope.addTarget({
+              entityType: 'control_batch',
+              entityId: resolved.controlBatchId,
+              relation: 'affected',
+            })
+          }
+        }
+
+        const specimenTypeName = tx
+          .select({ name: specimenType.name })
+          .from(specimenType)
+          .where(eq(specimenType.id, resolved.specimenTypeId))
+          .get()?.name
+        const studyShortCode =
+          resolved.studyId != null
+            ? tx
+                .select({ shortCode: study.shortCode })
+                .from(study)
+                .where(eq(study.id, resolved.studyId))
+                .get()?.shortCode
+            : undefined
+        const controlBatchName =
+          resolved.controlBatchId != null
+            ? tx
+                .select({ name: controlBatch.name })
+                .from(controlBatch)
+                .where(eq(controlBatch.id, resolved.controlBatchId))
+                .get()?.name
+            : undefined
+
+        scope.setTarget({
+          targetType: 'specimen',
+          targetId: createdSpecimen.id,
+          targetLabel: specimenTypeName ?? `Specimen #${createdSpecimen.id}`,
+        })
+        scope.setSummary({
+          ...(specimenTypeName !== undefined ? { specimenType: specimenTypeName } : {}),
+          ...(data.container ? { containerType: data.container.containerType } : {}),
+          containersCreated: createdContainer ? 1 : 0,
+          specimenReused: false,
+          ...(studyShortCode !== undefined ? { studyShortCode } : {}),
+          ...(controlBatchName !== undefined ? { controlBatchName } : {}),
+          ...(collectionName !== undefined ? { collectionName } : {}),
+        })
+
+        return { newSpecimen: createdSpecimen, containerResult: createdContainer }
+      }),
+    )
+
     return c.json({
       specimen: {
         ...stripRawAuditColumns(newSpecimen),
-        ...(validation.resolved.studyId != null ? { studyId: validation.resolved.studyId } : {}),
+        ...(resolved.studyId != null ? { studyId: resolved.studyId } : {}),
       },
       container: containerResult ? { containerId: containerResult.containerId } : null,
     }, 201)
@@ -234,6 +315,7 @@ specimens.post('/bulk', memberMiddleware, async (c) => {
   try {
     const body = await c.req.json()
     const schema = z.object({
+      fileName: z.string().min(1).optional(),
       specimens: z.array(z.object({
         sourceType: z.enum(['subject', 'control']),
         sourceId: z.number().int().optional(),
@@ -252,7 +334,9 @@ specimens.post('/bulk', memberMiddleware, async (c) => {
     }
 
     const user = c.get('user')
-    const createResult = await createBulkSpecimenRows(dbInstance, data.specimens, user?.id)
+    const createResult = await createBulkSpecimenRows(dbInstance, data.specimens, user?.id, {
+      fileName: data.fileName,
+    })
 
     if (!createResult.success) {
       return c.json({

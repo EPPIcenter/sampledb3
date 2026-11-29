@@ -315,5 +315,50 @@ describe('collection-move', () => {
       expect(after?.lastUpdated).toBe(old)
     })
   })
+
+  describe('transaction rollback', () => {
+    it('rolls back earlier collection moves when a later update fails partway', async () => {
+      const user = await createTestUser(testDb, { email: 'rollback@test.com', name: 'Rollback', password: 'password123' })
+      const st = await createTestStorageType(testDb, { name: 'Freezer' })
+      const src = await createTestLocation(testDb, { name: 'Src', storageTypeId: String(st.id), canContainCollections: true })
+      const dst = await createTestLocation(testDb, { name: 'Dst', storageTypeId: String(st.id), canContainCollections: true })
+      const plate = await createTestMicronixPlate(testDb, { name: 'RollbackPlate', locationId: src.id })
+      const cryoBox = await createTestCryovialBox(testDb, { name: 'RollbackBox', locationId: src.id })
+      const old = '2020-01-01T00:00:00.000Z'
+      await testDb.update(micronixPlate).set({ lastUpdated: old }).where(eq(micronixPlate.id, plate.id))
+      await testDb.update(cryovialBox).set({ lastUpdated: old }).where(eq(cryovialBox.id, cryoBox.id))
+
+      // Fail on the second collection update after the plate has already been moved.
+      sqlite.exec(`
+        CREATE TRIGGER fail_second_collection_move BEFORE UPDATE ON cryovial_box
+        WHEN NEW.id = ${cryoBox.id}
+        BEGIN SELECT RAISE(ABORT, 'simulated collection move failure'); END
+      `)
+
+      await expect(
+        executeCollectionMoves(
+          testDb,
+          {
+            moves: [
+              { collectionType: 'micronix_plate', identifier: { type: 'id', id: plate.id }, targetLocationId: dst.id },
+              { collectionType: 'cryovial_box', identifier: { type: 'id', id: cryoBox.id }, targetLocationId: dst.id },
+            ],
+          },
+          { userId: user.id },
+        ),
+      ).rejects.toThrow('simulated collection move failure')
+
+      expect(sqlite.inTransaction).toBe(false)
+
+      const afterPlate = testDb.select().from(micronixPlate).where(eq(micronixPlate.id, plate.id)).get()
+      const afterBox = testDb.select().from(cryovialBox).where(eq(cryovialBox.id, cryoBox.id)).get()
+      expect(afterPlate?.locationId).toBe(src.id)
+      expect(afterPlate?.lastUpdated).toBe(old)
+      expect(afterPlate?.updatedBy).toBeNull()
+      expect(afterBox?.locationId).toBe(src.id)
+      expect(afterBox?.lastUpdated).toBe(old)
+      expect(afterBox?.updatedBy).toBeNull()
+    })
+  })
   })
 })

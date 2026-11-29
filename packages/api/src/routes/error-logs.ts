@@ -13,6 +13,8 @@ import { utcNow } from '../lib/datetime'
 import { requireParam } from '../lib/common-validators'
 import { likeContains } from '../lib/sql-like'
 import { MAX_PAGE } from '../lib/query-params'
+import { withWriteTransaction } from '../db/write-transaction'
+import { recordActivity } from '../lib/activity'
 
 /** Header values copied into an error log row are cut to these lengths. */
 const MAX_LOGGED_URL_LENGTH = ERROR_REPORT_LIMITS.url
@@ -142,7 +144,8 @@ export function createErrorLogsRoutes(database: Database): Hono {
         conditions.push(
           or(
             likeContains(errorLogs.message, search),
-            likeContains(errorLogs.errorCode, search)
+            likeContains(errorLogs.errorCode, search),
+            likeContains(sql`CAST(${errorLogs.context} AS TEXT)`, search)
           )!
         )
       }
@@ -234,14 +237,28 @@ export function createErrorLogsRoutes(database: Database): Hono {
         return c.json({ error: 'Error log not found' }, 404)
       }
       
-      await database
-        .update(errorLogs)
-        .set({
-          resolved: true,
-          resolvedAt: utcNow(),
-          resolvedBy: user.id,
+      await withWriteTransaction(database, async (tx) => {
+        await tx
+          .update(errorLogs)
+          .set({
+            resolved: true,
+            resolvedAt: utcNow(),
+            resolvedBy: user.id,
+          })
+          .where(eq(errorLogs.id, id))
+
+        await recordActivity(tx, {
+          action: 'error_log.resolved',
+          targetType: 'error_log',
+          targetId: id,
+          targetLabel: `Error log #${id}`,
+          summary: {
+            errorLogId: id,
+            resolved: true,
+          },
+          targets: [{ entityType: 'error_log', entityId: id, relation: 'updated' }],
         })
-        .where(eq(errorLogs.id, id))
+      })
       
       return c.json({ success: true })
     } catch (error) {
@@ -252,8 +269,6 @@ export function createErrorLogsRoutes(database: Database): Hono {
   // POST /api/error-logs/cleanup - Clean up old error logs based on retention policy
   errorLogsRoutes.post('/cleanup', adminMiddleware, async (c) => {
     try {
-      const user = c.get('user')!
-      
       // Optional retention days override in request body
       let retentionDays: number | undefined = undefined
       try {
@@ -268,7 +283,17 @@ export function createErrorLogsRoutes(database: Database): Hono {
         // No body provided, use default from env var
       }
       
-      const result = await cleanupOldErrorLogs(database, retentionDays)
+      const result = await withWriteTransaction(database, async (tx) => {
+        const cleanupResult = await cleanupOldErrorLogs(tx, retentionDays)
+        await recordActivity(tx, {
+          action: 'error_log.cleaned_up',
+          summary: {
+            deletedCount: cleanupResult.deleted,
+            retentionDays: cleanupResult.retentionDays,
+          },
+        })
+        return cleanupResult
+      })
       
       return c.json({
         success: true,

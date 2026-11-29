@@ -14,6 +14,7 @@ import ContainerDerivationModal from '../components/ContainerDerivationModal'
 import ContainerEditModal from '../components/ContainerEditModal'
 import DerivationChainView from '../components/DerivationChainView'
 import RecordAuthorship from '../components/RecordAuthorship'
+import RecordHistoryPanel from '../components/RecordHistoryPanel'
 import { useUser } from '../contexts/UserContext'
 import { formatDerivationType } from '../lib/derivation-types'
 import {
@@ -704,6 +705,10 @@ export default function ContainerDetail() {
             <DerivationChainView containerId={parseInt(id)} />
           </div>
         )}
+
+      <div className="mt-6">
+        <RecordHistoryPanel entityType="container" entityId={container.id} variant="storage" />
+      </div>
       </div>
     </div>
   )

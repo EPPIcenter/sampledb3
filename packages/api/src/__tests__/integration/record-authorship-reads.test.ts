@@ -84,7 +84,7 @@ describe('Record authorship on API reads & exports (#164)', () => {
         app.route('/api/containers', createContainersRoutes(db))
         app.route('/api/collections', createCollectionsRoutes(db))
         app.route('/api/locations', createLocationsRoutes(db, sqlite))
-        app.route('/api/controls', createControlsRoutes(db))
+        app.route('/api/blood-controls', createControlsRoutes(db))
         app.route('/api/qpcr-experiments', createQpcrExperimentsRoutes(db))
         app.route('/api/reagents', createReagentsRoutes(db))
         app.route('/api/export', createExportRoutes(db))
@@ -330,14 +330,14 @@ describe('Record authorship on API reads & exports (#164)', () => {
     const locDetail = await (await ctx.request(`/api/locations/${locationId}`)).json()
     assertNoRawAuditIntegers(locDetail)
 
-    const ctrlCreate = await ctx.request('/api/controls', {
+    const ctrlCreate = await ctx.request('/api/blood-controls', {
       method: 'POST',
       json: { name: '3D7 200', targetDensity: 200, strains: [{ strainId, percentage: 100 }] },
     })
     expect(ctrlCreate.status).toBe(201)
     const ctrlCreateBody = (await ctrlCreate.json()) as { control: { id: number } }
     assertNoRawAuditIntegers(ctrlCreateBody)
-    assertNoRawAuditIntegers(await (await ctx.request(`/api/controls/${ctrlCreateBody.control.id}`)).json())
+    assertNoRawAuditIntegers(await (await ctx.request(`/api/blood-controls/${ctrlCreateBody.control.id}`)).json())
 
     const qpcrCreate = await ctx.request('/api/qpcr-experiments', {
       method: 'POST',

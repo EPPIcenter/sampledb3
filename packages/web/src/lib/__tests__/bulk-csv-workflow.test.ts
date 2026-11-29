@@ -35,6 +35,7 @@ import { subjectsApi } from '../api/subjects'
 import { importsApi } from '../api/imports'
 import {
   formatBulkCsvRequestError,
+  runBulkCsvImport,
   runBulkCsvServerValidation,
   type BulkCsvWorkflowContext,
 } from '../bulk-csv-workflow'
@@ -205,5 +206,59 @@ describe('bulk-csv-workflow', () => {
         },
       ],
     })
+  })
+
+  it('forwards only the uploaded base fileName to subjects, specimens, and bulk-combined import endpoints (Spec 2)', async () => {
+    vi.mocked(subjectsApi.createBulk).mockResolvedValue({ subjects: [], created: 1 })
+    await runBulkCsvImport(
+      'study_short_code,subject_name\nST1,S1',
+      {
+        importType: 'subjects',
+        containerType: '',
+        missingCollections: [],
+        atomicMode: 'full_file',
+        fileName: '/Users/alice/imports/subjects-jan.csv',
+      },
+      { skipServerValidate: true },
+    )
+    expect(subjectsApi.createBulk).toHaveBeenCalledWith(
+      expect.objectContaining({ fileName: 'subjects-jan.csv' }),
+    )
+
+    vi.mocked(specimensApi.createBulk).mockResolvedValue({ specimens: [], created: 1, containersCreated: 1 })
+    await runBulkCsvImport(
+      'study_short_code,subject_name,specimen_type_name,plate_name,barcode,position\nST1,S1,Blood,P1,B1,A01',
+      {
+        importType: 'specimens',
+        containerType: 'micronix_tube',
+        missingCollections: [],
+        atomicMode: 'full_file',
+        fileName: 'C:\\temp\\specimens-feb.csv',
+      },
+      { skipServerValidate: true },
+    )
+    expect(specimensApi.createBulk).toHaveBeenCalledWith(
+      expect.objectContaining({ fileName: 'specimens-feb.csv' }),
+    )
+
+    vi.mocked(importsApi.bulkCombined).mockResolvedValue({
+      summary: { subjectsCreated: 1, subjectsUpdated: 0, specimensCreated: 1, containersCreated: 1 },
+      results: [],
+      errors: [],
+    })
+    await runBulkCsvImport(
+      'study_short_code,subject_name,specimen_type_name,plate_name,barcode,position\nST1,S1,Blood,P1,B1,A01',
+      {
+        importType: 'combined',
+        containerType: 'micronix_tube',
+        missingCollections: [],
+        atomicMode: 'full_file',
+        fileName: 'dir/sub/combined-mar.csv',
+      },
+      { skipServerValidate: true },
+    )
+    expect(importsApi.bulkCombined).toHaveBeenCalledWith(
+      expect.objectContaining({ fileName: 'combined-mar.csv' }),
+    )
   })
 })

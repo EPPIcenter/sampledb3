@@ -20,6 +20,13 @@ import type { BloodControlProperties } from '../types/properties'
 import { createAdminMiddleware, createAuthMiddleware, createMemberMiddleware } from '../middleware/auth'
 import { utcNow } from '../lib/datetime'
 import { requireParam } from '../lib/common-validators'
+import { withWriteTransaction } from '../db/write-transaction'
+import {
+  buildFieldChanges,
+  exemptCurrentRequestFromActivityGuard,
+  recordActivity,
+  type ActivityTarget,
+} from '../lib/activity'
 import { deleteBloodControlBatch, deleteSpecimenFromBatch } from '../lib/controls/batch-delete'
 import { createBloodControlBatch } from '../lib/controls/batch-create'
 import { validateControlBatchCsv } from '../lib/controls/batch-csv-validate'
@@ -139,11 +146,48 @@ controls.patch('/batches/:id', memberMiddleware, async (c) => {
     if (data.productionDate !== undefined) updates.productionDate = data.productionDate
     if (data.properties !== undefined) updates.properties = data.properties
 
-    const [updated] = await dbInstance
-      .update(controlBatch)
-      .set(updates)
-      .where(eq(controlBatch.id, id))
-      .returning()
+    const updated = await withWriteTransaction(dbInstance, async (tx) => {
+      const [row] = await tx
+        .update(controlBatch)
+        .set(updates)
+        .where(eq(controlBatch.id, id))
+        .returning()
+
+      const changes = buildFieldChanges(
+        batchWithDefinition.batch as Record<string, unknown>,
+        row as Record<string, unknown>,
+        ['name', 'productionDate', 'properties'],
+      )
+      if (Object.keys(changes).length > 0) {
+        const targets: ActivityTarget[] = [
+          { entityType: 'control_batch', entityId: id, relation: 'updated' },
+        ]
+        if (batchWithDefinition.definition) {
+          targets.push({
+            entityType: 'control_definition',
+            entityId: batchWithDefinition.definition.id,
+            relation: 'parent',
+          })
+        }
+        await recordActivity(tx, {
+          action: 'control_batch.updated',
+          targetType: 'control_batch',
+          targetId: id,
+          targetLabel: row.name,
+          summary: {
+            ...(batchWithDefinition.definition?.name
+              ? { controlDefinitionName: batchWithDefinition.definition.name }
+              : {}),
+            changes,
+          },
+          targets,
+        })
+      } else {
+        exemptCurrentRequestFromActivityGuard('No control batch fields changed')
+      }
+
+      return row
+    })
 
     return c.json({ batch: stripRawAuditColumns(updated) })
   } catch (error) {
@@ -376,73 +420,99 @@ controls.post('/definitions/bulk', memberMiddleware, async (c) => {
     const results: Array<ReturnType<typeof parseControlProperties> & { id: number; name: string; controlType: string; properties: unknown; created: string | null; lastUpdated: string | null }> = []
     const providedNames = data.names
 
-    for (let i = 0; i < targetDensities.length; i++) {
-      const targetDensity = targetDensities[i]
-      const existing = findMatchingDefinitionInList(allDefinitions, {
-        strains,
-        targetDensity,
-        targetDensityUnitId,
-      })
-      if (existing) {
-        const parsed = parseControlProperties(existing.properties, strainNameMap)
+    await withWriteTransaction(dbInstance, async (tx) => {
+      const createdDefs: Array<{ id: number; name: string }> = []
+
+      for (let i = 0; i < targetDensities.length; i++) {
+        const targetDensity = targetDensities[i]
+        const existing = findMatchingDefinitionInList(allDefinitions, {
+          strains,
+          targetDensity,
+          targetDensityUnitId,
+        })
+        if (existing) {
+          const parsed = parseControlProperties(existing.properties, strainNameMap)
+          results.push({
+            ...stripRawAuditColumns(existing.definition),
+            strains: parsed.strains,
+            targetDensity: parsed.targetDensity,
+            targetDensityUnitId: parsed.targetDensityUnitId,
+            unitSymbol: parsed.unitSymbol,
+          })
+          continue
+        }
+
+        let unitSymbol: string | undefined
+        if (targetDensityUnitId !== undefined) {
+          const unitRecord = await tx.select().from(unit).where(eq(unit.id, targetDensityUnitId)).get()
+          if (!unitRecord) throw new ValidationError(`Invalid unit ID: ${targetDensityUnitId}`)
+          unitSymbol = unitRecord.symbol
+        }
+
+        const props = buildBloodControlPropertiesPayload(
+          strainsWithNames,
+          targetDensity,
+          targetDensityUnitId,
+          unitSymbol,
+        )
+
+        let finalName: string
+        const customName = providedNames[i]?.trim()
+        if (customName) {
+          if (await isControlDefinitionNameTaken(tx, customName)) {
+            throw new ConflictError(`Control definition name "${customName}" is already in use`)
+          }
+          finalName = customName
+        } else {
+          finalName = await generateUniqueControlDefinitionName(tx, {
+            controlType,
+            targetDensity,
+            targetDensityUnitId,
+            strains: strainsWithNames,
+          })
+        }
+        const [newControl] = await tx
+          .insert(controlDefinition)
+          .values({
+            name: finalName,
+            controlType,
+            properties: props,
+            createdBy: user?.id,
+            updatedBy: user?.id,
+          })
+          .returning()
+        createdDefs.push({ id: newControl.id, name: newControl.name })
+        const parsed = parseControlProperties(newControl.properties, strainNameMap)
         results.push({
-          ...stripRawAuditColumns(existing.definition),
+          ...stripRawAuditColumns(newControl),
           strains: parsed.strains,
           targetDensity: parsed.targetDensity,
           targetDensityUnitId: parsed.targetDensityUnitId,
           unitSymbol: parsed.unitSymbol,
         })
-        continue
       }
 
-      let unitSymbol: string | undefined
-      if (targetDensityUnitId !== undefined) {
-        const unitRecord = await dbInstance.select().from(unit).where(eq(unit.id, targetDensityUnitId)).get()
-        if (!unitRecord) return c.json({ error: `Invalid unit ID: ${targetDensityUnitId}` }, 400)
-        unitSymbol = unitRecord.symbol
-      }
-
-      const props = buildBloodControlPropertiesPayload(
-        strainsWithNames,
-        targetDensity,
-        targetDensityUnitId,
-        unitSymbol,
-      )
-
-      let finalName: string
-      const customName = providedNames[i]?.trim()
-      if (customName) {
-        if (await isControlDefinitionNameTaken(dbInstance, customName)) {
-          throw new ConflictError(`Control definition name "${customName}" is already in use`)
-        }
-        finalName = customName
+      if (createdDefs.length > 0) {
+        const single = createdDefs.length === 1 ? createdDefs[0] : null
+        await recordActivity(tx, {
+          action: 'control_definition.created',
+          targetType: single ? 'control_definition' : null,
+          targetId: single ? single.id : null,
+          targetLabel: single ? single.name : `${createdDefs.length} blood control definitions`,
+          summary: {
+            controlType,
+            createdCount: createdDefs.length,
+          },
+          targets: createdDefs.map((d) => ({
+            entityType: 'control_definition' as const,
+            entityId: d.id,
+            relation: 'created' as const,
+          })),
+        })
       } else {
-        finalName = await generateUniqueControlDefinitionName(dbInstance, {
-          controlType,
-          targetDensity,
-          targetDensityUnitId,
-          strains: strainsWithNames,
-        })
+        exemptCurrentRequestFromActivityGuard('All requested control definitions already existed')
       }
-      const [newControl] = await dbInstance
-        .insert(controlDefinition)
-        .values({
-          name: finalName,
-          controlType,
-          properties: props,
-          createdBy: user?.id,
-          updatedBy: user?.id,
-        })
-        .returning()
-      const parsed = parseControlProperties(newControl.properties, strainNameMap)
-      results.push({
-        ...stripRawAuditColumns(newControl),
-        strains: parsed.strains,
-        targetDensity: parsed.targetDensity,
-        targetDensityUnitId: parsed.targetDensityUnitId,
-        unitSymbol: parsed.unitSymbol,
-      })
-    }
+    })
 
     return c.json({ controls: results }, 201)
   } catch (error) {
@@ -511,18 +581,31 @@ controls.post('/', memberMiddleware, async (c) => {
     }
 
     const user = c.get('user')
-    const result = await dbInstance
-      .insert(controlDefinition)
-      .values({
-        name: finalName,
-        controlType,
-        properties: Object.keys(props).length > 0 ? props : null,
-        createdBy: user?.id,
-        updatedBy: user?.id,
-      })
-      .returning()
+    const newControl = await withWriteTransaction(dbInstance, async (tx) => {
+      const result = await tx
+        .insert(controlDefinition)
+        .values({
+          name: finalName,
+          controlType,
+          properties: Object.keys(props).length > 0 ? props : null,
+          createdBy: user?.id,
+          updatedBy: user?.id,
+        })
+        .returning()
 
-    const newControl = insertedRow(result, 'control definition')
+      const created = insertedRow(result, 'control definition')
+      await recordActivity(tx, {
+        action: 'control_definition.created',
+        targetType: 'control_definition',
+        targetId: created.id,
+        targetLabel: created.name,
+        summary: {
+          controlType: created.controlType,
+        },
+        targets: [{ entityType: 'control_definition', entityId: created.id, relation: 'created' }],
+      })
+      return created
+    })
     return c.json({ control: stripRawAuditColumns(newControl) }, 201)
   } catch (error) {
     return handleRouteError(error, c)
@@ -644,18 +727,60 @@ controls.patch('/:id', memberMiddleware, async (c) => {
 
     // Update control definition
     const user = c.get('user')
-    const [updatedControl] = await dbInstance
-      .update(controlDefinition)
-      .set({
-        ...baseData,
-        properties: Object.keys(newProps).length > 0 ? newProps : null,
-        lastUpdated: sql`current_timestamp`,
-        updatedBy: user?.id,
-      })
-      .where(eq(controlDefinition.id, id))
-      .returning()
+    const updatedControl = await withWriteTransaction(dbInstance, async (tx) => {
+      const [row] = await tx
+        .update(controlDefinition)
+        .set({
+          ...baseData,
+          properties: Object.keys(newProps).length > 0 ? newProps : null,
+          lastUpdated: sql`current_timestamp`,
+          updatedBy: user?.id,
+        })
+        .where(eq(controlDefinition.id, id))
+        .returning()
 
-    // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- runtime invariant per avoid-masking-bugs: update must return row
+      // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- runtime invariant per avoid-masking-bugs: update must return row
+      if (!row) {
+        return null
+      }
+
+      const beforeFields: Record<string, unknown> = {
+        name: existing.name,
+        targetDensity: existingProps.targetDensity ?? null,
+        targetDensityUnitId: existingProps.targetDensityUnitId ?? null,
+        strains: existingProps.strains ?? null,
+      }
+      const afterFields: Record<string, unknown> = {
+        name: row.name,
+        targetDensity: newProps.targetDensity ?? null,
+        targetDensityUnitId: newProps.targetDensityUnitId ?? null,
+        strains: newProps.strains ?? null,
+      }
+      const changes = buildFieldChanges(beforeFields, afterFields, [
+        'name',
+        'targetDensity',
+        'targetDensityUnitId',
+        'strains',
+      ])
+      if (Object.keys(changes).length > 0) {
+        await recordActivity(tx, {
+          action: 'control_definition.updated',
+          targetType: 'control_definition',
+          targetId: id,
+          targetLabel: row.name,
+          summary: {
+            controlType: row.controlType,
+            changes,
+          },
+          targets: [{ entityType: 'control_definition', entityId: id, relation: 'updated' }],
+        })
+      } else {
+        exemptCurrentRequestFromActivityGuard('No control definition fields changed')
+      }
+
+      return row
+    })
+
     if (!updatedControl) {
       return c.json({ error: 'Blood control definition not found' }, 404)
     }
@@ -747,7 +872,9 @@ controls.post('/batches/create-many-with-specimens', memberMiddleware, async (c)
   try {
     const body = await c.req.json()
     const data = createBatchesWithSpecimensSchema.parse(body)
-    const results = await createBatchesWithSpecimens(dbInstance, data.batches, c.get('user')?.id)
+    const results = await createBatchesWithSpecimens(dbInstance, data.batches, c.get('user')?.id, {
+      fileName: data.fileName,
+    })
     return c.json({ batches: results }, 201)
   } catch (error) {
     return handleRouteError(error, c)

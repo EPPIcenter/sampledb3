@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import { useParams, Link, useNavigate } from 'react-router-dom'
 import EntityBreadcrumbs from '../components/EntityBreadcrumbs'
 import RecordAuthorship from '../components/RecordAuthorship'
+import RecordHistoryPanel from '../components/RecordHistoryPanel'
 import CollectionTableWithExport from '../components/CollectionTableWithExport'
 import { useBag } from '../hooks/useCollections'
 import { DetailPageSkeleton, PageError, fromQuery, getQueryErrorMessage } from '../ui'
@@ -307,6 +308,12 @@ export default function BagDetail() {
           )
         })}
       </div>
+      <RecordHistoryPanel
+        entityType="bag"
+        entityId={bag.id}
+        variant="storage"
+        className="mt-6"
+      />
       </div>
       <CollectionDeleteDialog
         isOpen={showDeleteCollection}

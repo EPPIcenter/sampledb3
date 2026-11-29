@@ -580,6 +580,7 @@ describe('BulkImportFlow', () => {
       await waitFor(() => expect(specimensApi.createBulk).toHaveBeenCalled())
       expect(collectionsApi.createMicronixPlate).not.toHaveBeenCalled()
       expect(specimensApi.createBulk).toHaveBeenCalledWith({
+        fileName: 'i.csv',
         specimens: [
           expect.objectContaining({
             container: expect.objectContaining({

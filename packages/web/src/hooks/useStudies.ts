@@ -10,6 +10,7 @@ import { studiesApi, type Study, type StudySummaryBasic } from '../lib/api/studi
 import { api } from '../lib/api/client'
 import { useToast } from '../contexts/ToastContext'
 import { dashboardKeys } from './useDashboard'
+import { activityKeys } from './useActivity'
 
 export const studyKeys = {
   all: ['studies'] as const,
@@ -136,10 +137,15 @@ export function useStudySummaryCards() {
   return { prefetch, getCardState }
 }
 
-export function useStudies(search?: string, params?: { page?: number; limit?: number }) {
+export function useStudies(
+  search?: string,
+  params?: { page?: number; limit?: number },
+  options?: { enabled?: boolean },
+) {
   return useQuery({
     queryKey: studyKeys.list({ search, ...params }),
     queryFn: () => studiesApi.list(search, params),
+    enabled: options?.enabled ?? true,
   })
 }
 
@@ -261,6 +267,7 @@ export function useCreateStudy(options?: { silent?: boolean }) {
       // Every studies query (lists, lead persons, summaries) can change.
       void queryClient.invalidateQueries({ queryKey: studyKeys.all })
       void queryClient.invalidateQueries({ queryKey: dashboardKeys.all })
+      void queryClient.invalidateQueries({ queryKey: activityKeys.all })
       success('Study created successfully')
     },
   })
@@ -294,6 +301,7 @@ export function useUpdateStudy(options?: { silent?: boolean }) {
     onSuccess: (data) => {
       void queryClient.invalidateQueries({ queryKey: studyKeys.all })
       void queryClient.invalidateQueries({ queryKey: dashboardKeys.all })
+      void queryClient.invalidateQueries({ queryKey: activityKeys.all })
       success('Study updated successfully')
     },
   })

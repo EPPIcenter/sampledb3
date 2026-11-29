@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Hono } from 'hono'
 import { z } from 'zod'
-import { errorLogs } from '../../db/schema'
+import { activityEvents, activityEventTargets, errorLogs } from '../../db/schema'
 import { setRequestDatabase } from '../../lib/db-context'
 import { ValidationError } from '../../lib/error-handler'
 import { revokeAllUserConnectedApps, revokeConnectedApp } from '../../lib/mcp/connected-apps'
@@ -20,6 +20,7 @@ import {
   pruneExpiredTransfers,
 } from '../../lib/transfers/transfer-service'
 import { requestContextMiddleware } from '../../middleware/request-context'
+import { activityGuardMiddleware } from '../../lib/activity/guard'
 import { createAuthRoutes } from '../../routes/auth'
 import { createMcpRoutes } from '../../routes/mcp'
 import { createOAuthRoutes } from '../../routes/oauth'
@@ -147,7 +148,7 @@ describe('Connected apps structured logging and never-log invariants (C)', () =>
     }
   })
 
-  it('logs OAuth, Connected app, settings, prune, and transfer events and persists warning rows for reuse and refused transfers', async () => {
+  it('logs OAuth, Connected app, settings, prune, and transfer events on stdout and records Activity events (not error_logs warnings) for reuse and refused transfers', async () => {
     const { db, sqlite } = await createTestDatabase()
     const stagingDir = mkdtempSync(join(tmpdir(), 'sampledb-logging-test-'))
     tempDirs.push(stagingDir)
@@ -172,6 +173,7 @@ describe('Connected apps structured logging and never-log invariants (C)', () =>
       await next()
     })
     app.use('*', requestContextMiddleware())
+    app.use('*', activityGuardMiddleware())
     app.route('/api/settings', createSettingsRoutes(db))
     app.route('/api/auth', createAuthRoutes(db))
     app.route(
@@ -426,7 +428,8 @@ describe('Connected apps structured logging and never-log invariants (C)', () =>
       expect(infoLogs.some((e) => e.message === 'Expired transfers pruned')).toBe(true)
       expect(infoLogs.some((e) => e.message === 'OAuth artifacts pruned')).toBe(true)
 
-      // Verify warning stdout & error_logs rows for reuse and refused transfers
+      // Verify warning stdout lines are kept, error_logs has no warnings for reuse/refusals,
+      // and Activity events record them instead (ADR 0004/0012/0013, #173).
       expect(
         warnLogs.some(
           (e) =>
@@ -434,28 +437,28 @@ describe('Connected apps structured logging and never-log invariants (C)', () =>
             e.context?.clientName === 'Logging Test Client',
         ),
       ).toBe(true)
+      expect(warnLogs.some((e) => e.message === 'Transfer refused')).toBe(true)
 
       const dbWarnings = await db.select().from(errorLogs).all()
-      const reuseRow = dbWarnings.find(
-        (r) =>
-          r.level === 'warning' &&
-          (r.context as Record<string, unknown> | null)?.event === 'oauth_refresh_token_reuse',
-      )
-      expect(reuseRow).toBeDefined()
-      expect(reuseRow?.userId).toBe(admin.id)
-      expect((reuseRow?.context as Record<string, unknown>)?.clientName).toBe('Logging Test Client')
-      expect((reuseRow?.context as Record<string, unknown>)?.connectedAppId).toBe(
-        issuedLog?.context?.connectedAppId,
-      )
+      expect(dbWarnings).toHaveLength(0)
 
-      const refusalRows = dbWarnings.filter(
-        (r) =>
-          r.level === 'warning' &&
-          (r.context as Record<string, unknown> | null)?.event === 'transfer_refused',
-      )
-      const refusalReasons = refusalRows.map((r) => ({
-        transferId: (r.context as Record<string, unknown>)?.transferId,
-        reason: (r.context as Record<string, unknown>)?.reason,
+      const recordedEvents = await db.select().from(activityEvents).all()
+      const reuseEvent = recordedEvents.find((e) => e.action === 'connected_app.refresh_reused')
+      expect(reuseEvent).toBeDefined()
+      expect(reuseEvent?.category).toBe('connected_app')
+      expect(reuseEvent?.outcome).toBe('denied')
+      expect(reuseEvent?.connectedAppId).toBe(issuedLog?.context?.connectedAppId)
+      expect(reuseEvent?.connectedAppName).toBe('Logging Test Client')
+      expect(reuseEvent?.summary).toMatchObject({
+        clientId: regJson.client_id,
+        clientName: 'Logging Test Client',
+        reason: 'refresh_token_reuse_revoked',
+      })
+
+      const refusalEvents = recordedEvents.filter((e) => e.action === 'transfer.refused')
+      const refusalReasons = refusalEvents.map((e) => ({
+        transferId: (e.summary as Record<string, unknown> | null)?.transferId,
+        reason: (e.summary as Record<string, unknown> | null)?.reason,
       }))
       expect(refusalReasons).toContainEqual({ transferId: ul.id, reason: 'too_large' })
       expect(refusalReasons).toContainEqual({ transferId: ul.id, reason: 'bad_token' })
@@ -494,6 +497,7 @@ describe('Connected apps structured logging and never-log invariants (C)', () =>
       await next()
     })
     app.use('*', requestContextMiddleware())
+    app.use('*', activityGuardMiddleware())
     app.route(
       '/api/oauth',
       createOAuthRoutes(db, {
@@ -654,7 +658,11 @@ describe('Connected apps structured logging and never-log invariants (C)', () =>
           .map((args) => args.map(String).join(' '))
           .join('\n')
         const allErrorLogRows = JSON.stringify(await db.select().from(errorLogs).all())
-        const combined = `${allStdout}\n${allErrorLogRows}`
+        const allActivityRows = JSON.stringify(await db.select().from(activityEvents).all())
+        const allActivityTargetRows = JSON.stringify(
+          await db.select().from(activityEventTargets).all(),
+        )
+        const combined = `${allStdout}\n${allErrorLogRows}\n${allActivityRows}\n${allActivityTargetRows}`
 
         const secrets = [
           tok1.access_token,

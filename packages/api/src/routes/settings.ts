@@ -1,8 +1,14 @@
 import { Hono } from 'hono'
 import { z } from 'zod'
 import type { Database } from '../db/client'
-import { unit, containerTypeUnit } from '../db/schema'
-import { eq, inArray, and } from 'drizzle-orm'
+import { unit, containerTypeUnit, settings as settingsTable } from '../db/schema'
+import { eq, inArray, and, isNull } from 'drizzle-orm'
+import { withWriteTransaction } from '../db/write-transaction'
+import {
+  exemptCurrentRequestFromActivityGuard,
+  recordActivity,
+  type FieldChange,
+} from '../lib/activity'
 import { createAdminMiddleware, createAuthMiddleware, createMemberMiddleware } from '../middleware/auth'
 import { getRequestId } from '../middleware/request-context'
 import { UnauthorizedError, ValidationError, handleRouteError } from '../lib/error-handler'
@@ -56,6 +62,103 @@ function formatConnectedAppsSetting(
     enabled: setting.enabled,
     ...(publicOrigin ? { mcpUrl: getMcpResourceUrl(publicOrigin) } : {}),
   }
+}
+
+async function readSystemSettingRaw<T>(tx: Database, key: string): Promise<T | null> {
+  const row = await tx
+    .select({ value: settingsTable.value })
+    .from(settingsTable)
+    .where(and(eq(settingsTable.key, key), isNull(settingsTable.userId)))
+    .get()
+  return row ? (row.value as T) : null
+}
+
+function diffScalarSettingFields(
+  before: object | null,
+  after: object,
+  keys: readonly string[],
+): Record<string, FieldChange> {
+  const beforeRecord = before as Record<string, unknown> | null
+  const afterRecord = after as Record<string, unknown>
+  const changes: Record<string, FieldChange> = {}
+  for (const field of keys) {
+    const prev = beforeRecord
+      ? (beforeRecord[field] as string | number | boolean | null | undefined)
+      : undefined
+    const next = afterRecord[field] as string | number | boolean | null | undefined
+    if (prev !== next) {
+      changes[field] = {
+        ...(prev !== undefined ? { from: prev } : {}),
+        ...(next !== undefined ? { to: next } : {}),
+      }
+    }
+  }
+  return changes
+}
+
+function areSettingValuesEqual(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) return true
+  if (a === null || b === null || typeof a !== 'object' || typeof b !== 'object') {
+    return false
+  }
+  if (Array.isArray(a) || Array.isArray(b)) {
+    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) {
+      return false
+    }
+    return a.every((item, idx) => areSettingValuesEqual(item, b[idx]))
+  }
+  const objA = a as Record<string, unknown>
+  const objB = b as Record<string, unknown>
+  const keysA = Object.keys(objA).filter((k) => objA[k] !== undefined)
+  const keysB = Object.keys(objB).filter((k) => objB[k] !== undefined)
+  if (keysA.length !== keysB.length) return false
+  return keysA.every((key) => key in objB && areSettingValuesEqual(objA[key], objB[key]))
+}
+
+/**
+ * Keep `before`/`after` snapshots comfortably within the 4 KB Activity summary cap
+ * while preserving exact values for typical configurations (S5).
+ */
+function compactSettingSnapshot(value: unknown, maxBytes = 1600): unknown {
+  if (value === null || value === undefined) return value
+  if (Buffer.byteLength(JSON.stringify(value), 'utf8') <= maxBytes) {
+    return value
+  }
+  if (
+    typeof value === 'object' &&
+    'configurations' in value &&
+    Array.isArray((value as { configurations: unknown }).configurations)
+  ) {
+    const configs = (value as { configurations: Array<{ name?: unknown }> }).configurations
+    const allNames = configs
+      .map((c) => (typeof c.name === 'string' ? c.name : ''))
+      .filter(Boolean)
+
+    const keptNames: string[] = []
+    for (const name of allNames.slice(0, 20)) {
+      const candidate = {
+        configurationCount: configs.length,
+        names: [...keptNames, name],
+        namesTruncated: keptNames.length + 1 < allNames.length,
+      }
+      if (Buffer.byteLength(JSON.stringify(candidate), 'utf8') > maxBytes) {
+        break
+      }
+      keptNames.push(name)
+    }
+
+    const truncated = keptNames.length < allNames.length
+    const result = {
+      configurationCount: configs.length,
+      ...(keptNames.length > 0 ? { names: keptNames } : {}),
+      ...(truncated ? { namesTruncated: true } : {}),
+    }
+    if (Buffer.byteLength(JSON.stringify(result), 'utf8') <= maxBytes) {
+      return result
+    }
+    return { configurationCount: configs.length, namesTruncated: true }
+  }
+  return '[omitted: exceeds size limit]'
 }
 
 export function createSettingsRoutes(database: Database) {
@@ -335,26 +438,130 @@ const tableViewConfigurationsSchema = z.object({
           }, 400)
         }
         
-        await setContainerDefaults(database, validated as ContainerDefaults)
+        await withWriteTransaction(database, async (tx) => {
+          const previous = await readSystemSettingRaw<ContainerDefaults>(tx, 'container_defaults')
+          await setContainerDefaults(tx, validated as ContainerDefaults)
+          if (areSettingValuesEqual(previous, validated)) {
+            exemptCurrentRequestFromActivityGuard('Setting value unchanged')
+            return
+          }
+          await recordActivity(tx, {
+            action: 'setting.updated',
+            targetType: 'setting',
+            targetId: 'container_defaults',
+            targetLabel: 'container_defaults',
+            summary: {
+              key: 'container_defaults',
+              scope: 'system',
+              before: compactSettingSnapshot(previous),
+              after: compactSettingSnapshot(validated),
+            },
+            targets: [{ entityType: 'setting', entityId: 'container_defaults', relation: 'updated' }],
+          })
+        })
         clearSettingsCache(database, 'container_defaults')
         clearDefaultsCache(database)
         return c.json({ key, value: validated })
       }
       case 'pagination_settings': {
         const validated = paginationSettingsSchema.parse(actualBody)
-        await setPaginationSettings(database, validated as PaginationSettings, targetUserId ?? null)
+        const effectiveUserId = targetUserId ?? null
+        if (effectiveUserId === null) {
+          await withWriteTransaction(database, async (tx) => {
+            const previous = await readSystemSettingRaw<PaginationSettings>(tx, 'pagination_settings')
+            await setPaginationSettings(tx, validated as PaginationSettings, null)
+            const changes = diffScalarSettingFields(
+              previous as Record<string, unknown> | null,
+              validated,
+              ['defaultPageSize', 'maxPageSize'],
+            )
+            if (Object.keys(changes).length === 0) {
+              exemptCurrentRequestFromActivityGuard('Setting value unchanged')
+              return
+            }
+            await recordActivity(tx, {
+              action: 'setting.updated',
+              targetType: 'setting',
+              targetId: 'pagination_settings',
+              targetLabel: 'pagination_settings',
+              summary: {
+                key: 'pagination_settings',
+                scope: 'system',
+                changes,
+                before: previous,
+                after: validated,
+              },
+              targets: [{ entityType: 'setting', entityId: 'pagination_settings', relation: 'updated' }],
+            })
+          })
+        } else {
+          await setPaginationSettings(database, validated as PaginationSettings, effectiveUserId)
+          exemptCurrentRequestFromActivityGuard('Personal pagination preference write')
+        }
         clearSettingsCache(database, 'pagination_settings', targetUserId)
         return c.json({ key, value: validated, userId: targetUserId })
       }
       case 'password_requirements': {
         const validated = passwordRequirementsSchema.parse(actualBody)
-        await setPasswordRequirements(database, validated as PasswordRequirements)
+        await withWriteTransaction(database, async (tx) => {
+          const previous = await readSystemSettingRaw<PasswordRequirements>(tx, 'password_requirements')
+          await setPasswordRequirements(tx, validated as PasswordRequirements)
+          const changes = diffScalarSettingFields(
+            previous as Record<string, unknown> | null,
+            validated,
+            ['minLength'],
+          )
+          if (Object.keys(changes).length === 0) {
+            exemptCurrentRequestFromActivityGuard('Setting value unchanged')
+            return
+          }
+          await recordActivity(tx, {
+            action: 'setting.updated',
+            targetType: 'setting',
+            targetId: 'password_requirements',
+            targetLabel: 'password_requirements',
+            summary: {
+              key: 'password_requirements',
+              scope: 'system',
+              changes,
+              before: previous,
+              after: validated,
+            },
+            targets: [{ entityType: 'setting', entityId: 'password_requirements', relation: 'updated' }],
+          })
+        })
         clearSettingsCache(database, 'password_requirements')
         return c.json({ key, value: validated })
       }
       case 'session_settings': {
         const validated = sessionSettingsSchema.parse(actualBody)
-        await setSessionSettings(database, validated as SessionSettings)
+        await withWriteTransaction(database, async (tx) => {
+          const previous = await readSystemSettingRaw<SessionSettings>(tx, 'session_settings')
+          await setSessionSettings(tx, validated as SessionSettings)
+          const changes = diffScalarSettingFields(
+            previous as Record<string, unknown> | null,
+            validated,
+            ['maxAgeSeconds'],
+          )
+          if (Object.keys(changes).length === 0) {
+            exemptCurrentRequestFromActivityGuard('Setting value unchanged')
+            return
+          }
+          await recordActivity(tx, {
+            action: 'setting.updated',
+            targetType: 'setting',
+            targetId: 'session_settings',
+            targetLabel: 'session_settings',
+            summary: {
+              key: 'session_settings',
+              scope: 'system',
+              changes,
+              before: previous,
+              after: validated,
+            },
+            targets: [{ entityType: 'setting', entityId: 'session_settings', relation: 'updated' }],
+          })
+        })
         clearSettingsCache(database, 'session_settings')
         return c.json({ key, value: validated })
       }
@@ -369,7 +576,30 @@ const tableViewConfigurationsSchema = z.object({
             'PUBLIC_ORIGIN must be configured in production before enabling Connected apps',
           )
         }
-        await setConnectedAppsSettings(database, validated as ConnectedAppsSettings)
+        await withWriteTransaction(database, async (tx) => {
+          const previousRaw = await readSystemSettingRaw<ConnectedAppsSettings>(tx, 'connected_apps')
+          const previous: ConnectedAppsSettings = { enabled: previousRaw?.enabled === true }
+          await setConnectedAppsSettings(tx, validated as ConnectedAppsSettings)
+          const changes = diffScalarSettingFields(previous, validated, ['enabled'])
+          if (Object.keys(changes).length === 0) {
+            exemptCurrentRequestFromActivityGuard('Setting value unchanged')
+            return
+          }
+          await recordActivity(tx, {
+            action: 'setting.updated',
+            targetType: 'setting',
+            targetId: 'connected_apps',
+            targetLabel: 'connected_apps',
+            summary: {
+              key: 'connected_apps',
+              scope: 'system',
+              changes,
+              before: previous,
+              after: validated,
+            },
+            targets: [{ entityType: 'setting', entityId: 'connected_apps', relation: 'updated' }],
+          })
+        })
         clearSettingsCache(database, 'connected_apps')
         logInfo('Connected apps setting updated', {
           userId,
@@ -380,19 +610,91 @@ const tableViewConfigurationsSchema = z.object({
       }
       case 'export_configurations': {
         const validated = exportConfigurationsSchema.parse(actualBody)
-        await setExportConfigurations(database, validated as ExportConfigurations, targetUserId ?? null)
+        const effectiveUserId = targetUserId ?? null
+        if (effectiveUserId === null) {
+          await withWriteTransaction(database, async (tx) => {
+            const previous = await readSystemSettingRaw<ExportConfigurations>(tx, 'export_configurations')
+            await setExportConfigurations(tx, validated as ExportConfigurations, null)
+            if (areSettingValuesEqual(previous, validated)) {
+              exemptCurrentRequestFromActivityGuard('Setting value unchanged')
+              return
+            }
+            await recordActivity(tx, {
+              action: 'setting.updated',
+              targetType: 'setting',
+              targetId: 'export_configurations',
+              targetLabel: 'export_configurations',
+              summary: {
+                key: 'export_configurations',
+                scope: 'shared',
+                before: compactSettingSnapshot(previous),
+                after: compactSettingSnapshot(validated),
+              },
+              targets: [{ entityType: 'setting', entityId: 'export_configurations', relation: 'updated' }],
+            })
+          })
+        } else {
+          await setExportConfigurations(database, validated as ExportConfigurations, effectiveUserId)
+          exemptCurrentRequestFromActivityGuard('Personal export configuration write')
+        }
         clearSettingsCache(database, 'export_configurations', targetUserId)
         return c.json({ key, value: validated, userId: targetUserId })
       }
       case 'scanner_configurations': {
         const validated = scannerConfigurationsSchema.parse(actualBody)
-        await setScannerConfigurations(database, validated as ScannerConfigurations, targetUserId ?? null)
+        const effectiveUserId = targetUserId ?? null
+        if (effectiveUserId === null) {
+          await withWriteTransaction(database, async (tx) => {
+            const previous = await readSystemSettingRaw<ScannerConfigurations>(tx, 'scanner_configurations')
+            await setScannerConfigurations(tx, validated as ScannerConfigurations, null)
+            if (areSettingValuesEqual(previous, validated)) {
+              exemptCurrentRequestFromActivityGuard('Setting value unchanged')
+              return
+            }
+            await recordActivity(tx, {
+              action: 'setting.updated',
+              targetType: 'setting',
+              targetId: 'scanner_configurations',
+              targetLabel: 'scanner_configurations',
+              summary: {
+                key: 'scanner_configurations',
+                scope: 'shared',
+                before: compactSettingSnapshot(previous),
+                after: compactSettingSnapshot(validated),
+              },
+              targets: [{ entityType: 'setting', entityId: 'scanner_configurations', relation: 'updated' }],
+            })
+          })
+        } else {
+          await setScannerConfigurations(database, validated as ScannerConfigurations, effectiveUserId)
+          exemptCurrentRequestFromActivityGuard('Personal scanner configuration write')
+        }
         clearSettingsCache(database, 'scanner_configurations', targetUserId)
         return c.json({ key, value: validated, userId: targetUserId })
       }
       case 'table_view_configurations': {
         const validated = tableViewConfigurationsSchema.parse(actualBody)
-        await setTableViewConfigurations(database, validated as TableViewConfigurations)
+        await withWriteTransaction(database, async (tx) => {
+          const previous = await readSystemSettingRaw<TableViewConfigurations>(tx, 'table_view_configurations')
+          await setTableViewConfigurations(tx, validated as TableViewConfigurations)
+          if (areSettingValuesEqual(previous, validated)) {
+            exemptCurrentRequestFromActivityGuard('Setting value unchanged')
+            return
+          }
+          await recordActivity(tx, {
+            action: 'setting.updated',
+            targetType: 'setting',
+            targetId: 'table_view_configurations',
+            targetLabel: 'table_view_configurations',
+            summary: {
+              key: 'table_view_configurations',
+              scope: 'shared',
+              before: compactSettingSnapshot(previous),
+              after: compactSettingSnapshot(validated),
+            },
+            targets: [{ entityType: 'setting', entityId: 'table_view_configurations', relation: 'updated' }],
+          })
+        })
         clearSettingsCache(database, 'table_view_configurations')
         return c.json({ key, value: validated })
       }
@@ -611,10 +913,38 @@ const containerTypeSchema = z.enum(['paper', 'cryovial_tube', 'micronix_tube', '
         return c.json({ error: 'Unit not found' }, 404)
       }
 
-      await database.insert(containerTypeUnit).values({
-        containerType: containerType as any,
-        unitId,
-      }).onConflictDoNothing()
+      await withWriteTransaction(database, async (tx) => {
+        const inserted = await tx
+          .insert(containerTypeUnit)
+          .values({
+            containerType: containerType as any,
+            unitId,
+          })
+          .onConflictDoNothing()
+          .returning()
+
+        if (inserted.length === 0) {
+          exemptCurrentRequestFromActivityGuard('Container type unit already allowed')
+          return
+        }
+
+        const settingTargetId = `container_type_unit:${containerType}:${unitId}`
+        await recordActivity(tx, {
+          action: 'container_type_unit.added',
+          targetType: 'setting',
+          targetId: settingTargetId,
+          targetLabel: `${containerType} / ${unitRecord.symbol}`,
+          summary: {
+            containerType,
+            unitId,
+            unitSymbol: unitRecord.symbol,
+          },
+          targets: [
+            { entityType: 'setting', entityId: settingTargetId, relation: 'created' },
+            { entityType: 'unit', entityId: unitId, relation: 'affected' },
+          ],
+        })
+      })
 
       return c.json({ success: true, unitId })
     } catch (error) {
@@ -636,15 +966,39 @@ const containerTypeSchema = z.enum(['paper', 'cryovial_tube', 'micronix_tube', '
         return c.json({ error: 'Invalid unit ID' }, 400)
       }
 
-      const deleted = await database
-        .delete(containerTypeUnit)
-        .where(
-          and(
-            eq(containerTypeUnit.containerType, containerType as any),
-            eq(containerTypeUnit.unitId, unitId)
+      const deleted = await withWriteTransaction(database, async (tx) => {
+        const unitRecord = await tx.select({ symbol: unit.symbol }).from(unit).where(eq(unit.id, unitId)).get()
+        const rows = await tx
+          .delete(containerTypeUnit)
+          .where(
+            and(
+              eq(containerTypeUnit.containerType, containerType as any),
+              eq(containerTypeUnit.unitId, unitId),
+            ),
           )
-        )
-        .returning()
+          .returning()
+
+        if (rows.length > 0) {
+          const settingTargetId = `container_type_unit:${containerType}:${unitId}`
+          await recordActivity(tx, {
+            action: 'container_type_unit.removed',
+            targetType: 'setting',
+            targetId: settingTargetId,
+            targetLabel: unitRecord ? `${containerType} / ${unitRecord.symbol}` : `${containerType} / ${unitId}`,
+            summary: {
+              containerType,
+              unitId,
+              ...(unitRecord ? { unitSymbol: unitRecord.symbol } : {}),
+            },
+            targets: [
+              { entityType: 'setting', entityId: settingTargetId, relation: 'deleted' },
+              { entityType: 'unit', entityId: unitId, relation: 'affected' },
+            ],
+          })
+        }
+
+        return rows
+      })
 
       if (deleted.length === 0) {
         return c.json({ error: 'Unit association not found' }, 404)

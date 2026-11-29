@@ -54,6 +54,7 @@ import { setupTestDatabase, cleanupTestDatabase } from '../helpers/db-setup'
 import { setRequestDatabase } from '../../lib/db-context'
 import { utcNow } from '../../lib/datetime'
 import { Hono } from 'hono'
+import { activityGuardMiddleware } from '../../lib/activity/guard'
 
 describe('Record authorship across write paths (#164)', () => {
   let ctx: AuthenticatedRouteTestContext
@@ -79,7 +80,7 @@ describe('Record authorship across write paths (#164)', () => {
         app.route('/api/containers', createContainersRoutes(db))
         app.route('/api/collections', createCollectionsRoutes(db))
         app.route('/api/locations', createLocationsRoutes(db, sqlite))
-        app.route('/api/controls', createControlsRoutes(db))
+        app.route('/api/blood-controls', createControlsRoutes(db))
         app.route('/api/derivations', createDerivationsRoutes(db))
         app.route('/api/imports', createImportsRoutes(db))
       },
@@ -282,7 +283,7 @@ describe('Record authorship across write paths (#164)', () => {
     const plate = await createTestMicronixPlate(ctx.db, { name: 'CTRL-PLATE-1', locationId })
 
     // 1. create-with-specimens
-    const res1 = await ctx.request('/api/controls/batches/create-with-specimens', {
+    const res1 = await ctx.request('/api/blood-controls/batches/create-with-specimens', {
       method: 'POST',
       cookie: ctx.cookies.editor,
       json: {
@@ -325,7 +326,7 @@ describe('Record authorship across write paths (#164)', () => {
     expect(contRow1?.updatedBy).toBe(otherUserId)
 
     // 2. add-specimens-bulk on existing batch
-    const res2 = await ctx.request(`/api/controls/batches/${body1.batch.id}/specimens/bulk`, {
+    const res2 = await ctx.request(`/api/blood-controls/batches/${body1.batch.id}/specimens/bulk`, {
       method: 'POST',
       cookie: ctx.cookies.editor,
       json: {
@@ -360,7 +361,7 @@ describe('Record authorship across write paths (#164)', () => {
     expect(contRow2?.updatedBy).toBe(otherUserId)
 
     // 3. create-many-with-specimens
-    const res3 = await ctx.request('/api/controls/batches/create-many-with-specimens', {
+    const res3 = await ctx.request('/api/blood-controls/batches/create-many-with-specimens', {
       method: 'POST',
       cookie: ctx.cookies.editor,
       json: {
@@ -708,7 +709,7 @@ describe('Record authorship across write paths (#164)', () => {
     expect(pathRes.location.updatedBy).toBe(otherUserId)
 
     // Control definitions & batches: POST /controls, POST /controls/definitions/bulk, PATCH /controls/:id, POST /controls/:id/batches, PATCH /controls/batches/:id
-    const ctrlRes = await ctx.request('/api/controls', {
+    const ctrlRes = await ctx.request('/api/blood-controls', {
       method: 'POST',
       cookie: ctx.cookies.editor,
       json: {
@@ -721,14 +722,14 @@ describe('Record authorship across write paths (#164)', () => {
     const defId = ((await ctrlRes.json()) as { control: { id: number } }).control.id
     expect((await ctx.db.select().from(controlDefinition).where(eq(controlDefinition.id, defId)).get())?.createdBy).toBe(otherUserId)
 
-    const patchDefRes = await ctx.request(`/api/controls/${defId}`, {
+    const patchDefRes = await ctx.request(`/api/blood-controls/${defId}`, {
       method: 'PATCH',
       json: { name: '3D7 500p/uL Renamed' },
     })
     expect(patchDefRes.status).toBe(200)
     expect((await ctx.db.select().from(controlDefinition).where(eq(controlDefinition.id, defId)).get())?.updatedBy).toBe(actorId)
 
-    const batchRes = await ctx.request(`/api/controls/${defId}/batches`, {
+    const batchRes = await ctx.request(`/api/blood-controls/${defId}/batches`, {
       method: 'POST',
       cookie: ctx.cookies.editor,
       json: { name: 'BATCH-EMPTY-1', productionDate: '2026-03-01' },
@@ -737,7 +738,7 @@ describe('Record authorship across write paths (#164)', () => {
     const batchId = ((await batchRes.json()) as { batch: { id: number } }).batch.id
     expect((await ctx.db.select().from(controlBatch).where(eq(controlBatch.id, batchId)).get())?.createdBy).toBe(otherUserId)
 
-    const patchBatchRes = await ctx.request(`/api/controls/batches/${batchId}`, {
+    const patchBatchRes = await ctx.request(`/api/blood-controls/batches/${batchId}`, {
       method: 'PATCH',
       json: { name: 'BATCH-EMPTY-1-RENAMED' },
     })
@@ -753,6 +754,7 @@ describe('Record authorship across write paths (#164)', () => {
         setRequestDatabase(c, setup.db)
         await next()
       })
+      app.use('*', activityGuardMiddleware())
       app.route('/api/setup', createSetupRoutes(setup.db))
       const res = await app.request('/api/setup/initialize', {
         method: 'POST',

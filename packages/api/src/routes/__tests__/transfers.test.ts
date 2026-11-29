@@ -29,6 +29,7 @@ import {
 import { omitOnWireMiddleware } from '../../middleware/omit-on-wire'
 import { clearRateLimitStoreForTesting } from '../../middleware/rate-limit'
 import { requestContextMiddleware } from '../../middleware/request-context'
+import { activityGuardMiddleware } from '../../lib/activity/guard'
 import { createTransferRoutes } from '../transfers'
 import { createTestUser } from '../../__tests__/helpers/auth-helpers'
 import { cleanupTestDatabase, setupTestDatabase } from '../../__tests__/helpers/db-setup'
@@ -65,6 +66,7 @@ describe('Transfer links', () => {
       await next()
     })
     app.use('*', requestContextMiddleware())
+    app.use('*', activityGuardMiddleware())
     app.use('*', omitOnWireMiddleware)
     app.onError((err, c) => handleRouteError(err, c))
     app.route(

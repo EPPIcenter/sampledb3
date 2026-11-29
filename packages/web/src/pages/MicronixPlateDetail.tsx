@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom'
 import EntityBreadcrumbs from '../components/EntityBreadcrumbs'
 import RecordAuthorship from '../components/RecordAuthorship'
+import RecordHistoryPanel from '../components/RecordHistoryPanel'
 import CollectionGrid from '../components/CollectionGrid'
 import CollectionTableWithExport from '../components/CollectionTableWithExport'
 import { useMicronixPlate } from '../hooks/useCollections'
@@ -401,6 +402,12 @@ export default function MicronixPlateDetail() {
             />
           )}
         </div>
+        <RecordHistoryPanel
+          entityType="micronix_plate"
+          entityId={plate.id}
+          variant="storage"
+          className="mt-6"
+        />
       </div>
       <CollectionDeleteDialog
         isOpen={showDeleteCollection}

@@ -139,7 +139,7 @@ export function dashboardPageMock(): MockApiOverrides {
       list: vi.fn().mockResolvedValue({ studies: [], pagination: { total: 0, totalPages: 0 } }),
       getSummaries: vi.fn().mockResolvedValue({ summaries: [] }),
     },
-    activityApi: { recent: vi.fn().mockResolvedValue({ activity: [] }) },
+    activityLogApi: { recent: vi.fn().mockResolvedValue({ events: [] }) },
     statisticsApi: { get: vi.fn().mockResolvedValue(null) },
     controlsApi: { list: vi.fn().mockResolvedValue({ controls: [] }) },
     qpcrExperimentsApi: { list: vi.fn().mockResolvedValue({ experiments: [] }) },

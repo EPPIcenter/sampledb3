@@ -1,18 +1,20 @@
 import { Link } from 'react-router-dom'
-import { SkeletonList } from '../../ui'
-import { parseDisplayDate } from '../../lib/date-utils'
+import type { ActivityCategoryWire, ActivityEventWire } from '@sampledb/contract/wire'
+import { Button, SectionMessage, SkeletonList, getQueryErrorMessage } from '../../ui'
+import { formatDate, formatDateTime, parseDisplayDate } from '../../lib/date-utils'
+import {
+  formatActivityActorSentence,
+  formatActivityCategoryLabel,
+  getActivityCategoryBadgeClass,
+  getActivityTargetUrl,
+} from '../../lib/activity-sentences'
 
-interface ActivityItem {
-  id: number
-  type: 'specimen' | 'study' | 'container' | 'subject' | 'control' | 'location'
-  timestamp: string
-  label?: string
-  context?: string
-}
-
-interface ActivityFeedProps {
-  activities: ActivityItem[]
+export interface ActivityFeedProps {
+  events: ActivityEventWire[]
+  trackingStartedAt?: string
   loading?: boolean
+  error?: unknown
+  onRetry?: () => void
 }
 
 function formatRelativeTime(timestamp: string): string {
@@ -31,108 +33,72 @@ function formatRelativeTime(timestamp: string): string {
   return date.toLocaleDateString()
 }
 
-function getActivityUrl(item: ActivityItem): string {
-  switch (item.type) {
-    case 'specimen':
-      return `/specimens/${item.id}`
-    case 'study':
-      return `/studies/${item.id}`
-    case 'container':
-      return `/containers/${item.id}`
-    case 'subject':
-      return `/subjects/${item.id}`
-    case 'control':
-      return `/blood-controls/${item.id}`
-    case 'location':
-      return `/locations/${item.id}`
-    default:
-      return '#'
-  }
-}
-
-function getActivityIcon(type: ActivityItem['type']) {
+function getCategoryIcon(category: ActivityCategoryWire) {
   const iconClass = 'w-4 h-4'
-  switch (type) {
-    case 'specimen':
+  switch (category) {
+    case 'import':
       return (
-        <svg className={iconClass} fill="none" stroke="currentColor" viewBox="0 0 24 24">
-          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19.428 15.428a2 2 0 00-1.022-.547l-2.387-.477a6 6 0 00-3.86.517l-.318.158a6 6 0 01-3.86.517L6.05 15.21a2 2 0 00-1.806.547M8 4h8l-1 1v5.172a2 2 0 00.586 1.414l5 5c1.26 1.26.367 3.414-1.415 3.414H4.828c-1.782 0-2.674-2.154-1.414-3.414l5-5A2 2 0 009 10.172V5L8 4z" />
+        <svg className={iconClass} fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+          <path
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            strokeWidth={2}
+            d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"
+          />
         </svg>
       )
-    case 'study':
+    case 'move':
       return (
-        <svg className={iconClass} fill="none" stroke="currentColor" viewBox="0 0 24 24">
-          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" />
+        <svg className={iconClass} fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+          <path
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            strokeWidth={2}
+            d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4"
+          />
         </svg>
       )
-    case 'container':
+    case 'delete':
       return (
-        <svg className={iconClass} fill="none" stroke="currentColor" viewBox="0 0 24 24">
-          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4" />
+        <svg className={iconClass} fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+          <path
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            strokeWidth={2}
+            d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"
+          />
         </svg>
       )
-    case 'subject':
+    case 'reference':
       return (
-        <svg className={iconClass} fill="none" stroke="currentColor" viewBox="0 0 24 24">
-          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
-        </svg>
-      )
-    case 'control':
-      return (
-        <svg className={iconClass} fill="none" stroke="currentColor" viewBox="0 0 24 24">
-          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
-        </svg>
-      )
-    case 'location':
-      return (
-        <svg className={iconClass} fill="none" stroke="currentColor" viewBox="0 0 24 24">
-          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z" />
-          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 11a3 3 0 11-6 0 3 3 0 016 0z" />
+        <svg className={iconClass} fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+          <path
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            strokeWidth={2}
+            d="M4 7v10c0 2.21 3.582 4 8 4s8-1.79 8-4V7M4 7c0 2.21 3.582 4 8 4s8-1.79 8-4M4 7c0-2.21 3.582-4 8-4s8 1.79 8 4"
+          />
         </svg>
       )
     default:
-      return null
+      return (
+        <svg className={iconClass} fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+          <path
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            strokeWidth={2}
+            d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"
+          />
+        </svg>
+      )
   }
 }
 
-/** Fallback display label when API provides none - never exposes database IDs */
-function getActivityFallbackLabel(type: ActivityItem['type']): string {
-  const fallbacks: Record<ActivityItem['type'], string> = {
-    specimen: 'Specimen',
-    study: 'Study',
-    container: 'Container',
-    subject: 'Subject',
-    control: 'Control',
-    location: 'Location',
-  }
-  return fallbacks[type] ?? 'Item' // eslint-disable-line @typescript-eslint/no-unnecessary-condition
-}
-
-/* Dashboard palette: muted badge colors that fit the lab theme */
-function getActivityBadgeColor(type: ActivityItem['type']): string {
-  switch (type) {
-    case 'specimen':
-      return 'bg-emerald-50 text-emerald-700'
-    case 'study':
-      return 'bg-app-accent-muted text-app-accent-hover'
-    case 'container':
-      return 'bg-amber-50 text-amber-700'
-    case 'subject':
-      return 'bg-violet-50 text-violet-700'
-    case 'control':
-      return 'bg-rose-50 text-rose-700'
-    case 'location':
-      return 'bg-indigo-50 text-indigo-700'
-    default:
-      return 'bg-slate-100 text-slate-700'
-  }
-}
-
-function groupActivitiesByDate(activities: ActivityItem[]): {
-  today: ActivityItem[]
-  yesterday: ActivityItem[]
-  thisWeek: ActivityItem[]
-  older: ActivityItem[]
+function groupEventsByDate(events: ActivityEventWire[]): {
+  today: ActivityEventWire[]
+  yesterday: ActivityEventWire[]
+  thisWeek: ActivityEventWire[]
+  older: ActivityEventWire[]
 } {
   const now = new Date()
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate())
@@ -142,94 +108,193 @@ function groupActivitiesByDate(activities: ActivityItem[]): {
   weekAgo.setDate(weekAgo.getDate() - 7)
 
   const grouped = {
-    today: [] as ActivityItem[],
-    yesterday: [] as ActivityItem[],
-    thisWeek: [] as ActivityItem[],
-    older: [] as ActivityItem[],
+    today: [] as ActivityEventWire[],
+    yesterday: [] as ActivityEventWire[],
+    thisWeek: [] as ActivityEventWire[],
+    older: [] as ActivityEventWire[],
   }
 
-  activities.forEach((activity) => {
-    const activityDate = parseDisplayDate(activity.timestamp)
-    if (activityDate >= today) {
-      grouped.today.push(activity)
-    } else if (activityDate >= yesterday) {
-      grouped.yesterday.push(activity)
-    } else if (activityDate >= weekAgo) {
-      grouped.thisWeek.push(activity)
+  events.forEach((event) => {
+    const eventDate = parseDisplayDate(event.occurredAt)
+    if (eventDate >= today) {
+      grouped.today.push(event)
+    } else if (eventDate >= yesterday) {
+      grouped.yesterday.push(event)
+    } else if (eventDate >= weekAgo) {
+      grouped.thisWeek.push(event)
     } else {
-      grouped.older.push(activity)
+      grouped.older.push(event)
     }
   })
 
   return grouped
 }
 
-function renderActivityGroup(title: string, activities: ActivityItem[]) {
-  if (activities.length === 0) return null
+function renderEventCardContent(event: ActivityEventWire) {
+  const headline = formatActivityActorSentence(event)
+  const relativeTime = formatRelativeTime(event.occurredAt)
+  const fullDateTime = formatDateTime(event.occurredAt)
 
   return (
-    <div className="mb-4">
-      <h3 className="text-xs font-semibold text-[rgb(var(--app-text-muted))] uppercase tracking-wider mb-2">{title}</h3>
-      <div className="space-y-2">
-        {activities.map((item, index) => (
-          <Link
-            key={`${item.type}-${item.id}-${index}`}
-            to={getActivityUrl(item)}
-            className="block p-3 border border-[rgb(var(--app-border))] rounded-lg hover:border-[rgb(var(--app-accent)/0.4)] hover:bg-[rgb(var(--app-surface))] transition-all duration-200"
-            aria-label={item.label || getActivityFallbackLabel(item.type)}
-          >
-            <div className="flex items-start gap-3">
-              <div className={`flex-shrink-0 p-1.5 rounded-lg ${getActivityBadgeColor(item.type)}`}>
-                {getActivityIcon(item.type)}
-              </div>
-              <div className="flex-1 min-w-0">
-                <div className="flex items-center gap-2 mb-1">
-                  <span className={`px-2 py-0.5 text-xs font-medium rounded ${getActivityBadgeColor(item.type)}`}>
-                    {item.type}
-                  </span>
-                  <span className="font-medium text-[rgb(var(--app-text))] truncate">
-                    {item.label || getActivityFallbackLabel(item.type)}
-                  </span>
-                </div>
-                {item.context && (
-                  <p className="text-sm text-[rgb(var(--app-text-muted))] truncate">{item.context}</p>
-                )}
-              </div>
-              <span className="text-xs text-[rgb(var(--app-text-muted))] flex-shrink-0 whitespace-nowrap">
-                {formatRelativeTime(item.timestamp)}
+    <div className="flex items-start gap-3">
+      <div className={`flex-shrink-0 p-1.5 rounded-lg ${getActivityCategoryBadgeClass(event.category)}`}>
+        {getCategoryIcon(event.category)}
+      </div>
+      <div className="flex-1 min-w-0">
+        <p className="text-sm font-medium text-[rgb(var(--app-text))] break-words">
+          {headline}
+        </p>
+        <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[rgb(var(--app-text-muted))]">
+          <span className={`px-1.5 py-0.5 text-[11px] font-medium rounded ${getActivityCategoryBadgeClass(event.category)}`}>
+            {formatActivityCategoryLabel(event.category)}
+          </span>
+          {event.connectedApp?.name && (
+            <>
+              <span aria-hidden="true">·</span>
+              <span
+                className="inline-flex items-center px-1.5 py-0.5 rounded text-[11px] font-medium border"
+                style={{
+                  borderColor: 'rgb(var(--app-accent) / 0.35)',
+                  backgroundColor: 'rgb(var(--app-accent-muted))',
+                  color: 'rgb(var(--app-accent))',
+                }}
+              >
+                via {event.connectedApp.name}
               </span>
+            </>
+          )}
+          {event.outcome !== 'succeeded' && (
+            <span
+              className="inline-flex items-center px-1.5 py-0.5 rounded text-[11px] font-medium border capitalize"
+              style={{
+                borderColor: 'rgb(var(--app-border))',
+                backgroundColor: 'rgb(var(--app-surface))',
+                color: 'rgb(var(--app-text-muted))',
+              }}
+            >
+              {event.outcome}
+            </span>
+          )}
+          {event.redactedAt && (
+            <span className="text-[11px] italic">Text redacted</span>
+          )}
+        </div>
+      </div>
+      <time
+        dateTime={event.occurredAt}
+        title={fullDateTime}
+        className="text-xs text-[rgb(var(--app-text-muted))] flex-shrink-0 whitespace-nowrap"
+      >
+        {relativeTime}
+      </time>
+    </div>
+  )
+}
+
+function renderActivityGroup(title: string, events: ActivityEventWire[]) {
+  if (events.length === 0) return null
+
+  return (
+    <div className="mb-4 last:mb-0">
+      <h3 className="text-xs font-semibold text-[rgb(var(--app-text-muted))] uppercase tracking-wider mb-2">
+        {title}
+      </h3>
+      <div className="space-y-2">
+        {events.map((event) => {
+          const targetUrl = getActivityTargetUrl(event)
+          const itemClasses =
+            'block p-3 border border-[rgb(var(--app-border))] rounded-lg transition-all duration-200'
+          if (targetUrl) {
+            return (
+              <Link
+                key={event.id}
+                to={targetUrl}
+                className={`${itemClasses} hover:border-[rgb(var(--app-accent)/0.4)] hover:bg-[rgb(var(--app-surface))]`}
+              >
+                {renderEventCardContent(event)}
+              </Link>
+            )
+          }
+          return (
+            <div key={event.id} className={itemClasses}>
+              {renderEventCardContent(event)}
             </div>
-          </Link>
-        ))}
+          )
+        })}
       </div>
     </div>
   )
 }
 
-export default function ActivityFeed({ activities, loading }: ActivityFeedProps) {
+function CardHeader() {
+  return (
+    <div className="flex items-center justify-between mb-4">
+      <h2 id="recent-activity-title" className="dashboard-section-title">
+        Recent Activity
+      </h2>
+      <Link to="/activity" className="dashboard-link text-sm">
+        View all →
+      </Link>
+    </div>
+  )
+}
+
+export default function ActivityFeed({
+  events,
+  trackingStartedAt,
+  loading,
+  error,
+  onRetry,
+}: ActivityFeedProps) {
   if (loading) {
     return (
       <section className="dashboard-card p-6" aria-labelledby="recent-activity-title">
-        <h2 id="recent-activity-title" className="dashboard-section-title mb-4">Recent Activity</h2>
+        <CardHeader />
         <SkeletonList count={5} itemHeight="h-16" />
       </section>
     )
   }
 
-  if (activities.length === 0) {
+  if (error) {
     return (
       <section className="dashboard-card p-6" aria-labelledby="recent-activity-title">
-        <h2 id="recent-activity-title" className="dashboard-section-title mb-4">Recent Activity</h2>
-        <div className="text-center py-8 text-[rgb(var(--app-text-muted))]">No recent activity</div>
+        <CardHeader />
+        <div className="py-4 text-center space-y-3">
+          <SectionMessage
+            message={getQueryErrorMessage(error, 'Failed to load recent activity')}
+            variant="error"
+          />
+          {onRetry && (
+            <Button variant="secondary" onClick={onRetry}>
+              Retry
+            </Button>
+          )}
+        </div>
       </section>
     )
   }
 
-  const grouped = groupActivitiesByDate(activities)
+  if (events.length === 0) {
+    return (
+      <section className="dashboard-card p-6" aria-labelledby="recent-activity-title">
+        <CardHeader />
+        <div className="text-center py-8 space-y-1">
+          <p className="text-[rgb(var(--app-text-muted))]">No recent activity</p>
+          {trackingStartedAt && (
+            <p className="text-xs text-[rgb(var(--app-text-muted))]">
+              Activity before {formatDate(trackingStartedAt, 'short')} isn&apos;t recorded.
+            </p>
+          )}
+        </div>
+      </section>
+    )
+  }
+
+  const grouped = groupEventsByDate(events)
 
   return (
     <section className="dashboard-card p-6" aria-labelledby="recent-activity-title">
-      <h2 id="recent-activity-title" className="dashboard-section-title mb-4">Recent Activity</h2>
+      <CardHeader />
       <div className="space-y-4">
         {renderActivityGroup('Today', grouped.today)}
         {renderActivityGroup('Yesterday', grouped.yesterday)}
@@ -239,4 +304,3 @@ export default function ActivityFeed({ activities, loading }: ActivityFeedProps)
     </section>
   )
 }
-

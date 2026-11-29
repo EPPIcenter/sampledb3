@@ -119,11 +119,15 @@ export const derivationsApi = {
     api.patch<{ derivation: Derivation }>(`/derivations/derivations/${id}`, patch),
   delete: (id: number) =>
     api.delete<{ message: string }>(`/derivations/derivations/${id}`),
-  importCsv: (csv: string, options?: { dryRun?: boolean; settings?: BulkDerivationSettings }) =>
+  importCsv: (
+    csv: string,
+    options?: { dryRun?: boolean; settings?: BulkDerivationSettings; fileName?: string },
+  ) =>
     api.post<{ rows: DerivationCsvImportResultRow[] }>('/imports/derivations-csv', {
       csv,
       dryRun: options?.dryRun,
       settings: options?.settings,
+      ...(options?.fileName ? { fileName: options.fileName } : {}),
     }),
   validateCsv: (csv: string, settings?: BulkDerivationSettings) =>
     api.post<ValidationResult>('/imports/derivations-csv/validate', {

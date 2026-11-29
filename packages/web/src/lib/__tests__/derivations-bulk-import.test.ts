@@ -1,11 +1,16 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import {
   deriveMissingCollections,
+  derivationsBulkReducer,
+  fileLoadedEvent,
   getRequiredAndOptionalColumns,
+  importDerivationsCsv,
+  initialDerivationsBulkState,
   parseCsvPreview,
   parseFullCsv,
   resolveTemplateParentType,
   serializeToCsv,
+  type DerivationsBulkGateway,
 } from '../derivations-bulk-import'
 import type { ValidationResult } from '../api/derivations'
 import type { BulkDerivationSettings } from '../api/derivations'
@@ -189,5 +194,26 @@ describe('getRequiredAndOptionalColumns', () => {
 
     const without = getRequiredAndOptionalColumns('control_batch', 'paper', emptySettings)
     expect(without.optional).toEqual(expect.arrayContaining(['quantity', 'unit_symbol']))
+  })
+})
+
+describe('derivations bulk import fileName forwarding (Spec 2)', () => {
+  it('stores base fileName in reducer state and forwards it to gateway.importCsv', async () => {
+    const loaded = derivationsBulkReducer(
+      initialDerivationsBulkState(),
+      fileLoadedEvent('a,b\n1,2', '/Users/alice/dna-derivations.csv'),
+    )
+    expect(loaded.fileName).toBe('dna-derivations.csv')
+
+    const cleared = derivationsBulkReducer(loaded, { type: 'FILE_CLEARED' })
+    expect(cleared.fileName).toBeUndefined()
+
+    const importCsv = vi.fn().mockResolvedValue({ rows: [] })
+    const gateway: DerivationsBulkGateway = {
+      validateCsv: vi.fn(),
+      importCsv,
+    }
+    await importDerivationsCsv(gateway, loaded.csvContent, emptySettings, loaded.fileName)
+    expect(importCsv).toHaveBeenCalledWith(loaded.csvContent, emptySettings, 'dna-derivations.csv')
   })
 })

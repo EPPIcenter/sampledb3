@@ -40,7 +40,7 @@ Metrics sit in three groups:
 
 **Recent Studies** lists studies with title, short code, lead person, subject and specimen counts, and last update. Click a row to open the study.
 
-**Recent Activity** lists recent creates and updates for specimens, studies, containers, subjects, control batches, and locations.
+**Recent Activity** lists recent grouped Activity events with who acted and any Connected app badge. Click **View all** to open the full [Activity](/docs/guides/features/activity/) page.
 
 ## System Insights
 
@@ -54,7 +54,7 @@ If the instance has control definitions or batches, a **Blood Controls** summary
 
 The left sidebar is the main navigation. Labels match these groups:
 
-- **Dashboard**, **Studies**, **Specimens**, **Locations**, **Collections**, **Blood Controls**, **qPCR Experiments**
+- **Dashboard**, **Activity**, **Studies**, **Specimens**, **Locations**, **Collections**, **Blood Controls**, **qPCR Experiments**
 - **Import**, **Export** (**Multi-Study Export**, **Micronix Barcode Export**)
 - **Move Containers** (**Move Micronix Tubes**, **Move Cryovial Tubes**, **Move Papers**), **Move Collections**, **Validate Plate Scan**, **Derivations**
 - **Statistics**

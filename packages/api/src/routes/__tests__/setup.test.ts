@@ -4,6 +4,7 @@ import { setupTestDatabase, cleanupTestDatabase } from '../../__tests__/helpers/
 import type { Database } from '../../db/client'
 import type { Database as SQLiteDatabase } from 'bun:sqlite'
 import { createSetupRoutes } from '../setup'
+import { activityGuardMiddleware } from '../../lib/activity/guard'
 import { handleRouteError } from '../../lib/error-handler'
 import { utcNow } from '../../lib/datetime'
 import { users, unit, specimenType, storageType, location, containerTypeUnit, specimenTypeContainerType } from '../../db/schema'
@@ -20,6 +21,7 @@ describe('Setup Route', () => {
       c.set('db', testDb)
       return next()
     })
+    app.use('*', activityGuardMiddleware())
     app.onError((err, c) => handleRouteError(err, c))
     app.route('/setup', setupRoutes)
     return app

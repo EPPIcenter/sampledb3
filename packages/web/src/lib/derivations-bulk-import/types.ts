@@ -18,6 +18,7 @@ export interface MissingDerivationCollection {
 export interface DerivationsBulkState {
   step: DerivationsBulkStep
   csvContent: string
+  fileName?: string
   reviewHeaders: string[]
   reviewRows: Record<string, string>[]
   /** Spreadsheet row of each review row (header is row 1); the API's row index points into this. */
@@ -29,7 +30,7 @@ export interface DerivationsBulkState {
 }
 
 export type DerivationsBulkEvent =
-  | { type: 'FILE_LOADED'; csvContent: string }
+  | { type: 'FILE_LOADED'; csvContent: string; fileName?: string }
   | { type: 'FILE_CLEARED' }
   | { type: 'ERROR'; message: string }
   | { type: 'ERROR_CLEARED' }
@@ -41,5 +42,9 @@ export type DerivationsBulkEvent =
 
 export interface DerivationsBulkGateway {
   validateCsv(csvContent: string, settings: BulkDerivationSettings): Promise<ValidationResult>
-  importCsv(csvContent: string, settings: BulkDerivationSettings): Promise<{ rows: DerivationCsvImportResultRow[] }>
+  importCsv(
+    csvContent: string,
+    settings: BulkDerivationSettings,
+    fileName?: string,
+  ): Promise<{ rows: DerivationCsvImportResultRow[] }>
 }

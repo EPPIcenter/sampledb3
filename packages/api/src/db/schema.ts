@@ -701,3 +701,49 @@ export const transfers = sqliteTable('transfers', {
   userIdIdx: index('transfers_user_id_idx').on(table.userId),
   connectedAppIdIdx: index('transfers_connected_app_id_idx').on(table.connectedAppId),
 }))
+
+// Activity log: one row per logical action (data mutations, imports, moves, deletes, reference data,
+// security, settings, Connected app events). Written in the same transaction as the change.
+// connected_app_id intentionally has no FK so pruning expired Connected apps does not fail or clear history.
+export const activityEvents = sqliteTable('activity_events', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  occurredAt: text('occurred_at').notNull().default(sql`current_timestamp`),
+  category: text('category').$type<
+    'data' | 'import' | 'move' | 'delete' | 'reference' | 'security' | 'settings' | 'connected_app'
+  >().notNull(),
+  action: text('action').notNull(),
+  outcome: text('outcome').$type<'succeeded' | 'partial' | 'failed' | 'denied'>().notNull().default('succeeded'),
+  actorType: text('actor_type').$type<'user' | 'system' | 'anonymous'>().notNull(),
+  actorUserId: integer('actor_user_id').references(() => users.id),
+  actorName: text('actor_name'),
+  actorRole: text('actor_role').$type<'admin' | 'member' | 'viewer'>(),
+  channel: text('channel').$type<'web' | 'mcp' | 'transfer' | 'system'>().notNull(),
+  connectedAppId: text('connected_app_id'),
+  connectedAppName: text('connected_app_name'),
+  targetType: text('target_type'),
+  targetId: text('target_id'),
+  targetLabel: text('target_label'),
+  requestId: text('request_id'),
+  summary: text('summary', { mode: 'json' }).$type<Record<string, unknown> | null>(),
+  redactedAt: text('redacted_at'),
+  redactedBy: integer('redacted_by').references(() => users.id),
+  count: integer('count').notNull().default(1),
+}, (table) => ({
+  occurredAtIdIdx: index('idx_activity_events_occurred_at_id').on(table.occurredAt, table.id),
+  actorOccurredIdx: index('idx_activity_events_actor_occurred').on(table.actorUserId, table.occurredAt),
+  categoryOccurredIdx: index('idx_activity_events_category_occurred').on(table.category, table.occurredAt),
+  actionOccurredIdx: index('idx_activity_events_action_occurred').on(table.action, table.occurredAt),
+  connectedAppIdx: index('idx_activity_events_connected_app').on(table.connectedAppId, table.id),
+  requestIdIdx: index('idx_activity_events_request_id').on(table.requestId),
+}))
+
+// Many-to-many links from each Activity event to every record it touched (backs per-record History).
+export const activityEventTargets = sqliteTable('activity_event_targets', {
+  eventId: integer('event_id').notNull().references(() => activityEvents.id, { onDelete: 'cascade' }),
+  entityType: text('entity_type').notNull(),
+  entityId: text('entity_id').notNull(),
+  relation: text('relation').notNull(),
+}, (table) => ({
+  pk: primaryKey({ columns: [table.entityType, table.entityId, table.eventId, table.relation] }),
+  eventIdIdx: index('idx_activity_event_targets_event_id').on(table.eventId),
+}))

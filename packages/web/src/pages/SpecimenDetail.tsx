@@ -3,6 +3,7 @@ import { useParams, Link, useNavigate, useSearchParams } from 'react-router-dom'
 import EntityBreadcrumbs from '../components/EntityBreadcrumbs'
 import AddContainerForSpecimenModal from '../components/AddContainerForSpecimenModal'
 import RecordAuthorship from '../components/RecordAuthorship'
+import RecordHistoryPanel from '../components/RecordHistoryPanel'
 import { getSpecimenTypeIcon, getContainerTypeIcon, getContainerTypeName } from '../lib/icons'
 import { useModifierHotkey, useHotkey } from '../hooks/useHotkey'
 import { useUser } from '../contexts/UserContext'
@@ -455,6 +456,8 @@ export default function SpecimenDetail() {
             )}
           </div>
         </div>
+
+        <RecordHistoryPanel entityType="specimen" entityId={specimen.id} className="mt-6" />
 
         <AddContainerForSpecimenModal
           isOpen={addContainerModalOpen}

@@ -27,6 +27,7 @@ import { findTubesUsingBarcode } from './identifier-resolution'
 import { checkGridPositionOccupancy } from './container-occupancy'
 import { CollectionPlanner } from './specimen-registration/collections'
 import { ConflictError, sqliteConstraintConflict, ValidationError } from './error-handler'
+import { exemptCurrentRequestFromActivityGuard, extractBaseFileName, withActivityScope } from './activity'
 
 /**
  * Map technical DB/constraint errors to messages that are clear for non-technical users.
@@ -905,7 +906,7 @@ export async function validateDerivationsCsv(
 export async function importDerivationsFromCsv(
   database: Database,
   text: string,
-  options: { dryRun?: boolean; settings?: BulkDerivationSettings; userId?: number } = {},
+  options: { dryRun?: boolean; settings?: BulkDerivationSettings; userId?: number; fileName?: string } = {},
 ): Promise<{ rows: DerivationCsvResultRow[] }> {
   const rows = parseCsv(text)
   const results: DerivationCsvResultRow[] = []
@@ -933,6 +934,7 @@ export async function importDerivationsFromCsv(
   }
 
   if (rows.length === 0) {
+    exemptCurrentRequestFromActivityGuard('Derivations CSV contained no rows')
     return { rows: results }
   }
 
@@ -947,31 +949,55 @@ export async function importDerivationsFromCsv(
 
     try {
       await withWriteTransaction(database, async (tx) => {
-        for (let i = 0; i < rows.length; i++) {
-          const row = rows[i]
-          try {
-            const executed = await executeDerivationCsvRow(tx, row, settings, createdInThisRun, {
-              userId: options.userId,
+        await withActivityScope(
+          tx,
+          { action: 'import.derivations_csv' },
+          async (scope) => {
+            let specimensCreated = 0
+            for (let i = 0; i < rows.length; i++) {
+              const row = rows[i]
+              try {
+                const executed = await executeDerivationCsvRow(tx, row, settings, createdInThisRun, {
+                  userId: options.userId,
+                })
+                if (executed.result.specimenCreated) {
+                  specimensCreated++
+                }
+                results.push({
+                  index: i,
+                  success: true,
+                  derivationId: executed.result.derivation.id,
+                  parentContainerId: executed.parentContainerId,
+                  childContainerId: executed.result.childContainer.id,
+                  warnings: executed.result.warnings.map(w => w.message),
+                  collectionStatus: executed.collectionStatus,
+                  derivationTypeName: executed.derivationTypeName,
+                  parentSummary: executed.parentSummary,
+                  childSummary: executed.childSummary,
+                })
+              } catch (error: unknown) {
+                // Track which row failed and throw to trigger rollback
+                failedRowIndex = i
+                transactionError = error
+                throw error
+              }
+            }
+
+            const derivationsCreated = results.length
+            const baseFileName = extractBaseFileName(options.fileName)
+            scope.setTarget({
+              targetType: null,
+              targetId: null,
+              targetLabel: baseFileName ?? `${derivationsCreated} derivation${derivationsCreated === 1 ? '' : 's'}`,
             })
-            results.push({
-              index: i,
-              success: true,
-              derivationId: executed.result.derivation.id,
-              parentContainerId: executed.parentContainerId,
-              childContainerId: executed.result.childContainer.id,
-              warnings: executed.result.warnings.map(w => w.message),
-              collectionStatus: executed.collectionStatus,
-              derivationTypeName: executed.derivationTypeName,
-              parentSummary: executed.parentSummary,
-              childSummary: executed.childSummary,
+            scope.setSummary({
+              derivationsCreated,
+              specimensCreated,
+              containersCreated: derivationsCreated,
+              ...(baseFileName !== undefined ? { fileName: baseFileName } : {}),
             })
-          } catch (error: unknown) {
-            // Track which row failed and throw to trigger rollback
-            failedRowIndex = i
-            transactionError = error
-            throw error
-          }
-        }
+          },
+        )
       })
     } catch (error: unknown) {
       // Transaction failed and rolled back - return error for failed row only on known input or
@@ -983,6 +1009,7 @@ export async function importDerivationsFromCsv(
         if (friendlyMessage === null) {
           throw error
         }
+        exemptCurrentRequestFromActivityGuard('Derivations CSV import rolled back on row error')
         results.push({
           index: idx,
           success: false,
@@ -1004,6 +1031,7 @@ export async function importDerivationsFromCsv(
   } else {
     // Dry run: execute the real import inside a transaction that always rolls back (ADR 0010),
     // isolating each row in a savepoint so every row is checked and nothing is persisted.
+    exemptCurrentRequestFromActivityGuard('Derivations CSV dry run')
     await withRolledBackTransaction(database, async (tx) => {
       for (let i = 0; i < rows.length; i++) {
         const row = rows[i]

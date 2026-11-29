@@ -5,6 +5,7 @@ import { withWriteTransaction } from '../db/write-transaction'
 import type { QpcrParseResult } from './qpcr-result-parse'
 import { chunkArray, rowsPerInsert } from './sql-helpers'
 import { utcNow } from './datetime'
+import { recordActivity } from './activity'
 
 /** Values each row binds: well results bind 9 (run, well, target, barcode, task, cq, quantities, status), amplification rows 4. */
 const WELL_RESULT_PARAMETERS = 9
@@ -121,6 +122,26 @@ export async function recordQpcrResults(
       .update(qpcrExperiment)
       .set({ status: 'results_uploaded', lastUpdated: now, updatedBy: userId })
       .where(eq(qpcrExperiment.id, experimentId))
+
+    const exp = await tx
+      .select({ name: qpcrExperiment.name })
+      .from(qpcrExperiment)
+      .where(eq(qpcrExperiment.id, experimentId))
+      .get()
+
+    await recordActivity(tx, {
+      action: 'qpcr_experiment.results_uploaded',
+      targetType: 'qpcr_experiment',
+      targetId: experimentId,
+      targetLabel: exp?.name || 'qPCR experiment',
+      summary: {
+        instrumentType,
+        ...(parseResult.runMetadata.fileName ? { fileName: parseResult.runMetadata.fileName } : {}),
+        runCount: 1,
+        wellResultCount: wellResultRows.length,
+      },
+      targets: [{ entityType: 'qpcr_experiment', entityId: experimentId, relation: 'updated' }],
+    })
 
     return {
       run: runRow,

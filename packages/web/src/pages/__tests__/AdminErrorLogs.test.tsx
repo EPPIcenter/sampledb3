@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { useNavigate } from 'react-router-dom'
 import { render, screen, waitFor } from '../../__tests__/helpers/render'
 import userEvent from '@testing-library/user-event'
 import AdminErrorLogs from '../AdminErrorLogs'
@@ -71,5 +72,67 @@ describe('AdminErrorLogs', () => {
     const expectedPrompt = formatErrorLogForLLM(mockErrorLog)
     expect(writeText).toHaveBeenCalledTimes(1)
     expect(writeText).toHaveBeenCalledWith(expectedPrompt)
+  })
+
+  it('initializes search filter from URL search query param (e.g. requestId link from Activity)', async () => {
+    await render(<AdminErrorLogs />, {
+      initialEntries: ['/admin/error-logs?search=req-xyz-789'],
+    })
+
+    await waitFor(() => {
+      expect(errorLogsApi.list).toHaveBeenCalledWith(
+        expect.objectContaining({
+          search: 'req-xyz-789',
+          resolved: undefined,
+        }),
+      )
+    })
+  })
+
+  it('syncs search input and resolved filter when URL search params change while mounted (Finding 7)', async () => {
+    const user = userEvent.setup()
+
+    function Harness() {
+      const navigate = useNavigate()
+      return (
+        <>
+          <button type="button" onClick={() => navigate('/admin/error-logs?search=req-second')}>
+            Go to second request
+          </button>
+          <button type="button" onClick={() => navigate('/admin/error-logs')}>
+            Clear URL search
+          </button>
+          <AdminErrorLogs />
+        </>
+      )
+    }
+
+    await render(<Harness />, {
+      initialEntries: ['/admin/error-logs?search=req-first'],
+    })
+
+    const searchInput = screen.getByPlaceholderText(/search message or error code/i)
+    expect(searchInput).toHaveValue('req-first')
+    await waitFor(() => {
+      expect(errorLogsApi.list).toHaveBeenLastCalledWith(
+        expect.objectContaining({ search: 'req-first', resolved: undefined }),
+      )
+    })
+
+    await user.click(screen.getByRole('button', { name: /go to second request/i }))
+    expect(searchInput).toHaveValue('req-second')
+    await waitFor(() => {
+      expect(errorLogsApi.list).toHaveBeenLastCalledWith(
+        expect.objectContaining({ search: 'req-second', resolved: undefined }),
+      )
+    })
+
+    await user.click(screen.getByRole('button', { name: /clear url search/i }))
+    expect(searchInput).toHaveValue('')
+    await waitFor(() => {
+      expect(errorLogsApi.list).toHaveBeenLastCalledWith(
+        expect.objectContaining({ search: undefined, resolved: false }),
+      )
+    })
   })
 })

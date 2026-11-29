@@ -13,6 +13,7 @@ import {
 } from '../lib/specimen-container-payload'
 import { useToast } from '../contexts/ToastContext'
 import { invalidateDashboardQueries } from './useDashboard'
+import { activityKeys } from './useActivity'
 import { studyKeys } from './useStudies'
 import { subjectKeys } from './useSubjects'
 import { controlKeys } from './useControls'
@@ -79,6 +80,7 @@ export function invalidateSpecimenQueries(
 ) {
   void queryClient.invalidateQueries({ queryKey: specimenKeys.lists() })
   invalidateDashboardQueries(queryClient)
+  void queryClient.invalidateQueries({ queryKey: activityKeys.all })
 
   const studyId = ctx.specimen.studyId ?? ctx.studyId
   const subjectId = ctx.specimen.studySubjectId

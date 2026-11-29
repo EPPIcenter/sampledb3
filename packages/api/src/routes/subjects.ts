@@ -1,5 +1,6 @@
 import { Hono } from 'hono'
 import type { Database } from '../db/client'
+import { withWriteTransaction } from '../db/write-transaction'
 import { createAuthMiddleware, createMemberMiddleware } from '../middleware/auth'
 import { 
   studySubject, 
@@ -35,6 +36,15 @@ import {
   getSubjectWithStudy,
 } from '../lib/subjects/subject-read'
 import { stripRawAuditColumns } from '../lib/user-attribution'
+import {
+  buildFieldChanges,
+  capStringList,
+  exemptCurrentRequestFromActivityGuard,
+  extractBaseFileName,
+  recordActivity,
+  type ActivityTarget,
+} from '../lib/activity'
+import { chunkArray, SQL_IN_CHUNK_SIZE } from '../lib/sql-helpers'
 
 /**
  * Create subjects routes with database injection
@@ -160,17 +170,41 @@ subjects.post('/', memberMiddleware, async (c) => {
     const now = utcNow()
     const user = c.get('user')
     
-    const [newSubject] = await dbInstance
-      .insert(studySubject)
-      .values({
-        studyId,
-        name: trimmedName,
-        created: now,
-        lastUpdated: now,
-        createdBy: user?.id,
-        updatedBy: user?.id,
+    const newSubject = await withWriteTransaction(dbInstance, async (tx) => {
+      const [created] = await tx
+        .insert(studySubject)
+        .values({
+          studyId,
+          name: trimmedName,
+          created: now,
+          lastUpdated: now,
+          createdBy: user?.id,
+          updatedBy: user?.id,
+        })
+        .returning()
+
+      const studyRow = await tx
+        .select({ shortCode: study.shortCode })
+        .from(study)
+        .where(eq(study.id, studyId))
+        .get()
+
+      await recordActivity(tx, {
+        action: 'subject.created',
+        targetType: 'subject',
+        targetId: created.id,
+        targetLabel: created.name,
+        summary: {
+          ...(studyRow?.shortCode ? { studyShortCode: studyRow.shortCode } : {}),
+        },
+        targets: [
+          { entityType: 'subject', entityId: created.id, relation: 'created' },
+          { entityType: 'study', entityId: studyId, relation: 'study' },
+        ],
       })
-      .returning()
+
+      return created
+    })
     
     return c.json({ subject: stripRawAuditColumns(newSubject) }, 201)
   } catch (error) {
@@ -183,6 +217,7 @@ subjects.post('/bulk', memberMiddleware, async (c) => {
   try {
     const body = await c.req.json()
     const schema = z.object({
+      fileName: z.string().min(1).optional(),
       subjects: z.array(z.object({
         studyShortCode: z.string().min(1),
         name: z.string().min(1),
@@ -264,7 +299,8 @@ subjects.post('/bulk', memberMiddleware, async (c) => {
     // Insert all subjects in a single transaction (all-or-nothing)
     const now = utcNow()
     const user = c.get('user')
-    const insertedSubjects = await dbInstance.transaction((tx) => {
+    const trimmedFileName = extractBaseFileName(data.fileName)
+    const insertedSubjects = await withWriteTransaction(dbInstance, async (tx) => {
       const out: typeof studySubject.$inferSelect[] = []
       for (const subject of validSubjects) {
         const result = tx
@@ -282,6 +318,63 @@ subjects.post('/bulk', memberMiddleware, async (c) => {
         const newSubject = Array.isArray(result) ? result[0] : result
         out.push(newSubject as typeof studySubject.$inferSelect)
       }
+
+      const studyIds = [...new Set(out.map((s) => s.studyId))]
+      const studyRows: Array<{ id: number; shortCode: string }> = []
+      for (const idChunk of chunkArray(studyIds, SQL_IN_CHUNK_SIZE)) {
+        studyRows.push(
+          ...tx
+            .select({ id: study.id, shortCode: study.shortCode })
+            .from(study)
+            .where(inArray(study.id, idChunk))
+            .all(),
+        )
+      }
+      const sortedStudyShortCodes = studyRows
+        .map((s) => s.shortCode)
+        .sort((a, b) => a.localeCompare(b))
+      const cappedStudyCodes = capStringList(sortedStudyShortCodes)
+
+      const targets: ActivityTarget[] = [
+        ...studyRows.map((s): ActivityTarget => ({
+          entityType: 'study',
+          entityId: s.id,
+          relation: 'study',
+        })),
+        ...out.map((s): ActivityTarget => ({
+          entityType: 'subject',
+          entityId: s.id,
+          relation: 'created',
+        })),
+      ]
+
+      await recordActivity(tx, {
+        action: 'import.subjects_bulk',
+        targetType: studyRows.length === 1 ? 'study' : null,
+        targetId: studyRows.length === 1 ? studyRows[0]!.id : null,
+        targetLabel:
+          studyRows.length === 1
+            ? studyRows[0]!.shortCode
+            : (trimmedFileName ??
+              (cappedStudyCodes.truncated
+                ? `${cappedStudyCodes.items.slice(0, 3).join(', ')} (+${cappedStudyCodes.totalCount - Math.min(3, cappedStudyCodes.items.length)} more)`
+                : cappedStudyCodes.items.length > 0
+                  ? cappedStudyCodes.items.join(', ')
+                  : null)),
+        summary: {
+          ...(cappedStudyCodes.items.length > 0 ? { studyShortCodes: cappedStudyCodes.items } : {}),
+          ...(cappedStudyCodes.truncated
+            ? {
+                studyShortCodesTotal: cappedStudyCodes.totalCount,
+                studyShortCodesTruncated: true,
+              }
+            : {}),
+          subjectsCreated: out.length,
+          ...(trimmedFileName !== undefined ? { fileName: trimmedFileName } : {}),
+        },
+        targets,
+      })
+
       return out
     })
 
@@ -299,6 +392,7 @@ subjects.post('/bulk/validate', memberMiddleware, async (c) => {
   try {
     const body = await c.req.json()
     const schema = z.object({
+      fileName: z.string().min(1).optional(),
       subjects: z.array(z.object({
         studyShortCode: z.string().min(1),
         name: z.string().min(1),
@@ -436,15 +530,49 @@ subjects.put('/:id', memberMiddleware, async (c) => {
     
     // Update subject
     const user = c.get('user')
-    const [updatedSubject] = await dbInstance
-      .update(studySubject)
-      .set({
-        name: trimmedName,
-        lastUpdated: utcNow(),
-        updatedBy: user?.id,
-      })
-      .where(eq(studySubject.id, id))
-      .returning()
+    const updatedSubject = await withWriteTransaction(dbInstance, async (tx) => {
+      const [row] = await tx
+        .update(studySubject)
+        .set({
+          name: trimmedName,
+          lastUpdated: utcNow(),
+          updatedBy: user?.id,
+        })
+        .where(eq(studySubject.id, id))
+        .returning()
+
+      const changes = buildFieldChanges(
+        existingSubject as Record<string, unknown>,
+        row as Record<string, unknown>,
+        ['name'],
+      )
+      if (Object.keys(changes).length > 0) {
+        const studyRow = await tx
+          .select({ shortCode: study.shortCode })
+          .from(study)
+          .where(eq(study.id, existingSubject.studyId))
+          .get()
+
+        await recordActivity(tx, {
+          action: 'subject.updated',
+          targetType: 'subject',
+          targetId: id,
+          targetLabel: row.name,
+          summary: {
+            ...(studyRow?.shortCode ? { studyShortCode: studyRow.shortCode } : {}),
+            changes,
+          },
+          targets: [
+            { entityType: 'subject', entityId: id, relation: 'updated' },
+            { entityType: 'study', entityId: existingSubject.studyId, relation: 'study' },
+          ],
+        })
+      } else {
+        exemptCurrentRequestFromActivityGuard('No subject fields changed')
+      }
+
+      return row
+    })
     
     return c.json({ subject: stripRawAuditColumns(updatedSubject) })
   } catch (error) {
