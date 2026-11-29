@@ -374,11 +374,6 @@ export function formatActivitySentence(
       const locPath = asString(summary.locationPath)
       return `Created ${colType}${targetLabel ? ` ${targetLabel}` : ''}${locPath ? ` at ${locPath}` : ''}`
     }
-    case 'collection.updated': {
-      const colType = formatCollectionType(asString(summary.collectionType))
-      const base = `Updated ${colType}${targetLabel ? ` ${targetLabel}` : ''}`
-      return changesText ? `${base} (${changesText})` : base
-    }
     case 'collection.deleted_with_contents': {
       const colType = formatCollectionType(asString(summary.collectionType))
       const containers = asNumber(summary.containersDeleted) ?? 0

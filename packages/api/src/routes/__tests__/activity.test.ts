@@ -19,7 +19,7 @@ import {
   createTestStudySubject,
   createTestStorageContainer,
 } from '../../__tests__/helpers/factories'
-import { activityEventTargets, activityEvents, storageContainer, users } from '../../db/schema'
+import { storageContainer, users } from '../../db/schema'
 import { recordActivity } from '../../lib/activity/recorder'
 import { setSetting } from '../../lib/settings'
 import { createActivityRoutes } from '../activity'
@@ -42,11 +42,8 @@ describe('Activity API', () => {
       mount: (app, { db }) => {
         app.route('/api/activity', createActivityRoutes(db))
       },
+      clearSetupActivityEvents: true,
     })
-    // Signing the test users in records real security events. Clear them so each
-    // test sees only the events it seeds.
-    await ctx.db.delete(activityEventTargets)
-    await ctx.db.delete(activityEvents)
   })
 
   afterEach(() => {

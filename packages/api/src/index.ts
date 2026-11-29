@@ -53,7 +53,6 @@ import { logWarn } from './lib/observability'
 import { handleRouteError } from './lib/error-handler'
 import { requestContextMiddleware } from './middleware/request-context'
 import { activityGuardMiddleware } from './lib/activity/guard'
-import { runAsSystem } from './lib/activity/context'
 import {
   ACTIVITY_AUTH_PRUNE_INTERVAL_MS,
   pruneRoutineAuthActivityEvents,
@@ -333,7 +332,7 @@ transferPruneTimer.unref()
 
 // Prune routine sign-in activity events past retention on startup and hourly
 const runActivityAuthPrune = () => {
-  runAsSystem(() => pruneRoutineAuthActivityEvents(db)).catch((err: unknown) => {
+  pruneRoutineAuthActivityEvents(db).catch((err: unknown) => {
     logWarn(
       'Failed to prune routine auth activity events',
       { component: 'activity-prune' },

@@ -684,7 +684,6 @@ export async function runOneSubjectWithSpecimens(
           targetLabel: one.subject.name,
         })
         scope.setSummary({
-          studyShortCode: canonicalShortCode,
           studyShortCodes: [canonicalShortCode],
           containerType: inferImportContainerType([subjectInput]),
           subjectsCreated: one.subjectCreated ? 1 : 0,
@@ -801,7 +800,6 @@ function finalizeBulkCombinedActivityScope(
       : {}),
     subjectsCreated: summary.subjectsCreated,
     subjectsReused: summary.subjectsUpdated,
-    subjectsUpdated: summary.subjectsUpdated,
     specimensCreated: summary.specimensCreated,
     specimensReused: summary.specimensReused,
     containersCreated: summary.containersCreated,

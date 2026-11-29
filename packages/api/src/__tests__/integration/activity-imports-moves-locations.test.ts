@@ -116,12 +116,8 @@ describe('Activity events for imports, moves, single Specimen registration, and 
         app.route('/api/collections', createCollectionsRoutes(db))
         app.route('/api/locations', createLocationsRoutes(db, sqlite))
       },
+      clearSetupActivityEvents: true,
     })
-
-    // Signing the test users in records real security events (#173). Clear them so
-    // each test sees only the events its own actions record.
-    await ctx.db.delete(activityEventTargets)
-    await ctx.db.delete(activityEvents)
 
     const userRow = await ctx.db.select().from(users).where(eq(users.email, 'maya@lab.org')).get()
     actorId = userRow!.id
@@ -308,7 +304,6 @@ describe('Activity events for imports, moves, single Specimen registration, and 
         studyShortCodes: ['MAL-01'],
         subjectsCreated: 1,
         subjectsReused: 1,
-        subjectsUpdated: 1,
         specimensCreated: 1,
         specimensReused: 1,
         containersCreated: 2,
@@ -530,7 +525,6 @@ describe('Activity events for imports, moves, single Specimen registration, and 
         .where(eq(micronixPlate.name, 'Plate-SB-NEW'))
         .get()
       expect(evt.summary).toEqual({
-        studyShortCode: 'MAL-01',
         studyShortCodes: ['MAL-01'],
         containerType: 'micronix_tube',
         specimensCreated: 2,
@@ -618,7 +612,6 @@ describe('Activity events for imports, moves, single Specimen registration, and 
       expect(evt.targetId).toBe(String(body.subject.id))
       expect(evt.targetLabel).toBe('ONE-SUBJ-1')
       expect(evt.summary).toEqual({
-        studyShortCode: 'MAL-01',
         studyShortCodes: ['MAL-01'],
         containerType: 'micronix_tube',
         subjectsCreated: 1,

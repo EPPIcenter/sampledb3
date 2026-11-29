@@ -72,26 +72,7 @@ export function createAuthMiddleware(database: Database) {
       role: user.role as AuthUser['role'],
     }
     c.set('user', authUser)
-
-    const actorPatch = {
-      actorType: 'user' as const,
-      userId: authUser.id,
-      actorName: authUser.name,
-      actorRole: authUser.role,
-    }
-    if (getActorContext()) {
-      updateActorContext(actorPatch)
-      await next()
-    } else {
-      await runWithActorContext(
-        {
-          ...actorPatch,
-          channel: 'web',
-          requestId: getRequestId(c),
-        },
-        () => next(),
-      )
-    }
+    await runNextWithUserActor(c, authUser, next)
   }
 }
 

@@ -33,11 +33,10 @@ describe('Settings Activity events (#173)', () => {
       mount: (app, { db }) => {
         app.route('/api/settings', createSettingsRoutes(db))
       },
+      clearSetupActivityEvents: true,
     })
     const admin = await ctx.db.select({ id: users.id }).from(users).where(eq(users.email, 'admin@lab.org')).get()
     adminId = admin!.id
-    // Clear the login events produced by setupAuthenticatedRouteTest so assertions focus on settings
-    await ctx.db.delete(activityEvents)
   })
 
   afterEach(() => {

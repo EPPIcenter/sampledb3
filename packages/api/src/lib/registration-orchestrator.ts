@@ -285,7 +285,6 @@ export async function createBulkSpecimenRows(
 
         scope.setTarget({ targetType, targetId, targetLabel })
         scope.setSummary({
-          ...(cappedStudyCodes.totalCount === 1 ? { studyShortCode: cappedStudyCodes.items[0] } : {}),
           ...(cappedStudyCodes.items.length > 0 ? { studyShortCodes: cappedStudyCodes.items } : {}),
           ...(cappedStudyCodes.truncated
             ? {

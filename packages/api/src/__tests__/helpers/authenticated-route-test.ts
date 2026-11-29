@@ -1,6 +1,7 @@
 import { Hono } from 'hono'
 import type { Database as SQLiteDatabase } from 'bun:sqlite'
 import type { Database } from '../../db/client'
+import { activityEvents } from '../../db/schema'
 import { setRequestDatabase } from '../../lib/db-context'
 import { activityGuardMiddleware } from '../../lib/activity/guard'
 import { handleRouteError } from '../../lib/error-handler'
@@ -39,6 +40,8 @@ export interface SetupAuthenticatedRouteTestOptions {
   settings?: {
     pagination?: boolean
   }
+  /** Clear Activity events recorded by the helper's setup logins before returning. */
+  clearSetupActivityEvents?: boolean
 }
 
 export interface AuthenticatedRouteTestRequestOptions {
@@ -116,6 +119,10 @@ export async function setupAuthenticatedRouteTest(
       additional.email,
       additional.password ?? 'password123'
     )
+  }
+
+  if (options.clearSetupActivityEvents) {
+    await db.delete(activityEvents)
   }
 
   const createRequestApp = (extraMount?: (app: Hono, ctx: RouteTestContext) => void) => {

@@ -362,7 +362,6 @@ subjects.post('/bulk', memberMiddleware, async (c) => {
                   ? cappedStudyCodes.items.join(', ')
                   : null)),
         summary: {
-          ...(cappedStudyCodes.totalCount === 1 ? { studyShortCode: cappedStudyCodes.items[0] } : {}),
           ...(cappedStudyCodes.items.length > 0 ? { studyShortCodes: cappedStudyCodes.items } : {}),
           ...(cappedStudyCodes.truncated
             ? {

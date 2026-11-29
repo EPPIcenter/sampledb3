@@ -61,7 +61,6 @@ export const ACTIVITY_ACTION_REGISTRY = {
         studyShortCodesTruncated: z.boolean().optional(),
         subjectsCreated: nonNegInt,
         subjectsReused: nonNegInt.optional(),
-        subjectsUpdated: nonNegInt.optional(),
         specimensCreated: nonNegInt,
         specimensReused: nonNegInt.optional(),
         containersCreated: nonNegInt,
@@ -80,7 +79,6 @@ export const ACTIVITY_ACTION_REGISTRY = {
     freeTextFields: [],
     summarySchema: z
       .object({
-        studyShortCode: z.string().min(1).optional(),
         studyShortCodes: z.array(z.string().min(1)).optional(),
         studyShortCodesTotal: nonNegInt.optional(),
         studyShortCodesTruncated: z.boolean().optional(),
@@ -100,7 +98,6 @@ export const ACTIVITY_ACTION_REGISTRY = {
     freeTextFields: [],
     summarySchema: z
       .object({
-        studyShortCode: z.string().min(1).optional(),
         studyShortCodes: z.array(z.string().min(1)).optional(),
         studyShortCodesTotal: nonNegInt.optional(),
         studyShortCodesTruncated: z.boolean().optional(),
@@ -115,7 +112,6 @@ export const ACTIVITY_ACTION_REGISTRY = {
     freeTextFields: [],
     summarySchema: z
       .object({
-        studyShortCode: z.string().min(1).optional(),
         studyShortCodes: z.array(z.string().min(1)).optional(),
         studyShortCodesTotal: nonNegInt.optional(),
         studyShortCodesTruncated: z.boolean().optional(),
@@ -387,16 +383,6 @@ export const ACTIVITY_ACTION_REGISTRY = {
       .object({
         collectionType: z.string().min(1),
         locationPath: z.string().nullable().optional(),
-      })
-      .strict(),
-  },
-  'collection.updated': {
-    category: 'data',
-    freeTextFields: ['changes.comment', 'changes.description'],
-    summarySchema: z
-      .object({
-        collectionType: z.string().min(1).optional(),
-        changes: z.record(z.string(), fieldChangeSchema),
       })
       .strict(),
   },

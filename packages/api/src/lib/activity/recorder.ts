@@ -157,7 +157,7 @@ function deduplicateTargets(
   return result
 }
 
-function truncateStringByBytes(value: string, maxChars: number): string {
+function truncateString(value: string, maxChars: number): string {
   if (value.length <= maxChars) return value
   if (maxChars <= 3) return value.slice(0, maxChars)
   return `${value.slice(0, maxChars - 3)}...`
@@ -165,7 +165,7 @@ function truncateStringByBytes(value: string, maxChars: number): string {
 
 function shrinkValue(value: unknown, maxStringChars: number, maxArrayItems: number, depth: number): unknown {
   if (typeof value === 'string') {
-    return truncateStringByBytes(value, maxStringChars)
+    return truncateString(value, maxStringChars)
   }
   if (Array.isArray(value)) {
     if (depth >= 2) return value.slice(0, Math.min(3, maxArrayItems)).map((v) => shrinkValue(v, maxStringChars, 3, depth + 1))
@@ -218,7 +218,7 @@ function truncateSummaryToLimit(
   ]
   for (const [key, value] of prioritized) {
     const candidateValue =
-      typeof value === 'string' ? truncateStringByBytes(value, 64) : value
+      typeof value === 'string' ? truncateString(value, 64) : value
     const candidate = { ...result, [key]: candidateValue }
     if (Buffer.byteLength(JSON.stringify(candidate), 'utf8') <= maxBytes) {
       result[key] = candidateValue
