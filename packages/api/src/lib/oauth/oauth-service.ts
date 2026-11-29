@@ -235,30 +235,32 @@ export async function pruneOAuthArtifacts(
   const nowSeconds = Math.floor(now.getTime() / 1000)
   const cutoffStamp = toStoredTimestamp(new Date(now.getTime() - retentionMs))
 
-  const deletedCodes = await database
-    .delete(oauthAuthorizationCodes)
-    .where(lte(oauthAuthorizationCodes.expiresAt, nowSeconds))
-    .returning({ id: oauthAuthorizationCodes.id })
+  return withWriteTransaction(database, async () => {
+    const deletedCodes = await database
+      .delete(oauthAuthorizationCodes)
+      .where(lte(oauthAuthorizationCodes.expiresAt, nowSeconds))
+      .returning({ id: oauthAuthorizationCodes.id })
 
-  const deletedClients = await database
-    .delete(oauthClients)
-    .where(
-      and(
-        lt(oauthClients.createdAt, cutoffStamp),
-        notExists(
-          database
-            .select({ id: connectedApps.id })
-            .from(connectedApps)
-            .where(eq(connectedApps.clientId, oauthClients.id)),
+    const deletedClients = await database
+      .delete(oauthClients)
+      .where(
+        and(
+          lt(oauthClients.createdAt, cutoffStamp),
+          notExists(
+            database
+              .select({ id: connectedApps.id })
+              .from(connectedApps)
+              .where(eq(connectedApps.clientId, oauthClients.id)),
+          ),
         ),
-      ),
-    )
-    .returning({ id: oauthClients.id })
+      )
+      .returning({ id: oauthClients.id })
 
-  return {
-    prunedClients: deletedClients.length,
-    prunedCodes: deletedCodes.length,
-  }
+    return {
+      prunedClients: deletedClients.length,
+      prunedCodes: deletedCodes.length,
+    }
+  })
 }
 
 /**
