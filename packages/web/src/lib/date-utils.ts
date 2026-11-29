@@ -1,5 +1,6 @@
+import { parseStoredTimestamp } from '@sampledb/contract'
+
 const CALENDAR_DATE = /^(\d{4})-(\d{2})(?:-(\d{2}))?$/
-const ZONELESS_DATETIME = /^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?)$/
 
 /**
  * Parse a date or server timestamp for display. Every date string from the API goes through
@@ -13,13 +14,13 @@ const ZONELESS_DATETIME = /^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}(?::\d{2}(?:\.\d+
  * - Anything else (ISO with `Z` or an offset) keeps its own zone.
  */
 export function parseDisplayDate(value: string): Date {
-  const calendar = CALENDAR_DATE.exec(value)
+  // The API omits null fields, so a value typed as a string can arrive undefined.
+  if (typeof value !== 'string') return new Date(NaN)
+  const calendar = CALENDAR_DATE.exec(value.trim())
   if (calendar) {
     return new Date(Number(calendar[1]), Number(calendar[2]) - 1, calendar[3] ? Number(calendar[3]) : 1)
   }
-  const zoneless = ZONELESS_DATETIME.exec(value)
-  if (zoneless) return new Date(`${zoneless[1]}T${zoneless[2]}Z`)
-  return new Date(value)
+  return parseStoredTimestamp(value) ?? new Date(NaN)
 }
 
 /** Milliseconds since the epoch for a date or server timestamp (see parseDisplayDate). */

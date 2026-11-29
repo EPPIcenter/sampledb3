@@ -107,3 +107,4 @@ export {
   type ContainerQuantityBounds,
 } from './container-quantity'
 export { newCollectionName, type NewCollectionIdentifiers } from './collection-name'
+export { parseStoredTimestamp } from './stored-timestamp'
