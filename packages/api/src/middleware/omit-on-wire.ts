@@ -10,8 +10,11 @@ declare module 'hono' {
 }
 
 /**
- * Send this response's null values as they are. Only a JSON Container export calls this,
- * so that every row of the file has the same keys; every other response omits nulls.
+ * Send this response's bytes and headers as they are without stripping nulls.
+ * Only two file-download callers use this (ADR 0005):
+ * 1. JSON Container export (`src/routes/export.ts`), so every row keeps all export columns.
+ * 2. Transfer link download (`src/routes/transfers.ts`), so staged files keep exact bytes and download headers.
+ * Every other JSON response omits nulls.
  */
 export function keepNullsOnWire(c: Context): void {
   c.set('keepNullsOnWire', true)
