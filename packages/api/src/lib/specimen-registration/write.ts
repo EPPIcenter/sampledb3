@@ -8,6 +8,7 @@ import type { CollectionTarget, PlannedCollection } from './collections'
 import type { RegistrationPlan } from './plan'
 import { GRID_COLLECTION_TABLES, GRID_CONTAINER_TABLES, PARENT_COLLECTION_TABLES } from './tables'
 import {
+  attachRegistrationErrorMeta,
   SpecimenRegistrationError,
   type CreatedCollection,
   type RegisteredEntry,
@@ -145,7 +146,11 @@ export async function writeRegistration(
     return { entries, collectionsCreated }
   } catch (error) {
     const conflict = error instanceof Error ? sqliteConstraintConflict(error) : null
-    if (conflict) throw new SpecimenRegistrationError(409, [{ ...current, message: conflict }])
+    if (conflict) {
+      throw new SpecimenRegistrationError(409, [
+        attachRegistrationErrorMeta({ ...current, message: conflict }, { kind: 'conflict' }),
+      ])
+    }
     throw error
   }
 }
