@@ -4,6 +4,7 @@ import {
   createTimer,
   logInfo,
   logError,
+  logRequest,
   resolveLogFormat,
 } from '../observability'
 
@@ -110,6 +111,32 @@ describe('observability', () => {
       expect(payload.message).toContain('Performance')
       expect(payload.context?.operation).toBe('testOp')
       expect(payload.context?.duration).toBe(duration)
+    })
+  })
+
+  describe('logRequest', () => {
+    it('includes userId when provided and omits it when absent', () => {
+      logRequest({
+        method: 'GET',
+        path: '/api/studies',
+        status: 200,
+        duration: 12,
+        requestId: 'req_1',
+        userId: 42,
+      })
+      const withUser = JSON.parse(String(consoleLog.mock.calls[0][0]))
+      expect(withUser.context?.userId).toBe(42)
+
+      consoleLog.mockClear()
+      logRequest({
+        method: 'GET',
+        path: '/health',
+        status: 200,
+        duration: 3,
+        requestId: 'req_2',
+      })
+      const withoutUser = JSON.parse(String(consoleLog.mock.calls[0][0]))
+      expect(withoutUser.context?.userId).toBeUndefined()
     })
   })
 })

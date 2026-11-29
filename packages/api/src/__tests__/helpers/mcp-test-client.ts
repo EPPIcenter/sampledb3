@@ -10,6 +10,7 @@ import type { Database as SQLiteDatabase } from 'bun:sqlite'
 import type { Database } from '../../db/client'
 import { connectedApps, oauthClients, type User } from '../../db/schema'
 import { setRequestDatabase } from '../../lib/db-context'
+import { activityGuardMiddleware } from '../../lib/activity/guard'
 import { handleRouteError } from '../../lib/error-handler'
 import { setConnectedAppsSettings } from '../../lib/settings'
 import { omitOnWireMiddleware } from '../../middleware/omit-on-wire'
@@ -213,6 +214,7 @@ export async function setupMcpTest(options: SetupMcpTestOptions = {}): Promise<M
     await next()
   })
   app.use('*', requestContextMiddleware())
+  app.use('*', activityGuardMiddleware())
   app.use('*', omitOnWireMiddleware)
   app.onError((err, c) => handleRouteError(err, c))
   app.route('/api/mcp', createMcpRoutes(db, { ...options.mcpOptions, stagingDir }))

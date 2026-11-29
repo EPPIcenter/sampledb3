@@ -6,7 +6,7 @@ import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
 import { and, eq, gt, inArray, isNull, lte } from 'drizzle-orm'
 import type { Database } from '../../db/client'
 import { getMonorepoRoot, resolveOperationalDatabasePath } from '../../db/open'
-import { connectedApps, transfers, users } from '../../db/schema'
+import { connectedApps, oauthClients, transfers, users } from '../../db/schema'
 import { withWriteTransaction } from '../../db/write-transaction'
 import { toStoredTimestamp } from '../datetime'
 import { ConflictError, ValidationError } from '../error-handler'
@@ -57,6 +57,9 @@ export interface TransferRecord {
   uploadedAt: string | null
   consumedAt: string | null
   createdAt: string
+  userName?: string
+  userRole?: 'admin' | 'member' | 'viewer'
+  connectedAppName?: string
 }
 
 export interface CreateDownloadTransferInput {
@@ -547,11 +550,15 @@ export async function lookupTransferByIdAndToken(
       consumedAt: transfers.consumedAt,
       createdAt: transfers.createdAt,
       connectionRevokedAt: connectedApps.revokedAt,
+      connectedAppName: oauthClients.name,
+      userName: users.name,
+      userRole: users.role,
       userDeletedAt: users.deletedAt,
       userApprovedAt: users.approvedAt,
     })
     .from(transfers)
     .innerJoin(connectedApps, eq(transfers.connectedAppId, connectedApps.id))
+    .innerJoin(oauthClients, eq(connectedApps.clientId, oauthClients.id))
     .innerJoin(users, eq(transfers.userId, users.id))
     .where(eq(transfers.id, params.id))
     .get()
@@ -646,6 +653,9 @@ export async function lookupTransferByIdAndToken(
     uploadedAt: row.uploadedAt,
     consumedAt: row.consumedAt,
     createdAt: row.createdAt,
+    userName: row.userName,
+    userRole: row.userRole as TransferRecord['userRole'],
+    connectedAppName: row.connectedAppName,
   }
 }
 
@@ -701,11 +711,15 @@ export async function lookupOwnedUploadTransfer(
       consumedAt: transfers.consumedAt,
       createdAt: transfers.createdAt,
       connectionRevokedAt: connectedApps.revokedAt,
+      connectedAppName: oauthClients.name,
+      userName: users.name,
+      userRole: users.role,
       userDeletedAt: users.deletedAt,
       userApprovedAt: users.approvedAt,
     })
     .from(transfers)
     .innerJoin(connectedApps, eq(transfers.connectedAppId, connectedApps.id))
+    .innerJoin(oauthClients, eq(connectedApps.clientId, oauthClients.id))
     .innerJoin(users, eq(transfers.userId, users.id))
     .where(eq(transfers.id, params.id))
     .get()
@@ -792,6 +806,9 @@ export async function lookupOwnedUploadTransfer(
     uploadedAt: row.uploadedAt,
     consumedAt: row.consumedAt,
     createdAt: row.createdAt,
+    userName: row.userName,
+    userRole: row.userRole as TransferRecord['userRole'],
+    connectedAppName: row.connectedAppName,
   }
 
   if (row.uploadedAt === null) {

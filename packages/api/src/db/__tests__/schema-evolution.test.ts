@@ -65,6 +65,12 @@ function createTablesForLaterMigrations(sqlite: Database): void {
     user_id INTEGER NOT NULL REFERENCES users(id),
     expires_at INTEGER NOT NULL
   )`)
+  sqlite.exec(`CREATE TABLE IF NOT EXISTS settings (
+    key TEXT NOT NULL,
+    user_id INTEGER,
+    value TEXT NOT NULL,
+    PRIMARY KEY (key, user_id)
+  )`)
   // Migration 011 indexes these columns. Some tests create a bare `study (id)` first.
   ensureColumns(sqlite, 'study', ['title TEXT', 'short_code TEXT'])
   ensureColumns(sqlite, 'specimen', ['control_batch_id INTEGER'])
@@ -865,6 +871,135 @@ describe('schema evolution', () => {
     expect(migration).toBeDefined()
     // Re-running migration 015 must be a safe no-op
     runSqlMigration(sqlite, 15, migration!.path)
+    sqlite.close()
+  })
+
+  it('migration 016 creates activity_events, activity_event_targets, indexes, and writes activity_tracking_started_at once', () => {
+    const sqlite = new Database(testDbPath)
+    sqlite.exec('CREATE TABLE schema_version (version INTEGER NOT NULL)')
+    sqlite.exec('INSERT INTO schema_version (version) VALUES (15)')
+    createTablesForLaterMigrations(sqlite)
+
+    evolveOperationalSchema(sqlite)
+
+    expect(getRecordedSchemaVersion(sqlite)).toBe(CURRENT_SCHEMA_VERSION)
+    expect(CURRENT_SCHEMA_VERSION).toBeGreaterThanOrEqual(16)
+
+    const eventCols = (
+      sqlite.prepare('PRAGMA table_info(activity_events)').all() as Array<{ name: string }>
+    ).map((col) => col.name)
+    expect(eventCols).toEqual([
+      'id',
+      'occurred_at',
+      'category',
+      'action',
+      'outcome',
+      'actor_type',
+      'actor_user_id',
+      'actor_name',
+      'actor_role',
+      'channel',
+      'connected_app_id',
+      'connected_app_name',
+      'target_type',
+      'target_id',
+      'target_label',
+      'request_id',
+      'summary',
+      'redacted_at',
+      'redacted_by',
+      'count',
+    ])
+
+    const targetCols = (
+      sqlite.prepare('PRAGMA table_info(activity_event_targets)').all() as Array<{ name: string; pk: number }>
+    )
+    expect(targetCols.map((c) => c.name)).toEqual(['event_id', 'entity_type', 'entity_id', 'relation'])
+    // Composite primary key covers (entity_type, entity_id, event_id, relation)
+    expect(targetCols.filter((c) => c.pk > 0).sort((a, b) => a.pk - b.pk).map((c) => c.name)).toEqual([
+      'entity_type',
+      'entity_id',
+      'event_id',
+      'relation',
+    ])
+
+    // Foreign keys: connected_app_id must NOT have a foreign key so Connected app pruning works.
+    const eventFks = sqlite
+      .prepare('PRAGMA foreign_key_list(activity_events)')
+      .all() as Array<{ from: string; table: string }>
+    expect(eventFks.map((fk) => `${fk.from}->${fk.table}`).sort()).toEqual([
+      'actor_user_id->users',
+      'redacted_by->users',
+    ])
+
+    const targetFks = sqlite
+      .prepare('PRAGMA foreign_key_list(activity_event_targets)')
+      .all() as Array<{ from: string; table: string; on_delete: string }>
+    expect(targetFks).toEqual([
+      expect.objectContaining({ from: 'event_id', table: 'activity_events', on_delete: 'CASCADE' }),
+    ])
+
+    const eventIndexes = (
+      sqlite
+        .prepare(`SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'activity_events' ORDER BY name`)
+        .all() as Array<{ name: string }>
+    ).map((i) => i.name)
+    expect(eventIndexes).toEqual([
+      'idx_activity_events_action_occurred',
+      'idx_activity_events_actor_occurred',
+      'idx_activity_events_category_occurred',
+      'idx_activity_events_connected_app',
+      'idx_activity_events_occurred_at_id',
+      'idx_activity_events_request_id',
+    ])
+
+    const targetIndexes = (
+      sqlite
+        .prepare(`SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'activity_event_targets' AND name NOT LIKE 'sqlite_autoindex_%' ORDER BY name`)
+        .all() as Array<{ name: string }>
+    ).map((i) => i.name)
+    expect(targetIndexes).toEqual(['idx_activity_event_targets_event_id'])
+
+    // activity_tracking_started_at is written once as a JSON UTC timestamp string
+    const startedRows = sqlite
+      .prepare(`SELECT value FROM settings WHERE key = 'activity_tracking_started_at' AND user_id IS NULL`)
+      .all() as Array<{ value: string }>
+    expect(startedRows).toHaveLength(1)
+    const parsedStartedAt = JSON.parse(startedRows[0].value) as string
+    expect(parsedStartedAt).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
+
+    // Preserves an existing value and stays single-row when migration 016 is re-run
+    sqlite
+      .prepare(`UPDATE settings SET value = ? WHERE key = 'activity_tracking_started_at' AND user_id IS NULL`)
+      .run(JSON.stringify('2025-01-01 00:00:00'))
+    const migration = listNumberedMigrations().find((m) => m.version === 16)
+    expect(migration).toBeDefined()
+    runSqlMigration(sqlite, 16, migration!.path)
+
+    const afterRerun = sqlite
+      .prepare(`SELECT value FROM settings WHERE key = 'activity_tracking_started_at' AND user_id IS NULL`)
+      .all() as Array<{ value: string }>
+    expect(afterRerun).toHaveLength(1)
+    expect(JSON.parse(afterRerun[0].value)).toBe('2025-01-01 00:00:00')
+    sqlite.close()
+  })
+
+  it('fresh database from initial_schema.sql includes activity tables and activity_tracking_started_at', () => {
+    const { sqlite } = openOperationalDatabase(testDbPath)
+    expect(getRecordedSchemaVersion(sqlite)).toBe(CURRENT_SCHEMA_VERSION)
+
+    const tables = (
+      sqlite
+        .prepare(`SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('activity_events', 'activity_event_targets') ORDER BY name`)
+        .all() as Array<{ name: string }>
+    ).map((t) => t.name)
+    expect(tables).toEqual(['activity_event_targets', 'activity_events'])
+
+    const startedRows = sqlite
+      .prepare(`SELECT value FROM settings WHERE key = 'activity_tracking_started_at' AND user_id IS NULL`)
+      .all() as Array<{ value: string }>
+    expect(startedRows).toHaveLength(1)
+    expect(JSON.parse(startedRows[0].value)).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
     sqlite.close()
   })
 

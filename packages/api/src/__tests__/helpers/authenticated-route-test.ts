@@ -2,6 +2,7 @@ import { Hono } from 'hono'
 import type { Database as SQLiteDatabase } from 'bun:sqlite'
 import type { Database } from '../../db/client'
 import { setRequestDatabase } from '../../lib/db-context'
+import { activityGuardMiddleware } from '../../lib/activity/guard'
 import { handleRouteError } from '../../lib/error-handler'
 import { omitOnWireMiddleware } from '../../middleware/omit-on-wire'
 import { createAuthRoutes } from '../../routes/auth'
@@ -123,6 +124,7 @@ export async function setupAuthenticatedRouteTest(
       setRequestDatabase(c, db)
       await next()
     })
+    app.use('*', activityGuardMiddleware())
     app.onError((err, c) => handleRouteError(err, c))
     app.use('*', omitOnWireMiddleware)
     options.mount?.(app, routeCtx)

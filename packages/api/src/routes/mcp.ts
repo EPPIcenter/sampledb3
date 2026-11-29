@@ -27,6 +27,12 @@ import type { McpConnectionContext, McpToolDefinition } from '../lib/mcp/types'
 import { generateRequestId } from '../lib/observability'
 import { isConnectedAppsEnabled } from '../lib/settings'
 import {
+  getActorContext,
+  runWithActorContext,
+  updateActorContext,
+} from '../lib/activity/context'
+import { runWithMcpGuardCapture } from '../lib/activity/guard'
+import {
   createMaxUploadBytesResolver,
   resolveTransferStagingDir,
 } from '../lib/transfers/transfer-service'
@@ -135,8 +141,19 @@ export function createMcpRoutes(database: Database, options: CreateMcpRoutesOpti
         throw new UnauthorizedError('Invalid or expired access token')
       }
 
-      // 5. Record connection public id for structured request logging and throttle last_used_at.
+      // 5. Record connection public id and acting user for structured request logging & activity context,
+      // and throttle last_used_at.
       c.set('connectedAppId', auth.connection.id)
+      const mcpActor = {
+        actorType: 'user' as const,
+        userId: auth.user.id,
+        actorName: auth.user.name,
+        actorRole: auth.effectiveRole,
+        channel: 'mcp' as const,
+        connectedAppId: auth.connection.id,
+        connectedAppName: auth.connection.clientName,
+      }
+      updateActorContext(mcpActor)
       await touchConnectedAppLastUsed(database, auth.connection.id, auth.connection.lastUsedAt, now)
 
       // 6. Stateless JSON-response Streamable HTTP: only POST is supported (no SSE stream on GET).
@@ -195,7 +212,18 @@ export function createMcpRoutes(database: Database, options: CreateMcpRoutesOpti
 
       await server.connect(transport)
       try {
-        return await transport.handleRequest(boundedRequest)
+        const handleTransport = () =>
+          runWithMcpGuardCapture(() => transport.handleRequest(boundedRequest))
+        if (getActorContext()) {
+          return await handleTransport()
+        }
+        return await runWithActorContext(
+          {
+            ...mcpActor,
+            requestId: connectionContext.requestId,
+          },
+          handleTransport,
+        )
       } finally {
         await server.close().catch(() => {})
       }

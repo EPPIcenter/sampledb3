@@ -5,6 +5,7 @@ import {
   setSetting,
   getTableViewConfigurations,
   setTableViewConfigurations,
+  getActivityTrackingStartedAt,
   DEFAULT_TABLE_VIEW_CONFIGURATIONS,
 } from '../settings'
 import type { Database } from '../../db/client'
@@ -90,6 +91,13 @@ describe('settings lib', () => {
       await setTableViewConfigurations(testDb, custom)
       const configs = await getTableViewConfigurations(testDb)
       expect(configs).toEqual(custom)
+    })
+  })
+
+  describe('activity_tracking_started_at', () => {
+    it('returns the UTC timestamp seeded by schema setup', async () => {
+      const startedAt = await getActivityTrackingStartedAt(testDb)
+      expect(startedAt).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
     })
   })
 })
