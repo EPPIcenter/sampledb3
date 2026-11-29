@@ -88,6 +88,11 @@ describe('Activity events for data edits, deletes, reference data, and redaction
         app.route('/api/activity', createActivityRoutes(db))
       },
     })
+
+    // Signing the test users in records real security events (#173). Clear them so
+    // each test sees only the events its own actions record.
+    await ctx.db.delete(activityEventTargets)
+    await ctx.db.delete(activityEvents)
   })
 
   afterEach(() => {

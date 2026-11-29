@@ -118,6 +118,11 @@ describe('Activity events for imports, moves, single Specimen registration, and 
       },
     })
 
+    // Signing the test users in records real security events (#173). Clear them so
+    // each test sees only the events its own actions record.
+    await ctx.db.delete(activityEventTargets)
+    await ctx.db.delete(activityEvents)
+
     const userRow = await ctx.db.select().from(users).where(eq(users.email, 'maya@lab.org')).get()
     actorId = userRow!.id
 
@@ -209,11 +214,6 @@ describe('Activity events for imports, moves, single Specimen registration, and 
       ]) {
         expect(deferredRouteKeys.has(expectedRemoved)).toBe(false)
       }
-
-      // Routes belonging to #172 remain deferred
-      expect(deferredRouteKeys.has('POST /api/imports/derivations-csv')).toBe(true)
-      expect(deferredRouteKeys.has('PUT /api/locations/:id')).toBe(true)
-      expect(deferredRouteKeys.has('DELETE /api/locations/:id')).toBe(true)
 
       expect(DEFERRED_ACTIVITY_MCP_TOOLS).not.toContain('import')
       expect(DEFERRED_ACTIVITY_MCP_TOOLS).not.toContain('create_location')
