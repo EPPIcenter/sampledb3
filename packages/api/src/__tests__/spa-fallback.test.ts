@@ -32,7 +32,19 @@ describe('shouldServeSpaFallback', () => {
   it('treats client routes as SPA', () => {
     expect(shouldServeSpaFallback('/locations/123')).toBe(true)
     expect(shouldServeSpaFallback('/oauth/authorize')).toBe(true)
+    expect(shouldServeSpaFallback('/oauth/authorize/')).toBe(true)
     expect(shouldServeSpaFallback('/')).toBe(true)
+  })
+
+  it('rejects /oauth/authorize with or without trailing slashes when connected apps is disabled', () => {
+    expect(shouldServeSpaFallback('/oauth/authorize', { connectedAppsEnabled: false })).toBe(false)
+    expect(shouldServeSpaFallback('/oauth/authorize/', { connectedAppsEnabled: false })).toBe(false)
+    expect(shouldServeSpaFallback('/oauth/authorize///', { connectedAppsEnabled: false })).toBe(false)
+    expect(
+      shouldServeSpaFallback('/oauth/authorize/?client_id=abc', { connectedAppsEnabled: false }),
+    ).toBe(false)
+    expect(shouldServeSpaFallback('/oauth/authorize/', { connectedAppsEnabled: true })).toBe(true)
+    expect(shouldServeSpaFallback('/locations/123', { connectedAppsEnabled: false })).toBe(true)
   })
 })
 

@@ -54,7 +54,7 @@ import { handleRouteError } from './lib/error-handler'
 import { requestContextMiddleware } from './middleware/request-context'
 import { getAppBuildId } from './lib/app-build-id'
 import { omitOnWireMiddleware } from './middleware/omit-on-wire'
-import { shouldServeSpaFallback } from './lib/spa-fallback-path'
+import { isOAuthAuthorizePath, shouldServeSpaFallback } from './lib/spa-fallback-path'
 import type { Context } from 'hono'
 
 const __filename = fileURLToPath(import.meta.url)
@@ -256,10 +256,10 @@ if (process.env.NODE_ENV === 'production') {
   // SPA fallback: serve index.html when no static file found so React Router handles routing on reload
   app.get('*', async (c) => {
     const pathOnly = new URL(c.req.url).pathname
-    if (!shouldServeSpaFallback(pathOnly)) {
-      return c.text('Not Found', 404)
-    }
-    if (pathOnly === '/oauth/authorize' && !(await isConnectedAppsEnabled(db))) {
+    const connectedAppsEnabled = isOAuthAuthorizePath(pathOnly)
+      ? await isConnectedAppsEnabled(db)
+      : true
+    if (!shouldServeSpaFallback(pathOnly, { connectedAppsEnabled })) {
       return c.text('Not Found', 404)
     }
     const html = await readFile(join(webStaticPath, 'index.html'), 'utf-8')
