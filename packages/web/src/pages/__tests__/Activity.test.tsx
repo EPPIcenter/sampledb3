@@ -300,6 +300,72 @@ describe('Activity page', () => {
         expect(activityLogApi.list).toHaveBeenLastCalledWith({ page: 1, limit: 25 })
       })
     })
+
+    it('does not fire an unfiltered page 1 request when typing a text filter on page 2 (Finding 4)', async () => {
+      const user = userEvent.setup()
+      vi.mocked(activityLogApi.list).mockImplementation(async (params) =>
+        makeListResponse([makeEvent()], {
+          pagination: {
+            page: params?.page ?? 1,
+            limit: 25,
+            total: 30,
+            totalPages: 2,
+            hasMore: (params?.page ?? 1) < 2,
+          },
+        }),
+      )
+
+      await render(<Activity />)
+      expect(await screen.findByText(/Updated Container MT-0042/)).toBeInTheDocument()
+
+      await user.click(screen.getByRole('button', { name: /^next$/i }))
+      await waitFor(() => {
+        expect(activityLogApi.list).toHaveBeenLastCalledWith({ page: 2, limit: 25 })
+      })
+
+      vi.mocked(activityLogApi.list).mockClear()
+
+      await user.type(screen.getByLabelText(/^person$/i), 'Maya')
+
+      await waitFor(() => {
+        expect(activityLogApi.list).toHaveBeenLastCalledWith({
+          page: 1,
+          limit: 25,
+          actor: 'Maya',
+        })
+      })
+
+      // Never sent an unfiltered page 1 request while typing
+      const unfilteredPageOneCalls = vi
+        .mocked(activityLogApi.list)
+        .mock.calls.filter(([params]) => params?.page === 1 && !params.actor)
+      expect(unfilteredPageOneCalls).toEqual([])
+    })
+
+    it('keeps filtered empty-state copy while clearing a text filter before debounce applies (Finding 4)', async () => {
+      const user = userEvent.setup()
+      vi.mocked(activityLogApi.list).mockImplementation(async (params) => {
+        if (params?.search === 'nope') {
+          return makeListResponse([])
+        }
+        return makeListResponse([makeEvent()])
+      })
+
+      await render(<Activity />)
+      expect(await screen.findByText(/Updated Container MT-0042/)).toBeInTheDocument()
+
+      const searchInput = screen.getByLabelText(/label search/i)
+      await user.type(searchInput, 'nope')
+      expect(await screen.findByText(/no activity matches your filters/i)).toBeInTheDocument()
+
+      // Clear the text input; immediately (before the 150ms debounce runs), EmptyState must not flash "No activity recorded yet"
+      await user.clear(searchInput)
+      expect(screen.queryByText(/no activity recorded yet/i)).not.toBeInTheDocument()
+      expect(screen.getByText(/no activity matches your filters/i)).toBeInTheDocument()
+
+      // Once debounce applies, results load back
+      expect(await screen.findByText(/Updated Container MT-0042/)).toBeInTheDocument()
+    })
   })
 
   describe('admin redaction flow', () => {

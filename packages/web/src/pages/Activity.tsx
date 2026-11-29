@@ -84,15 +84,27 @@ export default function Activity() {
   const searchInputRef = useRef<HTMLInputElement>(null)
   useFocusSearchOnSlash(searchInputRef)
 
-  // Debounce text inputs so typing doesn't fire a query on every keystroke.
+  // Debounce text inputs so typing doesn't fire a query on every keystroke, and reset
+  // page only when the debounced filter actually applies.
   useEffect(() => {
+    const nextPerson = personInput.trim()
+    const nextApp = appNameInput.trim()
+    const nextSearch = searchInput.trim()
+    if (
+      nextPerson === personFilter &&
+      nextApp === appNameFilter &&
+      nextSearch === searchFilter
+    ) {
+      return
+    }
     const timer = setTimeout(() => {
-      setPersonFilter(personInput.trim())
-      setAppNameFilter(appNameInput.trim())
-      setSearchFilter(searchInput.trim())
+      setPersonFilter(nextPerson)
+      setAppNameFilter(nextApp)
+      setSearchFilter(nextSearch)
+      setPage(1)
     }, 150)
     return () => clearTimeout(timer)
-  }, [personInput, appNameInput, searchInput])
+  }, [personInput, appNameInput, searchInput, personFilter, appNameFilter, searchFilter])
 
   const categoryOptions: readonly ActivityCategoryWire[] = useMemo(
     () =>
@@ -128,7 +140,7 @@ export default function Activity() {
     searchFilter,
   ])
 
-  const hasActiveFilters = Boolean(
+  const hasFilterInputs = Boolean(
     personInput.trim() ||
       selectedStudy ||
       effectiveCategory ||
@@ -137,6 +149,17 @@ export default function Activity() {
       dateFrom ||
       dateTo ||
       searchInput.trim(),
+  )
+
+  const hasAppliedFilters = Boolean(
+    personFilter ||
+      selectedStudy ||
+      effectiveCategory ||
+      channel ||
+      appNameFilter ||
+      dateFrom ||
+      dateTo ||
+      searchFilter,
   )
 
   const activityQuery = useActivityList(listParams)
@@ -222,10 +245,7 @@ export default function Activity() {
               id="activity-filter-person"
               type="text"
               value={personInput}
-              onChange={(e) => {
-                setPersonInput(e.target.value)
-                setPage(1)
-              }}
+              onChange={(e) => setPersonInput(e.target.value)}
               placeholder="Filter by name..."
               className="w-full form-input"
             />
@@ -309,10 +329,7 @@ export default function Activity() {
               id="activity-filter-app-name"
               type="text"
               value={appNameInput}
-              onChange={(e) => {
-                setAppNameInput(e.target.value)
-                setPage(1)
-              }}
+              onChange={(e) => setAppNameInput(e.target.value)}
               placeholder="e.g. Claude Code"
               className="w-full form-input"
             />
@@ -368,17 +385,14 @@ export default function Activity() {
               id="activity-filter-search"
               type="text"
               value={searchInput}
-              onChange={(e) => {
-                setSearchInput(e.target.value)
-                setPage(1)
-              }}
+              onChange={(e) => setSearchInput(e.target.value)}
               placeholder="Barcode, plate, Study..."
               className="w-full form-input"
             />
           </div>
         </div>
 
-        {hasActiveFilters && (
+        {hasFilterInputs && (
           <div className="mt-4 flex justify-end">
             <Button variant="secondary" onClick={clearFilters}>
               Clear filters
@@ -403,14 +417,14 @@ export default function Activity() {
           ) : status === 'empty' ? (
             <div className="p-8">
               <EmptyState
-                title={hasActiveFilters ? 'No activity matches your filters' : 'No activity recorded yet'}
+                title={hasAppliedFilters ? 'No activity matches your filters' : 'No activity recorded yet'}
                 description={
-                  hasActiveFilters
+                  hasAppliedFilters
                     ? 'Try widening the date range or clearing one of your filters.'
                     : trackingNote ?? undefined
                 }
                 action={
-                  hasActiveFilters ? (
+                  hasAppliedFilters ? (
                     <Button variant="secondary" onClick={clearFilters}>
                       Clear filters
                     </Button>
