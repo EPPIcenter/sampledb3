@@ -445,7 +445,7 @@ describe('Connected apps structured logging and never-log invariants (C)', () =>
       const recordedEvents = await db.select().from(activityEvents).all()
       const reuseEvent = recordedEvents.find((e) => e.action === 'connected_app.refresh_reused')
       expect(reuseEvent).toBeDefined()
-      expect(reuseEvent?.category).toBe('security')
+      expect(reuseEvent?.category).toBe('connected_app')
       expect(reuseEvent?.outcome).toBe('denied')
       expect(reuseEvent?.connectedAppId).toBe(issuedLog?.context?.connectedAppId)
       expect(reuseEvent?.connectedAppName).toBe('Logging Test Client')

@@ -941,8 +941,8 @@ export async function refreshConnectedAppToken(
   const newRefreshToken = randomBytes(32).toString('base64url')
   const scope = row.scope ?? OAUTH_SCOPE
 
-  const rotated = await withWriteTransaction(database, async () => {
-    const updated = await database
+  const rotationOutcome = await withWriteTransaction(database, async (tx) => {
+    const updated = await tx
       .update(connectedApps)
       .set({
         accessTokenHash: hashConnectedAppToken(newAccessToken),
@@ -960,14 +960,15 @@ export async function refreshConnectedAppToken(
       .returning({ id: connectedApps.id })
 
     if (updated.length === 0) {
-      await database
+      await tx
         .update(connectedApps)
         .set({ revokedAt: nowStamp })
         .where(and(eq(connectedApps.id, row.id), isNull(connectedApps.revokedAt)))
-      return false
+      const info = await recordRefreshTokenReuse(tx, row.id, nowStamp, options?.requestId)
+      return { rotated: false as const, info }
     }
 
-    await database
+    await tx
       .insert(connectedAppRotatedRefreshTokens)
       .values({
         tokenHash,
@@ -976,14 +977,11 @@ export async function refreshConnectedAppToken(
       })
       .onConflictDoNothing()
 
-    return true
+    return { rotated: true as const }
   })
 
-  if (!rotated) {
-    const info = await withWriteTransaction(database, (tx) =>
-      recordRefreshTokenReuse(tx, row.id, nowStamp, options?.requestId),
-    )
-    logRefreshTokenReuseStdout(row.id, info, options?.requestId)
+  if (!rotationOutcome.rotated) {
+    logRefreshTokenReuseStdout(row.id, rotationOutcome.info, options?.requestId)
     throw new RouteError(
       400,
       {

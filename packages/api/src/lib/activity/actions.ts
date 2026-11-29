@@ -771,7 +771,7 @@ export const ACTIVITY_ACTION_REGISTRY = {
       .strict(),
   },
   'connected_app.refresh_reused': {
-    category: 'security',
+    category: 'connected_app',
     summarySchema: z
       .object({
         clientId: z.string().min(1).optional(),
@@ -781,7 +781,7 @@ export const ACTIVITY_ACTION_REGISTRY = {
       .strict(),
   },
   'transfer.refused': {
-    category: 'security',
+    category: 'connected_app',
     summarySchema: z
       .object({
         transferId: z.string().min(1),
