@@ -13,7 +13,8 @@ import { formatDateTime } from '../lib/date-utils'
 
 export default function AdminErrorLogs() {
   const [searchParams] = useSearchParams()
-  const initialSearch = (searchParams.get('search') ?? searchParams.get('requestId') ?? '').trim()
+  const urlSearch = (searchParams.get('search') ?? searchParams.get('requestId') ?? '').trim()
+  const prevUrlSearchRef = useRef(urlSearch)
   const queryClient = useQueryClient()
   const [mutationError, setMutationError] = useState<string | null>(null)
   const [selectedLog, setSelectedLog] = useState<ErrorLog | null>(null)
@@ -25,16 +26,29 @@ export default function AdminErrorLogs() {
   
   // Filter states - default to unresolved unless deep-linked with a search/requestId
   const [filters, setFilters] = useState<Omit<ErrorLogsQueryParams, 'page' | 'limit'>>({
-    resolved: initialSearch ? undefined : false,
+    resolved: urlSearch ? undefined : false,
   })
-  const [searchQuery, setSearchQuery] = useState(initialSearch)
-  const [searchDebounced, setSearchDebounced] = useState(initialSearch)
+  const [searchQuery, setSearchQuery] = useState(urlSearch)
+  const [searchDebounced, setSearchDebounced] = useState(urlSearch)
   
   // Client-side pagination
   const [page, setPage] = useState(1)
   const pageSize = 50
   const searchInputRef = useRef<HTMLInputElement>(null)
   useFocusSearchOnSlash(searchInputRef)
+
+  // Sync filter state when navigating between /admin/error-logs?search=... URLs while mounted.
+  useEffect(() => {
+    if (prevUrlSearchRef.current === urlSearch) return
+    prevUrlSearchRef.current = urlSearch
+    setSearchQuery(urlSearch)
+    setSearchDebounced(urlSearch)
+    setFilters((prev) => ({
+      ...prev,
+      resolved: urlSearch ? undefined : false,
+    }))
+    setPage(1)
+  }, [urlSearch])
 
   // Debounce search
   useEffect(() => {

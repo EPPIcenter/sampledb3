@@ -66,6 +66,7 @@ function applyActivityDefaults(
           createdBeforeTracking: false,
         })
       ),
+      recent: vi.fn().mockResolvedValue({ events: [] }),
     },
   }
 }

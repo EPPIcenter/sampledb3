@@ -47,4 +47,17 @@ describe('createMockedDomainModule', () => {
     expect(mod.axiosApi).toBe(axiosApi)
     expect(mod).not.toHaveProperty('default')
   })
+
+  it('provides mocked list, recordHistory, and recent defaults for the activity domain (Finding 7)', async () => {
+    const mod = await createMockedDomainModule('activity')
+    const activityLogApi = mod.activityLogApi as {
+      list: (...args: unknown[]) => Promise<unknown>
+      recordHistory: (...args: unknown[]) => Promise<unknown>
+      recent: (...args: unknown[]) => Promise<unknown>
+    }
+    expect(vi.isMockFunction(activityLogApi.list)).toBe(true)
+    expect(vi.isMockFunction(activityLogApi.recordHistory)).toBe(true)
+    expect(vi.isMockFunction(activityLogApi.recent)).toBe(true)
+    await expect(activityLogApi.recent()).resolves.toEqual({ events: [] })
+  })
 })
