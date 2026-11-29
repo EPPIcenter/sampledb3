@@ -1,6 +1,11 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { eq } from 'drizzle-orm'
-import { parseActivityRedactionWire } from '@sampledb/contract/wire'
+import {
+  parseActivityListWire,
+  parseActivityRedactionWire,
+  parseRecentActivityWire,
+  parseRecordHistoryWire,
+} from '@sampledb/contract/wire'
 import {
   setupAuthenticatedRouteTest,
   type AuthenticatedRouteTestContext,
@@ -9,7 +14,7 @@ import { activityEvents, activityEventTargets, users } from '../../../db/schema'
 import { createActivityRoutes } from '../../../routes/activity'
 import { ACTIVITY_ACTION_REGISTRY } from '../actions'
 import { buildFieldChanges, capDeleteCascadeTargets } from '../helpers'
-import { REDACTED_PLACEHOLDER } from '../redaction'
+import { REDACTED_PLACEHOLDER, isActivityEventRedactable } from '../redaction'
 import { recordActivity } from '../recorder'
 import { MAX_DELETE_CASCADE_TARGETS, MAX_FREE_TEXT_PREVIEW_LENGTH } from '../types'
 
@@ -369,6 +374,131 @@ describe('activity helpers and redaction (#172)', () => {
       for (const [action, def] of Object.entries(ACTIVITY_ACTION_REGISTRY)) {
         expect(Array.isArray(def.freeTextFields), `${action} must declare freeTextFields`).toBe(true)
       }
+    })
+
+    it('computes redactable from registry freeTextFields for admins and omits it for non-admins (Finding 1)', async () => {
+      const freeTextEvent = await recordActivity(ctx.db, {
+        action: 'derivation.updated',
+        targetType: 'derivation',
+        targetId: 404,
+        summary: {
+          changes: {
+            properties: {
+              from: '{"memo":"sensitive donor note"}',
+              to: '{"memo":"cleaned"}',
+            },
+          },
+        },
+      })
+      const nonFreeTextEvent = await recordActivity(ctx.db, {
+        action: 'container.updated',
+        targetType: 'container',
+        targetId: 405,
+        summary: {
+          changes: {
+            remainingQuantity: { from: 100, to: 50 },
+          },
+        },
+      })
+
+      // Admin sees redactable: true for free-text event and false for numeric-only event
+      const adminListRes = await ctx.request('/api/activity')
+      expect(adminListRes.status).toBe(200)
+      const adminList = parseActivityListWire(await adminListRes.json())
+      expect(adminList.events.find((e) => e.id === freeTextEvent.eventId)?.redactable).toBe(true)
+      expect(adminList.events.find((e) => e.id === nonFreeTextEvent.eventId)?.redactable).toBe(false)
+
+      // Admin sees redactable on Record history and Recent endpoints too
+      const adminHistoryRes = await ctx.request('/api/activity/records/derivation/404')
+      expect(adminHistoryRes.status).toBe(200)
+      const adminHistory = parseRecordHistoryWire(await adminHistoryRes.json())
+      expect(adminHistory.events[0]?.redactable).toBe(true)
+
+      const adminRecentRes = await ctx.request('/api/activity/recent')
+      expect(adminRecentRes.status).toBe(200)
+      const adminRecent = parseRecentActivityWire(await adminRecentRes.json())
+      expect(adminRecent.events.find((e) => e.id === freeTextEvent.eventId)?.redactable).toBe(true)
+      expect(adminRecent.events.find((e) => e.id === nonFreeTextEvent.eventId)?.redactable).toBe(false)
+
+      // Non-admins never receive the redactable key on the wire (ADR 0005)
+      for (const cookie of [ctx.cookies.member, ctx.cookies.viewer]) {
+        const listRes = await ctx.request('/api/activity', { cookie })
+        expect(listRes.status).toBe(200)
+        const list = parseActivityListWire(await listRes.json())
+        for (const ev of list.events) {
+          expect('redactable' in ev).toBe(false)
+        }
+
+        const histRes = await ctx.request('/api/activity/records/derivation/404', { cookie })
+        expect(histRes.status).toBe(200)
+        const hist = parseRecordHistoryWire(await histRes.json())
+        for (const ev of hist.events) {
+          expect('redactable' in ev).toBe(false)
+        }
+
+        const recentRes = await ctx.request('/api/activity/recent', { cookie })
+        expect(recentRes.status).toBe(200)
+        const recent = parseRecentActivityWire(await recentRes.json())
+        for (const ev of recent.events) {
+          expect('redactable' in ev).toBe(false)
+        }
+      }
+
+      // After redaction, redactable flips to false for admins
+      const redactRes = await ctx.request(`/api/activity/${freeTextEvent.eventId}/redact`, {
+        method: 'POST',
+      })
+      expect(redactRes.status).toBe(200)
+
+      const afterRes = await ctx.request('/api/activity')
+      expect(afterRes.status).toBe(200)
+      const afterList = parseActivityListWire(await afterRes.json())
+      expect(afterList.events.find((e) => e.id === freeTextEvent.eventId)?.redactable).toBe(false)
+    })
+  })
+
+  describe('isActivityEventRedactable (Finding 1)', () => {
+    it('detects unredacted text along declared freeTextFields paths and ignores redacted or empty values', () => {
+      expect(
+        isActivityEventRedactable('derivation.created', {
+          derivationType: 'dna_extraction',
+          notes: 'Sensitive note',
+        }),
+      ).toBe(true)
+      expect(
+        isActivityEventRedactable('derivation.created', {
+          derivationType: 'dna_extraction',
+          notes: REDACTED_PLACEHOLDER,
+          protocol: '',
+        }),
+      ).toBe(false)
+      expect(
+        isActivityEventRedactable('derivation.updated', {
+          changes: {
+            properties: { from: { nested: ['secret'] }, to: null },
+          },
+        }),
+      ).toBe(true)
+      expect(
+        isActivityEventRedactable('derivation.updated', {
+          changes: {
+            properties: { from: { nested: [REDACTED_PLACEHOLDER] }, to: null },
+          },
+        }),
+      ).toBe(false)
+      expect(
+        isActivityEventRedactable('container.updated', {
+          changes: { remainingQuantity: { from: 100, to: 50 } },
+        }),
+      ).toBe(false)
+      expect(
+        isActivityEventRedactable('import.bulk_combined', {
+          fileName: 'batch.csv',
+          comment: 'undeclared key',
+        }),
+      ).toBe(false)
+      expect(isActivityEventRedactable('container.updated', null)).toBe(false)
+      expect(isActivityEventRedactable('unknown.action', { notes: 'hi' })).toBe(false)
     })
   })
 })

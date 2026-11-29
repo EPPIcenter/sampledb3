@@ -27,6 +27,63 @@ function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
+function hasUnredactedString(value: unknown): boolean {
+  if (typeof value === 'string') {
+    return value.length > 0 && value !== REDACTED_PLACEHOLDER
+  }
+  if (Array.isArray(value)) {
+    return value.some(hasUnredactedString)
+  }
+  if (isPlainRecord(value)) {
+    return Object.values(value).some(hasUnredactedString)
+  }
+  return false
+}
+
+function hasUnredactedAtPath(
+  node: Record<string, unknown>,
+  segments: readonly string[],
+): boolean {
+  if (segments.length === 0) {
+    return false
+  }
+  const [head, ...tail] = segments
+  if (!(head in node)) {
+    return false
+  }
+  const current = node[head]
+  if (tail.length === 0) {
+    return hasUnredactedString(current)
+  }
+  if (!isPlainRecord(current)) {
+    return false
+  }
+  return hasUnredactedAtPath(current, tail)
+}
+
+/**
+ * Return true when any path declared in the action's `freeTextFields` currently holds
+ * non-empty, unredacted text inside `summary`. Used to compute the admin-only `redactable`
+ * wire flag from the same registry source of truth that `redactActivityEvent` uses.
+ */
+export function isActivityEventRedactable(
+  action: string,
+  summary: Record<string, unknown> | null | undefined,
+): boolean {
+  if (!summary) {
+    return false
+  }
+  const def = getActivityActionDefinition(action)
+  const declaredPaths = def?.freeTextFields ?? []
+  for (const path of declaredPaths) {
+    const segments = path.split('.').filter((s) => s.length > 0)
+    if (hasUnredactedAtPath(summary, segments)) {
+      return true
+    }
+  }
+  return false
+}
+
 /**
  * Recursively replace every string value inside `value` with `REDACTED_PLACEHOLDER`,
  * preserving non-string scalars (`null`, numbers, booleans).

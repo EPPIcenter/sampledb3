@@ -177,4 +177,22 @@ describe('activity wire schemas', () => {
 
     expect(parsed.target).toEqual({ label: 'Unknown account' })
   })
+
+  it('accepts optional boolean redactable and rejects null (Finding 1, ADR 0005)', () => {
+    const base = {
+      id: 88,
+      occurredAt: '2026-11-20 14:30:00',
+      category: 'data' as const,
+      action: 'container.updated',
+      outcome: 'succeeded' as const,
+      actor: { type: 'user' as const, id: 1, name: 'Maya Chen' },
+      channel: 'web' as const,
+      count: 1,
+    }
+
+    expect(activityEventWireSchema.parse({ ...base, redactable: true }).redactable).toBe(true)
+    expect(activityEventWireSchema.parse({ ...base, redactable: false }).redactable).toBe(false)
+    expect(activityEventWireSchema.parse(base).redactable).toBeUndefined()
+    expect(activityEventWireSchema.safeParse({ ...base, redactable: null }).success).toBe(false)
+  })
 })

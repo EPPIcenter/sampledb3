@@ -6,7 +6,6 @@ import {
   formatActivitySentence,
   formatFieldChanges,
   getActivityTargetUrl,
-  hasRedactableFreeText,
 } from '../activity-sentences'
 
 function makeEvent(overrides: Partial<ActivityEventWire>): ActivityEventWire {
@@ -181,52 +180,6 @@ describe('activity-sentences', () => {
         }),
       ),
     ).toBe('Updated setting connected apps (enabled no → yes)')
-  })
-
-  it('detects redactable free-text fields and ignores already-redacted events', () => {
-    expect(
-      hasRedactableFreeText(
-        makeEvent({
-          summary: { changes: { comment: { from: 'secret', to: 'clean' } } },
-        }),
-      ),
-    ).toBe(true)
-
-    expect(
-      hasRedactableFreeText(
-        makeEvent({
-          summary: { description: 'Study note' },
-        }),
-      ),
-    ).toBe(true)
-
-    expect(
-      hasRedactableFreeText(
-        makeEvent({
-          action: 'derivation.updated',
-          summary: {
-            changes: { properties: { from: '{"secret":"a"}', to: '{"secret":"b"}' } },
-          },
-        }),
-      ),
-    ).toBe(true)
-
-    expect(
-      hasRedactableFreeText(
-        makeEvent({
-          redactedAt: '2026-11-11 10:00:00',
-          summary: { changes: { comment: { from: '[redacted]', to: '[redacted]' } } },
-        }),
-      ),
-    ).toBe(false)
-
-    expect(
-      hasRedactableFreeText(
-        makeEvent({
-          summary: { changes: { remainingQuantity: { from: 100, to: 50 } } },
-        }),
-      ),
-    ).toBe(false)
   })
 
   it('resolves clickable target URLs only for non-deleted routable entities', () => {

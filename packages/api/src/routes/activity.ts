@@ -193,8 +193,10 @@ export function createActivityRoutes(database: Database): Hono {
         ? Math.min(Math.max(requested, 1), MAX_RECENT_ACTIVITY)
         : 10
 
+      const user = c.get('user')
       const result = await listActivityEvents(database, {
         allowAdminCategories: false,
+        includeRedactable: user?.role === 'admin',
         page: 1,
         limit,
         maxLimit: MAX_RECENT_ACTIVITY,

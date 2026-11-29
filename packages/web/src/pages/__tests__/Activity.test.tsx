@@ -120,6 +120,7 @@ describe('Activity page', () => {
               id: 7,
               requestId: 'req-secret-trace',
               summary: { changes: { comment: { from: 'oops', to: 'fixed' } } },
+              redactable: true,
             }),
           ]),
         )
@@ -145,7 +146,7 @@ describe('Activity page', () => {
       },
     )
 
-    it('shows admin-only filters, Redact text on free-text events only, and Error Logs link for admins', async () => {
+    it('shows admin-only filters, Redact text only when server marks redactable true, and Error Logs link for admins', async () => {
       const user = userEvent.setup()
       mockRole('admin')
       vi.mocked(activityLogApi.list).mockResolvedValue(
@@ -154,6 +155,7 @@ describe('Activity page', () => {
             id: 11,
             requestId: 'req-admin-99',
             summary: { changes: { comment: { from: 'private text', to: 'clean' } } },
+            redactable: true,
           }),
           makeEvent({
             id: 12,
@@ -170,12 +172,20 @@ describe('Activity page', () => {
               specimensCreated: 0,
               subjectsCreated: 0,
             },
+            redactable: false,
           }),
           makeEvent({
             id: 13,
             redactedAt: '2026-11-11 08:00:00',
             redactedByUser: { id: 1, name: 'Ada Admin' },
             summary: { changes: { comment: { from: '[redacted]', to: '[redacted]' } } },
+            redactable: false,
+          }),
+          makeEvent({
+            id: 14,
+            // Even if summary carries a comment-like key, web relies strictly on server redactable flag
+            summary: { changes: { comment: { from: 'unflagged', to: 'still unflagged' } } },
+            redactable: false,
           }),
         ]),
       )
@@ -299,6 +309,7 @@ describe('Activity page', () => {
           makeEvent({
             id: 55,
             summary: { changes: { comment: { from: 'secret', to: 'ok' } } },
+            redactable: true,
           }),
         ]),
       )

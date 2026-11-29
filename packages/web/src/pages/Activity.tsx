@@ -18,7 +18,6 @@ import {
   formatActivityCategoryLabel,
   formatActivitySentence,
   getActivityTargetUrl,
-  hasRedactableFreeText,
 } from '../lib/activity-sentences'
 import { formatDate, formatDateTime } from '../lib/date-utils'
 import Pagination from '../components/Pagination'
@@ -438,7 +437,7 @@ export default function Activity() {
                   const sentence = formatActivitySentence(event)
                   const actorLabel = formatActivityActor(event.actor)
                   const targetUrl = getActivityTargetUrl(event)
-                  const canRedact = isAdmin && hasRedactableFreeText(event)
+                  const canRedact = isAdmin && event.redactable === true
                   const hasSummaryEntries =
                     event.summary !== undefined && Object.keys(event.summary).length > 0
 

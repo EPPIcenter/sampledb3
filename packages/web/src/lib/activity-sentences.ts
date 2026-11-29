@@ -1,8 +1,5 @@
 import type { ActivityCategoryWire, ActivityEventWire } from '@sampledb/contract/wire'
 
-const FREE_TEXT_KEYS = ['comment', 'description', 'notes', 'protocol', 'properties'] as const
-const REDACTED_PLACEHOLDER = '[redacted]'
-
 type SummaryRecord = Record<string, unknown>
 
 function asRecord(value: unknown): SummaryRecord | null {
@@ -606,38 +603,6 @@ export function formatActivityActorSentence(
   const actorLabel = formatActivityActor(event.actor)
   const lowered = sentence.length > 0 ? sentence.charAt(0).toLowerCase() + sentence.slice(1) : sentence
   return `${actorLabel} ${lowered}`
-}
-
-/**
- * Return true when an event has unredacted free-text values (`comment`, `description`,
- * `notes`, or `protocol`) that an admin can redact via `POST /api/activity/:id/redact`.
- */
-export function hasRedactableFreeText(event: ActivityEventWire): boolean {
-  if (event.redactedAt) return false
-  const summary = asRecord(event.summary)
-  if (!summary) return false
-
-  const isUnredactedString = (value: unknown): boolean =>
-    typeof value === 'string' && value.length > 0 && value !== REDACTED_PLACEHOLDER
-
-  for (const key of FREE_TEXT_KEYS) {
-    if (isUnredactedString(summary[key])) {
-      return true
-    }
-  }
-
-  const changes = asRecord(summary.changes)
-  if (changes) {
-    for (const key of FREE_TEXT_KEYS) {
-      const diff = asRecord(changes[key])
-      if (!diff) continue
-      if (isUnredactedString(diff.from) || isUnredactedString(diff.to)) {
-        return true
-      }
-    }
-  }
-
-  return false
 }
 
 /**

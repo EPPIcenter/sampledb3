@@ -101,6 +101,8 @@ export const activityEventWireSchema = z
     summary: z.record(z.string(), z.unknown()).optional(),
     redactedAt: z.string().optional(),
     redactedByUser: userAttributionWireSchema.optional(),
+    /** Admin-only flag computed from the action registry's `freeTextFields` and event summary; omitted for non-admins (ADR 0005). */
+    redactable: z.boolean().optional(),
     count: z.number().int().positive(),
     relations: z.array(z.string().min(1)).optional(),
   })

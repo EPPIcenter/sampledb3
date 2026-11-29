@@ -48,6 +48,7 @@ import { parseStoredTimestamp, shiftCalendarDate, toStoredTimestamp } from '../d
 import { ValidationError } from '../error-handler'
 import { getActivityTrackingStartedAt } from '../settings'
 import { loadUserAttributions } from '../user-attribution'
+import { isActivityEventRedactable } from './redaction'
 import { ACTIVITY_ENTITY_TYPES, type ActivityEntityType } from './types'
 
 export const DEFAULT_ACTIVITY_PAGE_SIZE = 25
@@ -62,6 +63,8 @@ export interface ActivityTargetFilter {
 export interface ActivityListQueryOptions {
   /** When false (viewers, members, MCP), restricts results to PUBLIC_ACTIVITY_CATEGORIES. */
   allowAdminCategories: boolean
+  /** Emit admin-only `redactable` boolean on each event (ADR 0005). Defaults to `allowAdminCategories`. */
+  includeRedactable?: boolean
   page?: number
   limit?: number
   maxLimit?: number
@@ -112,6 +115,8 @@ export interface RecordHistoryQueryOptions {
   entityType: ActivityEntityType
   entityId: string
   allowAdminCategories: boolean
+  /** Emit admin-only `redactable` boolean on each event (ADR 0005). Defaults to `allowAdminCategories`. */
+  includeRedactable?: boolean
   page?: number
   limit?: number
 }
@@ -206,9 +211,15 @@ function buildPagination(page: number, limit: number, total: number): ActivityPa
 async function mapEventRowsToWire(
   db: Database,
   rows: readonly ActivityEventRow[],
-  relationsByEventId?: ReadonlyMap<number, string[]>,
+  options?: {
+    relationsByEventId?: ReadonlyMap<number, string[]>
+    includeRedactable?: boolean
+  },
 ): Promise<ActivityEventWire[]> {
   if (rows.length === 0) return []
+
+  const relationsByEventId = options?.relationsByEventId
+  const includeRedactable = options?.includeRedactable === true
 
   const userIds: number[] = []
   for (const row of rows) {
@@ -257,6 +268,9 @@ async function mapEventRowsToWire(
       ...(row.summary != null ? { summary: row.summary } : {}),
       ...(row.redactedAt ? { redactedAt: row.redactedAt } : {}),
       ...(resolvedRedactedBy ? { redactedByUser: resolvedRedactedBy } : {}),
+      ...(includeRedactable
+        ? { redactable: isActivityEventRedactable(row.action, row.summary) }
+        : {}),
       count: row.count,
     }
 
@@ -651,7 +665,9 @@ export async function listActivityEvents(
             .offset(offset)
   }
 
-  const events = await mapEventRowsToWire(db, rows)
+  const events = await mapEventRowsToWire(db, rows, {
+    includeRedactable: options.includeRedactable ?? options.allowAdminCategories,
+  })
 
   return {
     events,
@@ -746,7 +762,10 @@ export async function getRecordHistory(
     }
   }
 
-  const events = await mapEventRowsToWire(db, rows, relationsByEventId)
+  const events = await mapEventRowsToWire(db, rows, {
+    relationsByEventId,
+    includeRedactable: options.includeRedactable ?? options.allowAdminCategories,
+  })
 
   return {
     record: {
