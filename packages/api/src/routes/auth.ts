@@ -12,30 +12,50 @@ import { getRequestId } from '../middleware/request-context'
 import { ConflictError, handleRouteError, NotFoundError, ValidationError } from '../lib/error-handler'
 import {
   toPublicUser,
+  toActorRole,
   verifyLoginCredentials,
   verifyPasswordConstantTime,
+  recordFailedLoginAttempt,
   createUserSession,
   deleteSessionByToken,
+  logoutSessionByToken,
   deleteUserSessions,
   registerApprovedUser,
   assertUserIdentityFree,
   BCRYPT_COST,
 } from '../lib/auth/auth-service'
+import { withWriteTransaction } from '../db/write-transaction'
+import {
+  exemptCurrentRequestFromActivityGuard,
+  recordActivity,
+  updateActorContext,
+  type FieldChange,
+} from '../lib/activity'
 import { listUserConnectedApps, revokeConnectedApp } from '../lib/mcp/connected-apps'
 
 function publicUserResponse(user: ReturnType<typeof toPublicUser>) {
   return { user: { ...user, username: user.username || undefined } }
 }
-import { utcNow } from '../lib/datetime'
+import { toStoredTimestamp, utcNow } from '../lib/datetime'
 import { requireParam, setsNoField } from '../lib/common-validators'
 
 /** 400 for a PATCH or PUT whose body sets no field. */
 const NOTHING_TO_UPDATE = 'Nothing to update: send at least one field to change.'
 
-export function createAuthRoutes(database: Database, settingsDb?: Database) {
+export interface CreateAuthRoutesOptions {
+  /** Injectable clock for deterministic testing of failed sign-in grouping. */
+  now?: () => Date
+}
+
+export function createAuthRoutes(
+  database: Database,
+  settingsDb?: Database,
+  options?: CreateAuthRoutesOptions,
+) {
   const auth = new Hono()
   // Use settingsDb if provided (for tests), otherwise use the passed database
   const dbForSettings = settingsDb || database
+  const getNow = options?.now ?? (() => new Date())
   
   // Create middleware with the test database
   const authMiddleware = createAuthMiddleware(database)
@@ -87,15 +107,44 @@ auth.post('/login', rateLimit(10, 60 * 1000), async (c) => {
   try {
     const body = await c.req.json()
     const { emailOrUsername, password } = loginSchema.parse(body)
+    const now = getNow()
 
-    const user = await verifyLoginCredentials(database, emailOrUsername, password)
-    const { sessionToken, maxAgeSeconds } = await createUserSession(database, user.id)
+    const user = await verifyLoginCredentials(database, emailOrUsername, password, { now })
+    const { sessionToken, maxAgeSeconds } = await withWriteTransaction(database, async (tx) => {
+      const session = await createUserSession(tx, user.id, settingsDb ?? tx)
+      const timestamp = toStoredTimestamp(now)
 
-    // Update last login
-    await database
-      .update(users)
-      .set({ lastLogin: utcNow() })
-      .where(eq(users.id, user.id))
+      // Update last login
+      await tx
+        .update(users)
+        .set({ lastLogin: timestamp })
+        .where(eq(users.id, user.id))
+
+      await recordActivity(tx, {
+        action: 'auth.login_succeeded',
+        targetType: 'user',
+        targetId: user.id,
+        targetLabel: user.name,
+        summary: { method: 'password' },
+        occurredAt: timestamp,
+        actor: {
+          actorType: 'user',
+          userId: user.id,
+          actorName: user.name,
+          actorRole: toActorRole(user.role),
+          channel: 'web',
+        },
+      })
+
+      return session
+    })
+
+    updateActorContext({
+      actorType: 'user',
+      userId: user.id,
+      actorName: user.name,
+      actorRole: toActorRole(user.role),
+    })
 
     setCookie(c, 'session_id', sessionToken, {
       httpOnly: true,
@@ -146,18 +195,38 @@ auth.post('/self-register', rateLimit(5, 60 * 1000), async (c) => {
     const passwordHash = await bcrypt.hash(data.password, BCRYPT_COST)
     const createdAt = utcNow()
 
-    const [user] = await database
-      .insert(users)
-      .values({
-        email: data.email,
-        username: data.username || null,
-        name: data.name,
-        passwordHash,
-        role: 'member',
-        createdAt,
-        approvedAt: null, // Pending admin approval
+    const user = await withWriteTransaction(database, async (tx) => {
+      const [created] = await tx
+        .insert(users)
+        .values({
+          email: data.email,
+          username: data.username || null,
+          name: data.name,
+          passwordHash,
+          role: 'member',
+          createdAt,
+          approvedAt: null, // Pending admin approval
+        })
+        .returning()
+
+      await recordActivity(tx, {
+        action: 'auth.self_registered',
+        targetType: 'user',
+        targetId: created.id,
+        targetLabel: created.name,
+        summary: { pendingApproval: true },
+        targets: [{ entityType: 'user', entityId: created.id, relation: 'created' }],
+        actor: {
+          actorType: 'anonymous',
+          userId: null,
+          actorName: null,
+          actorRole: null,
+          channel: 'web',
+        },
       })
-      .returning()
+
+      return created
+    })
 
     return c.json({
       user: {
@@ -179,8 +248,12 @@ auth.post('/self-register', rateLimit(5, 60 * 1000), async (c) => {
 // Logout
 auth.post('/logout', async (c) => {
   const sessionToken = getCookie(c, 'session_id')
+  let endedSession = false
   if (sessionToken) {
-    await deleteSessionByToken(database, sessionToken)
+    endedSession = await logoutSessionByToken(database, sessionToken, { now: getNow() })
+  }
+  if (!endedSession) {
+    exemptCurrentRequestFromActivityGuard('Logout with no active session')
   }
   deleteCookie(c, 'session_id')
   return c.json({ message: 'Logged out' })
@@ -263,13 +336,41 @@ auth.patch('/me', authMiddleware, async (c) => {
 
     await assertUserIdentityFree(database, { email: data.email, username: data.username }, currentUser.id)
 
-    const [updated] = await database
-      .update(users)
-      .set(data)
-      .where(eq(users.id, currentUser.id))
-      .returning()
+    const updated = await withWriteTransaction(database, async (tx) => {
+      const [row] = await tx
+        .update(users)
+        .set(data)
+        .where(eq(users.id, currentUser.id))
+        .returning()
 
-    // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- runtime invariant per avoid-masking-bugs: update must return row
+      // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- runtime invariant per avoid-masking-bugs: update must return row
+      if (!row) {
+        return null
+      }
+
+      const changes: Record<string, FieldChange> = {}
+      if (data.name !== undefined && data.name !== existing.name) {
+        changes.name = { from: existing.name, to: row.name }
+      }
+      if (data.email !== undefined && data.email !== existing.email) {
+        changes.email = { from: existing.email, to: row.email }
+      }
+      if (data.username !== undefined && (data.username ?? null) !== (existing.username ?? null)) {
+        changes.username = { from: existing.username ?? null, to: row.username ?? null }
+      }
+
+      await recordActivity(tx, {
+        action: 'user.updated',
+        targetType: 'user',
+        targetId: row.id,
+        targetLabel: row.name,
+        summary: { changes },
+        targets: [{ entityType: 'user', entityId: row.id, relation: 'updated' }],
+      })
+
+      return row
+    })
+
     if (!updated) {
       return c.json({ error: 'User not found' }, 404)
     }
@@ -333,14 +434,28 @@ auth.patch('/me/password', authMiddleware, async (c) => {
     // Hash new password
     const passwordHash = await bcrypt.hash(newPassword, BCRYPT_COST)
 
-    await database
-      .update(users)
-      .set({ passwordHash })
-      .where(eq(users.id, currentUser.id))
+    await withWriteTransaction(database, async (tx) => {
+      await tx
+        .update(users)
+        .set({ passwordHash })
+        .where(eq(users.id, currentUser.id))
 
-    // Revoke all existing sessions except the current one for security
-    // (all of them when there is no session cookie)
-    await deleteUserSessions(database, currentUser.id, getCookie(c, 'session_id'))
+      // Revoke all existing sessions except the current one for security
+      // (all of them when there is no session cookie)
+      await deleteUserSessions(tx, currentUser.id, getCookie(c, 'session_id'), {
+        revokedBy: 'self',
+        requestId: getRequestId(c),
+      })
+
+      await recordActivity(tx, {
+        action: 'user.password_changed',
+        targetType: 'user',
+        targetId: currentUser.id,
+        targetLabel: existing.name,
+        summary: { selfService: true },
+        targets: [{ entityType: 'user', entityId: currentUser.id, relation: 'updated' }],
+      })
+    })
 
     return c.json({ message: 'Password changed successfully' })
   } catch (error) {
@@ -437,12 +552,23 @@ auth.post('/switch', rateLimit(10, 60 * 1000), authMiddleware, async (c) => {
     
     // Same response for a missing user and a wrong password, so the endpoint does not reveal
     // which accounts exist; approval status is only reported after the password checks out.
+    const now = getNow()
     const valid = await verifyPasswordConstantTime(password, targetUser?.passwordHash)
     if (!targetUser || !valid) {
+      await recordFailedLoginAttempt(database, {
+        targetUser,
+        reason: 'invalid_password',
+        now,
+      })
       return c.json({ error: 'Invalid password' }, 401)
     }
 
     if (!targetUser.approvedAt) {
+      await recordFailedLoginAttempt(database, {
+        targetUser,
+        reason: 'pending_approval',
+        now,
+      })
       return c.json({ error: 'Account pending approval' }, 401)
     }
     
@@ -452,20 +578,43 @@ auth.post('/switch', rateLimit(10, 60 * 1000), authMiddleware, async (c) => {
       throw new Error('Session settings are not configured. Please run database initialization.')
     }
 
-    // Delete old session
     const oldSessionToken = getCookie(c, 'session_id')
-    if (oldSessionToken) {
-      await deleteSessionByToken(database, oldSessionToken)
-    }
-    
-    // Create new session for target user
-    const { sessionToken, maxAgeSeconds } = await createUserSession(database, targetUser.id, dbForSettings)
-    
-    // Update last login
-    await database
-      .update(users)
-      .set({ lastLogin: utcNow() })
-      .where(eq(users.id, targetUser.id))
+    const { sessionToken, maxAgeSeconds } = await withWriteTransaction(database, async (tx) => {
+      // Delete old session
+      if (oldSessionToken) {
+        await deleteSessionByToken(tx, oldSessionToken)
+      }
+
+      // Create new session for target user
+      const createdSession = await createUserSession(tx, targetUser.id, settingsDb ?? tx)
+      const timestamp = toStoredTimestamp(now)
+
+      // Update last login
+      await tx
+        .update(users)
+        .set({ lastLogin: timestamp })
+        .where(eq(users.id, targetUser.id))
+
+      await recordActivity(tx, {
+        action: 'auth.user_switched',
+        targetType: 'user',
+        targetId: targetUser.id,
+        targetLabel: targetUser.name,
+        summary: {
+          fromUserId: currentUser.id,
+          fromUserName: currentUser.name,
+          toUserId: targetUser.id,
+          toUserName: targetUser.name,
+        },
+        targets: [
+          { entityType: 'user', entityId: targetUser.id, relation: 'primary' },
+          { entityType: 'user', entityId: currentUser.id, relation: 'affected' },
+        ],
+        occurredAt: timestamp,
+      })
+
+      return createdSession
+    })
     
     setCookie(c, 'session_id', sessionToken, {
       httpOnly: true,
@@ -541,13 +690,44 @@ auth.put('/users/:id', adminMiddleware, async (c) => {
       }
     }
 
-    const [updated] = await database
-      .update(users)
-      .set(data)
-      .where(eq(users.id, id))
-      .returning()
+    const updated = await withWriteTransaction(database, async (tx) => {
+      const [row] = await tx
+        .update(users)
+        .set(data)
+        .where(eq(users.id, id))
+        .returning()
 
-    // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- runtime invariant per avoid-masking-bugs: update must return row
+      // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- runtime invariant per avoid-masking-bugs: update must return row
+      if (!row) {
+        return null
+      }
+
+      const changes: Record<string, FieldChange> = {}
+      if (data.name !== undefined && data.name !== existing.name) {
+        changes.name = { from: existing.name, to: row.name }
+      }
+      if (data.email !== undefined && data.email !== existing.email) {
+        changes.email = { from: existing.email, to: row.email }
+      }
+      if (data.username !== undefined && (data.username ?? null) !== (existing.username ?? null)) {
+        changes.username = { from: existing.username ?? null, to: row.username ?? null }
+      }
+      if (data.role !== undefined && data.role !== existing.role) {
+        changes.role = { from: existing.role, to: row.role }
+      }
+
+      await recordActivity(tx, {
+        action: 'user.updated',
+        targetType: 'user',
+        targetId: row.id,
+        targetLabel: row.name,
+        summary: { changes },
+        targets: [{ entityType: 'user', entityId: row.id, relation: 'updated' }],
+      })
+
+      return row
+    })
+
     if (!updated) {
       return c.json({ error: 'User not found' }, 404)
     }
@@ -594,10 +774,21 @@ auth.patch('/users/:id/approve', adminMiddleware, async (c) => {
     }
 
     const approvedAt = utcNow()
-    await database
-      .update(users)
-      .set({ approvedAt })
-      .where(eq(users.id, id))
+    await withWriteTransaction(database, async (tx) => {
+      await tx
+        .update(users)
+        .set({ approvedAt })
+        .where(eq(users.id, id))
+
+      await recordActivity(tx, {
+        action: 'user.approved',
+        targetType: 'user',
+        targetId: existing.id,
+        targetLabel: existing.name,
+        summary: { role: toActorRole(existing.role) },
+        targets: [{ entityType: 'user', entityId: existing.id, relation: 'updated' }],
+      })
+    })
 
     return c.json({
       user: {
@@ -654,13 +845,27 @@ auth.patch('/users/:id/password', adminMiddleware, async (c) => {
     // Hash new password
     const passwordHash = await bcrypt.hash(password, BCRYPT_COST)
 
-    await database
-      .update(users)
-      .set({ passwordHash })
-      .where(eq(users.id, id))
+    await withWriteTransaction(database, async (tx) => {
+      await tx
+        .update(users)
+        .set({ passwordHash })
+        .where(eq(users.id, id))
 
-    // Revoke all existing sessions for this user
-    await deleteUserSessions(database, id)
+      // Revoke all existing sessions for this user
+      const { sessionsRevoked } = await deleteUserSessions(tx, id, undefined, {
+        revokedBy: 'password_reset',
+        requestId: getRequestId(c),
+      })
+
+      await recordActivity(tx, {
+        action: 'user.password_reset',
+        targetType: 'user',
+        targetId: existing.id,
+        targetLabel: existing.name,
+        summary: { sessionsRevoked },
+        targets: [{ entityType: 'user', entityId: existing.id, relation: 'updated' }],
+      })
+    })
 
     return c.json({ message: 'Password reset successfully' })
   } catch (error) {
@@ -711,17 +916,43 @@ auth.delete('/users/:id', adminMiddleware, async (c) => {
 
     // Soft delete: set deletedAt timestamp
     const deletedAt = utcNow()
-    const softDeleted = await database
-      .update(users)
-      .set({ deletedAt })
-      .where(eq(users.id, id))
-      .returning()
+    const softDeleted = await withWriteTransaction(database, async (tx) => {
+      const rows = await tx
+        .update(users)
+        .set({ deletedAt })
+        .where(eq(users.id, id))
+        .returning()
+
+      if (rows.length === 0) {
+        return rows
+      }
+
+      // Revoke all existing sessions for this user
+      const { sessionsRevoked, connectedAppsRevoked } = await deleteUserSessions(tx, id, undefined, {
+        revokedBy: 'user_deleted',
+        requestId: getRequestId(c),
+      })
+
+      await recordActivity(tx, {
+        action: 'user.deleted',
+        targetType: 'user',
+        targetId: existing.id,
+        targetLabel: existing.name,
+        summary: {
+          role: toActorRole(existing.role),
+          sessionsRevoked,
+          connectedAppsRevoked,
+          destructive: true,
+        },
+        targets: [{ entityType: 'user', entityId: existing.id, relation: 'deleted' }],
+      })
+
+      return rows
+    })
 
     if (softDeleted.length === 0) {
       return c.json({ error: 'User not found' }, 404)
     }
-    // Revoke all existing sessions for this user
-    await deleteUserSessions(database, id)
 
     return c.json({ message: 'User deleted successfully' })
   } catch (error) {
@@ -769,16 +1000,29 @@ auth.post('/users/:id/restore', adminMiddleware, async (c) => {
     }
 
     // Restore: clear deletedAt
-    await database
-      .update(users)
-      .set({ deletedAt: null })
-      .where(eq(users.id, id))
+    const restored = await withWriteTransaction(database, async (tx) => {
+      await tx
+        .update(users)
+        .set({ deletedAt: null })
+        .where(eq(users.id, id))
 
-    const [restored] = await database
-      .select()
-      .from(users)
-      .where(eq(users.id, id))
-      .limit(1)
+      const [row] = await tx
+        .select()
+        .from(users)
+        .where(eq(users.id, id))
+        .limit(1)
+
+      await recordActivity(tx, {
+        action: 'user.restored',
+        targetType: 'user',
+        targetId: row.id,
+        targetLabel: row.name,
+        summary: { role: toActorRole(row.role) },
+        targets: [{ entityType: 'user', entityId: row.id, relation: 'updated' }],
+      })
+
+      return row
+    })
 
     return c.json({
       user: {
@@ -840,10 +1084,41 @@ auth.delete('/sessions/:id', adminMiddleware, async (c) => {
   try {
     const publicId = requireParam(c, 'id')
 
-    const deleted = await database
-      .delete(sessions)
-      .where(eq(sessions.id, publicId))
-      .returning({ id: sessions.id })
+    const deleted = await withWriteTransaction(database, async (tx) => {
+      const rows = await tx
+        .delete(sessions)
+        .where(eq(sessions.id, publicId))
+        .returning({ id: sessions.id, userId: sessions.userId })
+
+      if (rows.length === 0) {
+        return rows
+      }
+
+      const targetUser = await tx
+        .select({ id: users.id, name: users.name })
+        .from(users)
+        .where(eq(users.id, rows[0].userId))
+        .get()
+
+      await recordActivity(tx, {
+        action: 'session.revoked',
+        targetType: 'session',
+        targetId: publicId,
+        targetLabel: targetUser?.name ?? publicId,
+        summary: {
+          ...(targetUser ? { targetUserId: targetUser.id, targetUserName: targetUser.name } : {}),
+          revokedCount: 1,
+        },
+        targets: [
+          { entityType: 'session', entityId: publicId, relation: 'deleted' },
+          ...(targetUser
+            ? [{ entityType: 'user' as const, entityId: targetUser.id, relation: 'affected' as const }]
+            : []),
+        ],
+      })
+
+      return rows
+    })
 
     if (deleted.length === 0) {
       throw new NotFoundError('Session')

@@ -19,6 +19,7 @@ import type { Database } from '../db/client'
 import { utcNow } from '../lib/datetime'
 import { handleRouteError, RouteError } from '../lib/error-handler'
 import { withWriteTransaction } from '../db/write-transaction'
+import { recordActivity } from '../lib/activity'
 // Note: Defaults are only used in the frontend Setup.tsx
 // Backend requires all data to be provided via the API
 
@@ -429,6 +430,25 @@ const initSchema = z.object({
         if (validationErrors.length > 0) {
           throw new SetupRejectedError('Setup validation failed', 500, validationErrors.join('; '))
         }
+
+        await recordActivity(database, {
+          action: 'system.initialized',
+          targetType: 'user',
+          targetId: 1,
+          targetLabel: adminName,
+          summary: {
+            adminName,
+            specimenTypesCount: specimenTypes.length,
+            locationsCount: locations?.length ?? 0,
+          },
+          actor: {
+            actorType: 'system',
+            userId: null,
+            actorName: null,
+            actorRole: null,
+            channel: 'system',
+          },
+        })
       })
 
       return c.json({ success: true, message: 'System initialized successfully' })

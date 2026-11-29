@@ -88,7 +88,10 @@ export async function revokeConnectedApp(
 export async function revokeAllUserConnectedApps(
   database: Database,
   userId: number,
-  options?: { requestId?: string },
+  options?: {
+    revokedBy?: 'self' | 'admin' | 'password_reset' | 'user_deleted'
+    requestId?: string
+  },
 ): Promise<number> {
   const revoked = await database
     .update(connectedApps)
