@@ -1,0 +1,138 @@
+import { describe, expect, it } from 'bun:test'
+import {
+  activityEventWireSchema,
+  parseActivityListWire,
+  parseRecordHistoryWire,
+} from '../activity-wire'
+
+describe('activity wire schemas', () => {
+  it('accepts a valid Activity event with omit-on-wire optional fields', () => {
+    const parsed = activityEventWireSchema.parse({
+      id: 42,
+      occurredAt: '2026-11-20 14:30:00',
+      category: 'import',
+      action: 'import.bulk_combined',
+      outcome: 'succeeded',
+      actor: {
+        type: 'user',
+        id: 7,
+        name: 'Maya Chen',
+        role: 'member',
+      },
+      channel: 'mcp',
+      connectedApp: {
+        id: 'app-1',
+        name: 'Claude Code',
+      },
+      target: {
+        type: 'study',
+        id: '3',
+        label: 'MAL-01',
+      },
+      summary: {
+        atomicMode: 'full_file',
+        subjectsCreated: 4,
+        specimensCreated: 12,
+        containersCreated: 96,
+      },
+      count: 1,
+    })
+
+    expect(parsed.actor.name).toBe('Maya Chen')
+    expect(parsed.connectedApp?.name).toBe('Claude Code')
+  })
+
+  it('rejects email on actor and rejects explicit nulls on optional fields (ADR 0005)', () => {
+    const withEmail = activityEventWireSchema.safeParse({
+      id: 1,
+      occurredAt: '2026-11-20 14:30:00',
+      category: 'data',
+      action: 'container.updated',
+      outcome: 'succeeded',
+      actor: {
+        type: 'user',
+        id: 1,
+        name: 'Maya Chen',
+        email: 'maya@lab.org',
+      },
+      channel: 'web',
+      count: 1,
+    })
+    expect(withEmail.success).toBe(false)
+
+    const withNulls = activityEventWireSchema.safeParse({
+      id: 1,
+      occurredAt: '2026-11-20 14:30:00',
+      category: 'data',
+      action: 'container.updated',
+      outcome: 'succeeded',
+      actor: {
+        type: 'user',
+        name: null,
+      },
+      channel: 'web',
+      count: 1,
+    })
+    expect(withNulls.success).toBe(false)
+
+    const withRawRedactedBy = activityEventWireSchema.safeParse({
+      id: 1,
+      occurredAt: '2026-11-20 14:30:00',
+      category: 'data',
+      action: 'container.updated',
+      outcome: 'succeeded',
+      actor: { type: 'system' },
+      channel: 'system',
+      redactedBy: 2,
+      count: 1,
+    })
+    expect(withRawRedactedBy.success).toBe(false)
+  })
+
+  it('parses list and record history responses including tracking metadata and relations', () => {
+    const list = parseActivityListWire({
+      events: [],
+      pagination: {
+        page: 1,
+        limit: 25,
+        total: 0,
+        totalPages: 0,
+        hasMore: false,
+      },
+      trackingStartedAt: '2026-11-01 00:00:00',
+    })
+    expect(list.trackingStartedAt).toBe('2026-11-01 00:00:00')
+
+    const history = parseRecordHistoryWire({
+      record: {
+        type: 'container',
+        id: '99',
+        createdAt: '2026-10-01 00:00:00',
+      },
+      events: [
+        {
+          id: 10,
+          occurredAt: '2026-11-05 09:00:00',
+          category: 'move',
+          action: 'scan_move.executed',
+          outcome: 'succeeded',
+          actor: { type: 'user', id: 2, name: 'Alex Kim', deactivated: true },
+          channel: 'web',
+          count: 1,
+          relations: ['moved'],
+        },
+      ],
+      pagination: {
+        page: 1,
+        limit: 20,
+        total: 1,
+        totalPages: 1,
+        hasMore: false,
+      },
+      trackingStartedAt: '2026-11-01 00:00:00',
+      createdBeforeTracking: true,
+    })
+    expect(history.createdBeforeTracking).toBe(true)
+    expect(history.events[0].relations).toEqual(['moved'])
+  })
+})
