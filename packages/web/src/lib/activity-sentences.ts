@@ -359,11 +359,17 @@ export function formatActivitySentence(
     }
     case 'container.tag_added': {
       const tagName = asString(summary.tagName)
-      return tagName ? `Added Tag ${tagName}` : 'Added Tag'
+      const base = tagName ? `Added Tag ${tagName}` : 'Added Tag'
+      return contextType !== 'container' && targetLabel
+        ? `${base} to Container ${targetLabel}`
+        : base
     }
     case 'container.tag_removed': {
       const tagName = asString(summary.tagName)
-      return tagName ? `Removed Tag ${tagName}` : 'Removed Tag'
+      const base = tagName ? `Removed Tag ${tagName}` : 'Removed Tag'
+      return contextType !== 'container' && targetLabel
+        ? `${base} from Container ${targetLabel}`
+        : base
     }
 
     case 'collection.created': {

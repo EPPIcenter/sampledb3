@@ -283,12 +283,32 @@ describe('activity-sentences', () => {
     expect(
       formatActivitySentence(
         makeEvent({
-          category: 'data',
           action: 'qpcr_experiment.plate_saved',
+          category: 'data',
           target: { type: 'qpcr_experiment', id: '4', label: 'EXP-4' },
           summary: { wellCount: 96 },
         }),
       ),
     ).toBe('Saved plate layout for qPCR experiment EXP-4 (96 wells)')
+  })
+
+  it('includes Container label on tag changes on global feeds and omits it inside Container History (Finding 6)', () => {
+    const tagAdded = makeEvent({
+      action: 'container.tag_added',
+      target: { type: 'container', id: '42', label: 'MT-0042' },
+      summary: { tagName: 'QC' },
+    })
+    const tagRemoved = makeEvent({
+      action: 'container.tag_removed',
+      target: { type: 'container', id: '42', label: 'MT-0042' },
+      summary: { tagName: 'QC' },
+    })
+
+    expect(formatActivitySentence(tagAdded)).toBe('Added Tag QC to Container MT-0042')
+    expect(formatActivityActorSentence(tagAdded)).toBe('Maya Chen added Tag QC to Container MT-0042')
+    expect(formatActivitySentence(tagRemoved)).toBe('Removed Tag QC from Container MT-0042')
+
+    expect(formatActivitySentence(tagAdded, { contextEntityType: 'container' })).toBe('Added Tag QC')
+    expect(formatActivitySentence(tagRemoved, { contextEntityType: 'container' })).toBe('Removed Tag QC')
   })
 })
