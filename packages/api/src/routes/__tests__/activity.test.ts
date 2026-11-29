@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { eq } from 'drizzle-orm'
 import {
   parseActivityListWire,
+  parseRecentActivityWire,
   parseRecordHistoryWire,
   ADMIN_ONLY_ACTIVITY_CATEGORIES,
 } from '@sampledb/contract/wire'
@@ -12,17 +13,11 @@ import {
 } from '../../__tests__/helpers/authenticated-route-test'
 import { createTestUser } from '../../__tests__/helpers/auth-helpers'
 import {
-  createTestControlDefinition,
-  createTestControlBatch,
   createTestSpecimenType,
   createTestSpecimen,
   createTestStudy,
   createTestStudySubject,
   createTestStorageContainer,
-  createTestStorageType,
-  createTestLocation,
-  createTestMicronixPlate,
-  createTestMicronixTube,
 } from '../../__tests__/helpers/factories'
 import { activityEventTargets, activityEvents, storageContainer, users } from '../../db/schema'
 import { recordActivity } from '../../lib/activity/recorder'
@@ -59,11 +54,11 @@ describe('Activity API', () => {
   })
 
   describe('GET /api/activity/recent', () => {
-    it('returns 200 and array', async () => {
+    it('returns 200 with empty events list when no events exist', async () => {
       const res = await ctx.request('/api/activity/recent', { method: 'GET' })
       expect(res.status).toBe(200)
-      const data = (await res.json()) as { activity?: unknown[] }
-      expect(Array.isArray(data.activity)).toBe(true)
+      const data = parseRecentActivityWire(await res.json())
+      expect(data.events).toEqual([])
     })
 
     it('returns 401 when not authenticated', async () => {
@@ -73,67 +68,97 @@ describe('Activity API', () => {
       expect(res.status).toBe(401)
     })
 
-    it('returns control specimen labels without database ID, with definition and batch names', async () => {
-      const definition = await createTestControlDefinition(ctx.db, {
-        name: 'HPV18 DBS Control',
-        controlType: 'blood',
-      })
-      const batch = await createTestControlBatch(ctx.db, definition.id, {
-        name: 'HPV18-2024-001',
-        productionDate: '2024-01-15',
-      })
-      const specimenType = await createTestSpecimenType(ctx.db, { name: 'DBS' })
-      const controlSpecimen = await createTestSpecimen(ctx.db, specimenType.id, {
-        controlBatchId: batch.id,
+    it('returns grouped Activity events newest-first with Connected app badge and excludes admin-only categories', async () => {
+      const allUsers = await ctx.db.select().from(users)
+      const maya = allUsers.find((u) => u.email === 'member@test.com')!
+      const ada = allUsers.find((u) => u.email === 'admin@test.com')!
+
+      await recordActivity(ctx.db, {
+        action: 'scan_move.executed',
+        targetType: 'micronix_plate',
+        targetId: 2,
+        targetLabel: 'Plate-B',
+        summary: {
+          collectionType: 'micronix_plate',
+          movedCount: 96,
+          sourceCollections: [{ type: 'micronix_plate', name: 'Plate-A' }],
+          targetCollections: [{ type: 'micronix_plate', name: 'Plate-B' }],
+        },
+        occurredAt: '2026-11-10 09:00:00',
+        actor: { actorType: 'user', userId: maya.id, actorName: maya.name, actorRole: 'member', channel: 'web' },
       })
 
-      const res = await ctx.request('/api/activity/recent', { method: 'GET' })
-      expect(res.status).toBe(200)
-      const data = (await res.json()) as {
-        activity?: Array<{ id: number; type: string; label: string; context?: string }>
+      await recordActivity(ctx.db, {
+        action: 'import.bulk_combined',
+        targetType: 'study',
+        targetId: 1,
+        targetLabel: 'MAL-01',
+        summary: {
+          atomicMode: 'full_file',
+          studyShortCodes: ['MAL-01'],
+          subjectsCreated: 12,
+          specimensCreated: 24,
+          containersCreated: 96,
+        },
+        occurredAt: '2026-11-10 10:00:00',
+        actor: {
+          actorType: 'user',
+          userId: maya.id,
+          actorName: maya.name,
+          actorRole: 'member',
+          channel: 'mcp',
+          connectedAppId: 'conn-cc',
+          connectedAppName: 'Claude Code',
+        },
+      })
+
+      // Admin-only events must stay off the dashboard Recent Activity feed (even for admins)
+      await recordActivity(ctx.db, {
+        action: 'auth.login_succeeded',
+        summary: { method: 'password' },
+        occurredAt: '2026-11-10 11:00:00',
+        actor: { actorType: 'user', userId: ada.id, actorName: ada.name, actorRole: 'admin', channel: 'web' },
+      })
+      await recordActivity(ctx.db, {
+        action: 'setting.updated',
+        targetType: 'setting',
+        targetId: 'connected_apps',
+        targetLabel: 'connected_apps',
+        summary: { key: 'connected_apps', scope: 'system' },
+        occurredAt: '2026-11-10 11:01:00',
+        actor: { actorType: 'user', userId: ada.id, actorName: ada.name, actorRole: 'admin', channel: 'web' },
+      })
+      await recordActivity(ctx.db, {
+        action: 'connected_app.authorized',
+        targetType: 'connected_app',
+        targetId: 'conn-cc',
+        targetLabel: 'Claude Code',
+        summary: { clientId: 'client-1', clientName: 'Claude Code' },
+        occurredAt: '2026-11-10 11:02:00',
+        actor: { actorType: 'user', userId: maya.id, actorName: maya.name, actorRole: 'member', channel: 'web' },
+      })
+
+      for (const cookie of [ctx.cookies.viewer, undefined, ctx.cookies.admin]) {
+        const res = await ctx.request('/api/activity/recent', { method: 'GET', cookie })
+        expect(res.status).toBe(200)
+        const raw = await res.text()
+        expect(raw).not.toContain('member@test.com')
+        expect(raw).not.toContain('admin@test.com')
+        const data = parseRecentActivityWire(JSON.parse(raw))
+        expect(data.events).toHaveLength(2)
+        expect(data.events.map((e) => e.action)).toEqual(['import.bulk_combined', 'scan_move.executed'])
+        expect(data.events[0].connectedApp).toEqual({ id: 'conn-cc', name: 'Claude Code' })
+        for (const adminCat of ADMIN_ONLY_ACTIVITY_CATEGORIES) {
+          expect(data.events.some((e) => e.category === adminCat)).toBe(false)
+        }
       }
-      expect(Array.isArray(data.activity)).toBe(true)
 
-      const specimenActivity = data.activity!.find(
-        (a) => a.type === 'specimen' && a.id === controlSpecimen.id
-      )
-      expect(specimenActivity).toBeDefined()
-      expect(specimenActivity!.label).not.toMatch(/#\d+/)
-      expect(specimenActivity!.label).toContain('HPV18 DBS Control')
-      expect(specimenActivity!.label).toContain('HPV18-2024-001')
-      expect(specimenActivity).toMatchObject({
-        label: 'DBS • HPV18 DBS Control (HPV18-2024-001)',
-        context: '2024-01-15',
-      })
-    })
-
-    it('labels subject specimens and their containers with subject and study', async () => {
-      const studyRecord = await createTestStudy(ctx.db, { title: 'Malaria Cohort', shortCode: 'MAL' })
-      const subject = await createTestStudySubject(ctx.db, { studyId: studyRecord.id, name: 'P-001' })
-      const type = await createTestSpecimenType(ctx.db, { name: 'Whole Blood' })
-      const spec = await createTestSpecimen(ctx.db, type.id, { studySubjectId: subject.id })
-      const container = await createTestStorageContainer(ctx.db, { specimenId: spec.id })
-      const storageType = await createTestStorageType(ctx.db, { name: 'Freezer' })
-      const loc = await createTestLocation(ctx.db, { name: 'Loc', storageTypeId: String(storageType.id) })
-      const plate = await createTestMicronixPlate(ctx.db, { name: 'P1', locationId: loc.id })
-      await createTestMicronixTube(ctx.db, {
-        containerId: container.id,
-        collectionId: plate.id,
-        barcode: 'MT-9',
-        position: 'A01',
-      })
-
-      const res = await ctx.request('/api/activity/recent', { method: 'GET' })
-      const data = (await res.json()) as { activity: Array<{ id: number; type: string; label: string; context?: string }> }
-
-      expect(data.activity.find((a) => a.type === 'specimen' && a.id === spec.id)).toMatchObject({
-        label: 'Whole Blood • P-001 (MAL)',
-        context: 'Malaria Cohort',
-      })
-      expect(data.activity.find((a) => a.type === 'container' && a.id === container.id)).toMatchObject({
-        label: 'Micronix Tube (MT-9)',
-        context: 'Whole Blood • P-001 (MAL)',
-      })
+      // Respects limit parameter
+      const limitedRes = await ctx.request('/api/activity/recent?limit=1', { method: 'GET' })
+      expect(limitedRes.status).toBe(200)
+      const limited = parseRecentActivityWire(await limitedRes.json())
+      expect(limited.events).toHaveLength(1)
+      expect(limited.events[0].action).toBe('import.bulk_combined')
     })
   })
 

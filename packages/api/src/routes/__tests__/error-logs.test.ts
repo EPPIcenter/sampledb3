@@ -78,6 +78,30 @@ describe('Error Logs API', () => {
       const res = await authenticatedRequest(ctx.createRequestApp(), '/api/error-logs', { method: 'GET' })
       expect(res.status).toBe(401)
     })
+
+    it('matches requestId stored in error log context via search query', async () => {
+      await ctx.db.insert(errorLogs).values([
+        {
+          source: 'backend',
+          level: 'error',
+          message: 'Import failed unexpectedly',
+          context: { requestId: 'req-trace-999' },
+        },
+        {
+          source: 'backend',
+          level: 'error',
+          message: 'Unrelated failure',
+          context: { requestId: 'req-other-111' },
+        },
+      ])
+
+      const res = await ctx.request('/api/error-logs?search=req-trace-999')
+      expect(res.status).toBe(200)
+      const data = (await res.json()) as { logs: Array<{ message: string; context?: { requestId?: string } }> }
+      expect(data.logs).toHaveLength(1)
+      expect(data.logs[0].message).toBe('Import failed unexpectedly')
+      expect(data.logs[0].context?.requestId).toBe('req-trace-999')
+    })
   })
 
   describe('POST /api/error-logs', () => {

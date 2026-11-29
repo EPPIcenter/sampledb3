@@ -157,3 +157,17 @@ export type RecordHistoryWire = z.infer<typeof recordHistoryWireSchema>
 export function parseRecordHistoryWire(body: unknown): RecordHistoryWire {
   return recordHistoryWireSchema.parse(body)
 }
+
+/** Response shape for `GET /api/activity/recent`. */
+export const recentActivityWireSchema = z
+  .object({
+    events: z.array(activityEventWireSchema),
+    trackingStartedAt: z.string().optional(),
+  })
+  .strict()
+
+export type RecentActivityWire = z.infer<typeof recentActivityWireSchema>
+
+export function parseRecentActivityWire(body: unknown): RecentActivityWire {
+  return recentActivityWireSchema.parse(body)
+}

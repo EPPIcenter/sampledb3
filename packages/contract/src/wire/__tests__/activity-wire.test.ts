@@ -2,6 +2,7 @@ import { describe, expect, it } from 'bun:test'
 import {
   activityEventWireSchema,
   parseActivityListWire,
+  parseRecentActivityWire,
   parseRecordHistoryWire,
 } from '../activity-wire'
 
@@ -134,5 +135,27 @@ describe('activity wire schemas', () => {
     })
     expect(history.createdBeforeTracking).toBe(true)
     expect(history.events[0].relations).toEqual(['moved'])
+
+    const recent = parseRecentActivityWire({
+      events: [
+        {
+          id: 11,
+          occurredAt: '2026-11-06 11:00:00',
+          category: 'import',
+          action: 'import.bulk_combined',
+          outcome: 'succeeded',
+          actor: { type: 'user', id: 1, name: 'Maya Chen' },
+          channel: 'mcp',
+          connectedApp: { id: 'conn-1', name: 'Claude Code' },
+          target: { type: 'study', id: '1', label: 'MAL-01' },
+          summary: { atomicMode: 'full_file', containersCreated: 96, specimensCreated: 32, subjectsCreated: 8 },
+          count: 1,
+        },
+      ],
+      trackingStartedAt: '2026-11-01 00:00:00',
+    })
+    expect(recent.events).toHaveLength(1)
+    expect(recent.events[0].connectedApp?.name).toBe('Claude Code')
+    expect(recent.trackingStartedAt).toBe('2026-11-01 00:00:00')
   })
 })

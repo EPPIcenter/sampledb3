@@ -144,7 +144,8 @@ export function createErrorLogsRoutes(database: Database): Hono {
         conditions.push(
           or(
             likeContains(errorLogs.message, search),
-            likeContains(errorLogs.errorCode, search)
+            likeContains(errorLogs.errorCode, search),
+            likeContains(sql`CAST(${errorLogs.context} AS TEXT)`, search)
           )!
         )
       }

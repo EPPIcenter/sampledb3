@@ -37,8 +37,10 @@ export {
   activityPaginationWireSchema,
   activityListWireSchema,
   recordHistoryWireSchema,
+  recentActivityWireSchema,
   parseActivityListWire,
   parseRecordHistoryWire,
+  parseRecentActivityWire,
   type ActivityCategoryWire,
   type PublicActivityCategoryWire,
   type ActivityOutcomeWire,
@@ -52,4 +54,5 @@ export {
   type ActivityPaginationWire,
   type ActivityListWire,
   type RecordHistoryWire,
+  type RecentActivityWire,
 } from './activity-wire'
