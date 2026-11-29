@@ -32,6 +32,10 @@ export const importOutputSchema = z.object({
   containerType: bulkImportContainerTypeSchema,
   summary: bulkCombinedImportSummarySchema,
   failedSubjects: z.array(failedSubjectSchema),
+  failedSubjectsCount: z.number().int(),
+  failedSubjectsTruncated: z.boolean(),
+  failedSubjectsReportUrl: z.string().optional(),
+  failedSubjectsReportFileName: z.string().optional(),
   fileDeleted: z.boolean(),
 })
 

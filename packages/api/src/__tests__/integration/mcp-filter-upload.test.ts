@@ -196,7 +196,7 @@ async function seedFilterFixtures(db: McpTestContext['db']) {
     position: 'B02',
   })
 
-  return { studyA, studyB, subA1, subA2, subAEmpty, subB1, c1, c2, c3, c4, c5 }
+  return { studyA, studyB, subA1, subA2, subAEmpty, subB1, c1, c2, c3, c4, c5, plasma, unit, shelfA }
 }
 
 describe('MCP upload_filter_file and Export filter file selection', () => {
@@ -431,6 +431,180 @@ describe('MCP upload_filter_file and Export filter file selection', () => {
       expect(countRes.isError).not.toBe(true)
       const countPayload = parseToolJson(countRes as { content: Array<{ type: string; text?: string }> })
       expect(countPayload.count).toBe(1)
+    })
+
+    it('caps Export summary lists at 50 with counts and truncated flags for a 600-entry filter file, and puts download fields before preview/summary (A5)', async () => {
+      ctx = await setupMcpTest({
+        user: { email: 'cap-600@test.com', role: 'viewer' },
+        mcpOptions: { publicOrigin: TEST_ORIGIN },
+        seed: async ({ db }) => {
+          const { studyA, plasma, unit, shelfA } = await seedFilterFixtures(db)
+          const capPlate = await createTestMicronixPlate(db, {
+            name: 'PLATE-CAP',
+            locationId: shelfA.id,
+          })
+          // Seed 60 subjects with containers and 60 subjects with no containers
+          for (let i = 1; i <= 60; i++) {
+            const withSubj = await createTestStudySubject(db, {
+              studyId: studyA.id,
+              name: `CAP-HIT-${String(i).padStart(3, '0')}`,
+            })
+            const spec = await createTestSpecimen(db, plasma.id, {
+              studySubjectId: withSubj.id,
+              collectionDate: '2025-03-10',
+            })
+            const [cont] = await db
+              .insert(storageContainer)
+              .values({
+                specimenId: spec.id,
+                unitId: unit.id,
+                totalQuantity: 1,
+                remainingQuantity: 1,
+              })
+              .returning()
+            await db.insert(micronixTube).values({
+              id: cont.id,
+              collectionId: capPlate.id,
+              barcode: `CAPBC-${String(i).padStart(4, '0')}`,
+              position: `${String.fromCharCode(65 + Math.floor((i - 1) / 12))}${String(((i - 1) % 12) + 1).padStart(2, '0')}`,
+            })
+
+            await createTestStudySubject(db, {
+              studyId: studyA.id,
+              name: `CAP-EMPTY-${String(i).padStart(3, '0')}`,
+            })
+          }
+        },
+      })
+
+      // 1. 600-entry subject filter file: 60 with results, 60 no results, 480 not found
+      const subjUpload = parseToolJson(
+        (await ctx.client.callTool({ name: 'upload_filter_file', arguments: {} })) as {
+          content: Array<{ type: string; text?: string }>
+        },
+      ) as { filterFileRef: string; uploadUrl: string }
+
+      const subjectLines = ['subject_name']
+      for (let i = 1; i <= 60; i++) subjectLines.push(`CAP-HIT-${String(i).padStart(3, '0')}`)
+      for (let i = 1; i <= 60; i++) subjectLines.push(`CAP-EMPTY-${String(i).padStart(3, '0')}`)
+      for (let i = 1; i <= 480; i++) subjectLines.push(`CAP-MISS-${String(i).padStart(3, '0')}`)
+      expect(subjectLines.length - 1).toBe(600)
+
+      expect(
+        (await ctx.app.request(new URL(subjUpload.uploadUrl).pathname, {
+          method: 'PUT',
+          body: subjectLines.join('\n'),
+        })).status,
+      ).toBe(200)
+
+      const exportRes = await ctx.client.callTool({
+        name: 'export_containers',
+        arguments: {
+          selection: {
+            kind: 'subjects',
+            studyShortCode: 'ALPHA',
+            filterFileRef: subjUpload.filterFileRef,
+          },
+          format: 'csv',
+        },
+      })
+      expect(exportRes.isError).not.toBe(true)
+      const rawText = (exportRes.content as Array<{ type: string; text?: string }>)[0]?.text ?? ''
+
+      // Key ordering: downloadUrl, fileName, rowCount, expiresAt appear before preview and summary
+      const idxDownloadUrl = rawText.indexOf('"downloadUrl"')
+      const idxFileName = rawText.indexOf('"fileName"')
+      const idxRowCount = rawText.indexOf('"rowCount"')
+      const idxExpiresAt = rawText.indexOf('"expiresAt"')
+      const idxPreview = rawText.indexOf('"preview"')
+      const idxSummary = rawText.indexOf('"summary"')
+      expect(idxDownloadUrl).toBeGreaterThan(-1)
+      expect(idxFileName).toBeGreaterThan(-1)
+      expect(idxRowCount).toBeGreaterThan(-1)
+      expect(idxExpiresAt).toBeGreaterThan(-1)
+      expect(idxDownloadUrl).toBeLessThan(idxPreview)
+      expect(idxFileName).toBeLessThan(idxPreview)
+      expect(idxRowCount).toBeLessThan(idxPreview)
+      expect(idxExpiresAt).toBeLessThan(idxPreview)
+      expect(idxPreview).toBeLessThan(idxSummary)
+
+      const exportPayload = JSON.parse(rawText) as {
+        rowCount: number
+        summary: {
+          studies: Array<{
+            subjectsWithResults: Array<{ name: string; count: number }>
+            subjectsWithResultsCount: number
+            subjectsWithResultsTruncated: boolean
+            subjectsNoResults: string[]
+            subjectsNoResultsCount: number
+            subjectsNoResultsTruncated: boolean
+            subjectsNotFound: string[]
+            subjectsNotFoundCount: number
+            subjectsNotFoundTruncated: boolean
+          }>
+        }
+      }
+      expect(exportPayload.rowCount).toBe(60)
+      const studySummary = exportPayload.summary.studies[0]!
+      expect(studySummary.subjectsWithResults).toHaveLength(50)
+      expect(studySummary.subjectsWithResultsCount).toBe(60)
+      expect(studySummary.subjectsWithResultsTruncated).toBe(true)
+      expect(studySummary.subjectsNoResults).toHaveLength(50)
+      expect(studySummary.subjectsNoResultsCount).toBe(60)
+      expect(studySummary.subjectsNoResultsTruncated).toBe(true)
+      expect(studySummary.subjectsNotFound).toHaveLength(50)
+      expect(studySummary.subjectsNotFoundCount).toBe(480)
+      expect(studySummary.subjectsNotFoundTruncated).toBe(true)
+
+      // 2. 600-entry barcode filter file: 60 found, 540 not found
+      const bcUpload = parseToolJson(
+        (await ctx.client.callTool({ name: 'upload_filter_file', arguments: {} })) as {
+          content: Array<{ type: string; text?: string }>
+        },
+      ) as { filterFileRef: string; uploadUrl: string }
+
+      const barcodeLines = ['barcode']
+      for (let i = 1; i <= 60; i++) barcodeLines.push(`CAPBC-${String(i).padStart(4, '0')}`)
+      for (let i = 1; i <= 540; i++) barcodeLines.push(`CAPBC-MISS-${String(i).padStart(4, '0')}`)
+      expect(barcodeLines.length - 1).toBe(600)
+
+      expect(
+        (await ctx.app.request(new URL(bcUpload.uploadUrl).pathname, {
+          method: 'PUT',
+          body: barcodeLines.join('\n'),
+        })).status,
+      ).toBe(200)
+
+      const bcCountRes = await ctx.client.callTool({
+        name: 'count_containers',
+        arguments: {
+          selection: {
+            kind: 'micronix_barcodes',
+            filterFileRef: bcUpload.filterFileRef,
+          },
+        },
+      })
+      expect(bcCountRes.isError).not.toBe(true)
+      const bcPayload = parseToolJson(
+        bcCountRes as { content: Array<{ type: string; text?: string }> },
+      ) as {
+        count: number
+        summary: {
+          barcodesFound: string[]
+          barcodesFoundCount: number
+          barcodesFoundTruncated: boolean
+          barcodesNotFound: string[]
+          barcodesNotFoundCount: number
+          barcodesNotFoundTruncated: boolean
+        }
+      }
+      expect(bcPayload.count).toBe(60)
+      expect(bcPayload.summary.barcodesFound).toHaveLength(50)
+      expect(bcPayload.summary.barcodesFoundCount).toBe(60)
+      expect(bcPayload.summary.barcodesFoundTruncated).toBe(true)
+      expect(bcPayload.summary.barcodesNotFound).toHaveLength(50)
+      expect(bcPayload.summary.barcodesNotFoundCount).toBe(540)
+      expect(bcPayload.summary.barcodesNotFoundTruncated).toBe(true)
     })
   })
 

@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import { z } from 'zod'
 import {
+  BULK_IMPORT_NEW_SUBJECTS_CAP,
   bulkCombinedImportSummarySchema,
   bulkCombinedValidateSummarySchema,
   bulkImportColumnNameSchema,
@@ -8,6 +9,7 @@ import {
   getBulkImportRowCollectionRef,
   mapBulkImportTemplateCsv,
   parseBulkImportTemplateCsv,
+  serializeCsv,
   type BulkImportCollectionOverride,
   type BulkImportCollectionRef,
   type BulkImportCollectionType,
@@ -25,9 +27,11 @@ import {
 } from '../bulk-combined-import'
 import { findMissingBulkImportCollections } from '../collections/collection-resolve'
 import { ConflictError, ValidationError } from '../error-handler'
+import { formatExportTimestamp } from '../export/container-export'
 import { getLocationPath } from '../locations/location-path'
 import {
   claimValidatedUploadTransfer,
+  createDownloadTransfer,
   createUploadTransfer,
   deleteStagedTransferFile,
   readOwnedUploadTransfer,
@@ -629,6 +633,7 @@ export interface ValidateStagedImportInput {
   problemKind?: BulkImportProblemKind
   offset?: number
   limit?: number
+  skippedSubjectsOffset?: number
 }
 
 export interface ValidateStagedImportResult {
@@ -642,6 +647,8 @@ export interface ValidateStagedImportResult {
   totalProblems: number
   problemGroups: ValidationProblemGroup[]
   skippedSubjects: FailedSubjectEntry[]
+  skippedSubjectsCount: number
+  skippedSubjectsTruncated: boolean
   missingCollections: MissingCollectionOutput[]
   summary: z.infer<typeof bulkCombinedValidateSummarySchema>
 }
@@ -681,8 +688,11 @@ export async function validateStagedImport(
 
   const stagedMeta = parseStagedBulkImportMetadata(transfer.metadata)
   const csvText = decodeUtf8ImportCsv(content)
+  const skippedSubjectsOffset = Math.max(0, input.skippedSubjectsOffset ?? 0)
   const isPagingCall =
-    input.problemKind !== undefined || (input.offset !== undefined && input.offset > 0)
+    input.problemKind !== undefined ||
+    (input.offset !== undefined && input.offset > 0) ||
+    skippedSubjectsOffset > 0
 
   const firstRowByKey = indexFirstRowByCollectionKey(csvText, stagedMeta.containerType)
 
@@ -862,6 +872,11 @@ export async function validateStagedImport(
     limit: input.limit,
   })
 
+  const pagedSkippedSubjects = skippedSubjects.slice(
+    skippedSubjectsOffset,
+    skippedSubjectsOffset + BULK_IMPORT_NEW_SUBJECTS_CAP,
+  )
+
   return {
     importId: transfer.id,
     valid,
@@ -872,7 +887,10 @@ export async function validateStagedImport(
     rowCount: mapped.fileRows.length,
     totalProblems,
     problemGroups,
-    skippedSubjects,
+    skippedSubjects: pagedSkippedSubjects,
+    skippedSubjectsCount: skippedSubjects.length,
+    skippedSubjectsTruncated:
+      skippedSubjectsOffset + pagedSkippedSubjects.length < skippedSubjects.length,
     missingCollections,
     summary,
   }
@@ -889,6 +907,10 @@ export interface ExecuteStagedImportResult {
   containerType: BulkImportContainerType
   summary: z.infer<typeof bulkCombinedImportSummarySchema>
   failedSubjects: FailedSubjectEntry[]
+  failedSubjectsCount: number
+  failedSubjectsTruncated: boolean
+  failedSubjectsReportUrl?: string
+  failedSubjectsReportFileName?: string
   fileDeleted: boolean
 }
 
@@ -1009,9 +1031,39 @@ export async function executeStagedImport(
 
   const fileDeleted = await deleteStagedTransferFile(ctx.stagingDir, storageKey)
 
-  const failedSubjects = (result.errors ?? []).map((err) =>
+  const allFailedSubjects = (result.errors ?? []).map((err) =>
     buildFailedSubjectEntry(mapped.validateRequest, err.index, err.error),
   )
+  const failedSubjects = allFailedSubjects.slice(0, BULK_IMPORT_NEW_SUBJECTS_CAP)
+  const failedSubjectsTruncated = allFailedSubjects.length > BULK_IMPORT_NEW_SUBJECTS_CAP
+
+  let failedSubjectsReportUrl: string | undefined
+  let failedSubjectsReportFileName: string | undefined
+  if (failedSubjectsTruncated && ctx.publicOrigin) {
+    const csv = serializeCsv(
+      ['study_short_code', 'subject_name', 'rows', 'reason'],
+      allFailedSubjects.map((entry) => [
+        entry.studyShortCode ?? '',
+        entry.subjectName,
+        entry.rows.join(';'),
+        entry.reason,
+      ]),
+      { delimiter: ',', bom: true, lineEnding: 'crlf', neutralizeFormulas: true },
+    )
+    const reportTransfer = await createDownloadTransfer(ctx.db, {
+      stagingDir: ctx.stagingDir,
+      publicOrigin: ctx.publicOrigin,
+      userId: ctx.user.id,
+      connectedAppId: ctx.connection.id,
+      purpose: 'bulk_import_failed_subjects',
+      fileName: `failed_subjects_${formatExportTimestamp(now)}.csv`,
+      contentType: 'text/csv; charset=utf-8',
+      content: csv,
+      now,
+    })
+    failedSubjectsReportUrl = reportTransfer.url
+    failedSubjectsReportFileName = reportTransfer.fileName
+  }
 
   return {
     importId: transfer.id,
@@ -1019,6 +1071,10 @@ export async function executeStagedImport(
     containerType: stagedMeta.containerType,
     summary: result.summary,
     failedSubjects,
+    failedSubjectsCount: allFailedSubjects.length,
+    failedSubjectsTruncated,
+    ...(failedSubjectsReportUrl !== undefined ? { failedSubjectsReportUrl } : {}),
+    ...(failedSubjectsReportFileName !== undefined ? { failedSubjectsReportFileName } : {}),
     fileDeleted,
   }
 }

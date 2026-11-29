@@ -1665,6 +1665,96 @@ describe('MCP import tools', () => {
       expect(existsSync(join(ctx.stagingDir, retryRow!.storageKey))).toBe(true)
     })
 
+    it('caps skippedSubjects and failedSubjects at 50 with counts, paging for skippedSubjects, and a downloadable CSV report when failedSubjects is truncated (A5)', async () => {
+      ctx = await setupMcpTest({
+        mcpOptions: { publicOrigin: TEST_ORIGIN },
+        seed: async ({ db }) => {
+          await seedImportFixtures(db)
+        },
+      })
+
+      const { importId, uploadUrl } = parseToolJson(
+        (await ctx.client.callTool({
+          name: 'start_import',
+          arguments: {
+            containerType: 'none',
+            atomicMode: 'per_subject',
+            defaultStudyShortCode: 'ALPHA',
+          },
+        })) as { content: Array<{ type: string; text?: string }> },
+      ) as { importId: string; uploadUrl: string }
+
+      const rows = ['subject_name,specimen_type_name', 'PASS-SUB-1,Plasma']
+      for (let i = 1; i <= 65; i++) {
+        rows.push(`FAIL-SUB-${String(i).padStart(3, '0')},UnknownSpecimenType`)
+      }
+      expect((await uploadCsvToLink(ctx.app, uploadUrl, rows.join('\n'))).status).toBe(200)
+
+      const val1 = parseToolJson(
+        (await ctx.client.callTool({
+          name: 'validate_import',
+          arguments: { importId },
+        })) as { content: Array<{ type: string; text?: string }> },
+      ) as {
+        canImport: boolean
+        skippedSubjects: Array<{ subjectName: string; reason: string }>
+        skippedSubjectsCount: number
+        skippedSubjectsTruncated: boolean
+      }
+      expect(val1.canImport).toBe(true)
+      expect(val1.skippedSubjects).toHaveLength(50)
+      expect(val1.skippedSubjectsCount).toBe(65)
+      expect(val1.skippedSubjectsTruncated).toBe(true)
+      expect(val1.skippedSubjects[0].subjectName).toBe('FAIL-SUB-001')
+
+      // Page remaining skippedSubjects without clearing the recorded validation stamp
+      const val2 = parseToolJson(
+        (await ctx.client.callTool({
+          name: 'validate_import',
+          arguments: { importId, skippedSubjectsOffset: 50 },
+        })) as { content: Array<{ type: string; text?: string }> },
+      ) as {
+        canImport: boolean
+        skippedSubjects: Array<{ subjectName: string; reason: string }>
+        skippedSubjectsCount: number
+        skippedSubjectsTruncated: boolean
+      }
+      expect(val2.canImport).toBe(true)
+      expect(val2.skippedSubjects).toHaveLength(15)
+      expect(val2.skippedSubjectsCount).toBe(65)
+      expect(val2.skippedSubjectsTruncated).toBe(false)
+      expect(val2.skippedSubjects[0].subjectName).toBe('FAIL-SUB-051')
+
+      // Execute per_subject import: failedSubjects capped at 50 + downloadable CSV with all 65
+      const impRes = await ctx.client.callTool({
+        name: 'import',
+        arguments: { importId },
+      })
+      expect(impRes.isError).not.toBe(true)
+      const impPayload = parseToolJson(
+        impRes as { content: Array<{ type: string; text?: string }> },
+      ) as {
+        failedSubjects: Array<{ subjectName: string; reason: string }>
+        failedSubjectsCount: number
+        failedSubjectsTruncated: boolean
+        failedSubjectsReportUrl?: string
+        failedSubjectsReportFileName?: string
+      }
+      expect(impPayload.failedSubjects).toHaveLength(50)
+      expect(impPayload.failedSubjectsCount).toBe(65)
+      expect(impPayload.failedSubjectsTruncated).toBe(true)
+      expect(impPayload.failedSubjectsReportUrl).toBeTruthy()
+      expect(impPayload.failedSubjectsReportFileName).toMatch(/\.csv$/)
+
+      const reportRes = await ctx.app.request(new URL(impPayload.failedSubjectsReportUrl!).pathname)
+      expect(reportRes.status).toBe(200)
+      const reportCsv = await reportRes.text()
+      const reportLines = reportCsv.replace(/^\uFEFF/, '').trim().split(/\r?\n/)
+      expect(reportLines).toHaveLength(66) // header + 65 failed subjects
+      expect(reportLines[0]).toBe('study_short_code,subject_name,rows,reason')
+      expect(reportLines[65]).toContain('FAIL-SUB-065')
+    })
+
     it('refuses import in per_subject mode when all Subjects fail validation', async () => {
       ctx = await setupMcpTest({
         mcpOptions: { publicOrigin: TEST_ORIGIN },

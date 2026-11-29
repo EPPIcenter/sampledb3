@@ -1,4 +1,5 @@
 import {
+  BULK_IMPORT_NEW_SUBJECTS_CAP,
   EXPORT_ENTRY_COLUMNS,
   MissingExportFilterColumnError,
   parseBarcodeExportFilterCsv,
@@ -201,16 +202,38 @@ export const mcpExportSummarySchema = z.object({
             count: z.number(),
           }),
         ),
+        subjectsWithResultsCount: z.number().int(),
+        subjectsWithResultsTruncated: z.boolean(),
         subjectsNoResults: z.array(z.string()),
+        subjectsNoResultsCount: z.number().int(),
+        subjectsNoResultsTruncated: z.boolean(),
         subjectsNotFound: z.array(z.string()),
+        subjectsNotFoundCount: z.number().int(),
+        subjectsNotFoundTruncated: z.boolean(),
       }),
     )
     .optional(),
   barcodesFound: z.array(z.string()).optional(),
+  barcodesFoundCount: z.number().int().optional(),
+  barcodesFoundTruncated: z.boolean().optional(),
   barcodesNotFound: z.array(z.string()).optional(),
+  barcodesNotFoundCount: z.number().int().optional(),
+  barcodesNotFoundTruncated: z.boolean().optional(),
 })
 
 export type McpExportSummary = z.infer<typeof mcpExportSummarySchema>
+
+function capSummaryList<T>(items: readonly T[]): {
+  items: T[]
+  count: number
+  truncated: boolean
+} {
+  return {
+    items: items.slice(0, BULK_IMPORT_NEW_SUBJECTS_CAP),
+    count: items.length,
+    truncated: items.length > BULK_IMPORT_NEW_SUBJECTS_CAP,
+  }
+}
 
 export function formatMcpExportSummary(
   summary: ContainerExportSelectionSummary,
@@ -228,22 +251,40 @@ export function formatMcpExportSummary(
     case 'subjects':
       return {
         totalContainers: summary.total_containers,
-        studies: summary.studies.map((s) => ({
-          studyShortCode: s.study_code,
-          studyTitle: s.study_title,
-          studyLeadPerson: s.study_lead_person,
-          containers: s.containers,
-          subjectsWithResults: s.subjects_with_results,
-          subjectsNoResults: s.subjects_no_results,
-          subjectsNotFound: s.subjects_not_found,
-        })),
+        studies: summary.studies.map((s) => {
+          const withResults = capSummaryList(s.subjects_with_results)
+          const noResults = capSummaryList(s.subjects_no_results)
+          const notFound = capSummaryList(s.subjects_not_found)
+          return {
+            studyShortCode: s.study_code,
+            studyTitle: s.study_title,
+            studyLeadPerson: s.study_lead_person,
+            containers: s.containers,
+            subjectsWithResults: withResults.items,
+            subjectsWithResultsCount: withResults.count,
+            subjectsWithResultsTruncated: withResults.truncated,
+            subjectsNoResults: noResults.items,
+            subjectsNoResultsCount: noResults.count,
+            subjectsNoResultsTruncated: noResults.truncated,
+            subjectsNotFound: notFound.items,
+            subjectsNotFoundCount: notFound.count,
+            subjectsNotFoundTruncated: notFound.truncated,
+          }
+        }),
       }
-    case 'micronix_barcodes':
+    case 'micronix_barcodes': {
+      const found = capSummaryList(summary.barcodes_found)
+      const notFound = capSummaryList(summary.barcodes_not_found)
       return {
         totalContainers: summary.total_containers,
-        barcodesFound: summary.barcodes_found,
-        barcodesNotFound: summary.barcodes_not_found,
+        barcodesFound: found.items,
+        barcodesFoundCount: found.count,
+        barcodesFoundTruncated: found.truncated,
+        barcodesNotFound: notFound.items,
+        barcodesNotFoundCount: notFound.count,
+        barcodesNotFoundTruncated: notFound.truncated,
       }
+    }
   }
 }
 

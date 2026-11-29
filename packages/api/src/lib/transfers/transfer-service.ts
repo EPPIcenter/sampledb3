@@ -36,6 +36,7 @@ export type TransferPurpose =
   | 'export_inventory'
   | 'export_filter'
   | 'bulk_import'
+  | 'bulk_import_failed_subjects'
 
 export interface TransferRecord {
   id: string

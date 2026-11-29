@@ -19,15 +19,15 @@ export const exportSpecimensInputSchema = z.object({
 })
 
 export const exportSpecimensOutputSchema = z.object({
-  format: z.literal('csv'),
-  rowCount: z.number(),
-  columns: z.array(z.string()),
   downloadUrl: z.string(),
   fileName: z.string(),
-  contentType: z.string(),
-  sizeBytes: z.number(),
+  rowCount: z.number(),
   expiresAt: z.string(),
   expiresInSeconds: z.number(),
+  format: z.literal('csv'),
+  contentType: z.string(),
+  sizeBytes: z.number(),
+  columns: z.array(z.string()),
 })
 
 export const exportSpecimensTool = defineMcpTool({
@@ -72,15 +72,15 @@ export const exportSpecimensTool = defineMcpTool({
     })
 
     const payload: z.infer<typeof exportSpecimensOutputSchema> = {
-      format: 'csv',
-      rowCount: exported.rowCount,
-      columns: exported.columns,
       downloadUrl: transfer.url,
       fileName: transfer.fileName,
-      contentType: transfer.contentType,
-      sizeBytes: transfer.sizeBytes,
+      rowCount: exported.rowCount,
       expiresAt: transfer.expiresAt,
       expiresInSeconds: transfer.expiresInSeconds,
+      format: 'csv',
+      contentType: transfer.contentType,
+      sizeBytes: transfer.sizeBytes,
+      columns: exported.columns,
     }
 
     return jsonToolResult(payload)

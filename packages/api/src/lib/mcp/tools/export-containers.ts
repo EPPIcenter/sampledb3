@@ -50,19 +50,19 @@ export const exportContainersInputSchema = z.object({
 })
 
 export const exportContainersOutputSchema = z.object({
-  format: z.enum(['csv', 'xlsx', 'json']),
+  downloadUrl: z.string(),
+  fileName: z.string(),
   rowCount: z.number(),
+  expiresAt: z.string(),
+  expiresInSeconds: z.number(),
+  format: z.enum(['csv', 'xlsx', 'json']),
+  contentType: z.string(),
+  sizeBytes: z.number(),
   columns: z.array(z.string()),
   configurationName: z.string().optional(),
   preview: z.array(previewRowSchema),
   previewTruncated: z.boolean(),
   summary: mcpExportSummarySchema,
-  downloadUrl: z.string(),
-  fileName: z.string(),
-  contentType: z.string(),
-  sizeBytes: z.number(),
-  expiresAt: z.string(),
-  expiresInSeconds: z.number(),
 })
 
 export const exportContainersTool = defineMcpTool({
@@ -118,8 +118,14 @@ export const exportContainersTool = defineMcpTool({
 
     const preview = exported.previewRows.map((row) => toWirePreviewRow(row, exported.columns))
     const payload: z.infer<typeof exportContainersOutputSchema> = {
-      format: exported.format,
+      downloadUrl: transfer.url,
+      fileName: transfer.fileName,
       rowCount: exported.rowCount,
+      expiresAt: transfer.expiresAt,
+      expiresInSeconds: transfer.expiresInSeconds,
+      format: exported.format,
+      contentType: transfer.contentType,
+      sizeBytes: transfer.sizeBytes,
       columns: exported.columns,
       ...(resolvedColumns.configurationName !== undefined
         ? { configurationName: resolvedColumns.configurationName }
@@ -127,12 +133,6 @@ export const exportContainersTool = defineMcpTool({
       preview,
       previewTruncated: preview.length < exported.rowCount,
       summary: formatMcpExportSummary(exported.summary),
-      downloadUrl: transfer.url,
-      fileName: transfer.fileName,
-      contentType: transfer.contentType,
-      sizeBytes: transfer.sizeBytes,
-      expiresAt: transfer.expiresAt,
-      expiresInSeconds: transfer.expiresInSeconds,
     }
 
     return jsonToolResult(payload)

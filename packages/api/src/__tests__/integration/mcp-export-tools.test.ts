@@ -473,7 +473,11 @@ describe('MCP export tools & download links', () => {
         expect(data.summary).toEqual({
           totalContainers: 1,
           barcodesFound: ['00012345'],
+          barcodesFoundCount: 1,
+          barcodesFoundTruncated: false,
           barcodesNotFound: ['MISSING-BC'],
+          barcodesNotFoundCount: 1,
+          barcodesNotFoundTruncated: false,
         })
 
         const downloadRes = await downloadFromToolUrl(String(data.downloadUrl))
