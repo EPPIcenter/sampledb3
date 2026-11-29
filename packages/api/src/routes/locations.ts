@@ -8,7 +8,6 @@ import { z } from 'zod'
 import {
   buildLocationPath,
   getLocationAncestors,
-  getLocationDescendants,
   getLocationChildren,
   validateLocationHierarchy,
   updateLocationPath,
@@ -16,11 +15,11 @@ import {
   getLocationHierarchyStats,
   countCollectionsAtLocation,
 } from '../lib/location-helpers'
+import { createLocation } from '../lib/location-creation'
 import { ConflictError, handleRouteError, NotFoundError, ValidationError } from '../lib/error-handler'
 import { createAdminMiddleware, createAuthMiddleware, createMemberMiddleware } from '../middleware/auth'
 import { utcNow } from '../lib/datetime'
 import { requireParam } from '../lib/common-validators'
-import { insertedRow } from '../lib/inserted-row'
 import { likeContains } from '../lib/sql-like'
 
 /**
@@ -296,60 +295,15 @@ locations.post('/', memberMiddleware, async (c) => {
     )
 
     const data = schema.parse(body)
-
-    // Validate parent exists and no circular reference
-    const validationError = await validateLocationHierarchy(database, sqliteDatabase, data.parentId ?? null)
-    if (validationError) {
-      throw new ValidationError(validationError)
-    }
-
-    // Check for duplicate name under same parent
-    const existing = await database
-      .select()
-      .from(location)
-      .where(
-        and(
-          eq(location.name, data.name),
-          data.parentId === null || data.parentId === undefined 
-            ? isNull(location.parentId) 
-            : eq(location.parentId, data.parentId)
-        )
-      )
-      .get()
-
-    if (existing) {
-      throw new ValidationError('Location with this name already exists under the same parent')
-    }
-
-    const now = utcNow()
     const user = c.get('user')
-    const result = await database
-      .insert(location)
-      .values({
-        parentId: data.parentId ?? null,
-        name: data.name,
-        // Only set for root locations; an omitted parentId also means root.
-        storageTypeId: data.parentId == null ? data.storageTypeId : null,
-        description: data.description,
-        canContainCollections: data.canContainCollections,
-        created: now,
-        lastUpdated: now,
-        createdBy: user?.id,
-        updatedBy: user?.id,
-      })
-      .returning()
-
-    const inserted = insertedRow(result, 'location')
-
-    // Update path for this location and descendants
-    await updateLocationPath(database, sqliteDatabase, inserted.id)
-
-    // Fetch the created location with updated path
-    const created = await database
-      .select()
-      .from(location)
-      .where(eq(location.id, inserted.id))
-      .get()
+    const created = await createLocation(database, {
+      parentId: data.parentId ?? null,
+      name: data.name,
+      storageTypeId: data.parentId == null ? (data.storageTypeId ?? null) : null,
+      description: data.description ?? null,
+      canContainCollections: data.canContainCollections,
+      createdBy: user?.id ?? null,
+    })
 
     return c.json({ location: created }, 201)
   } catch (error) {
