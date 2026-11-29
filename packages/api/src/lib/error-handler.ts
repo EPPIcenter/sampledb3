@@ -102,7 +102,9 @@ export function handleRouteError(error: unknown, c: Context): Response {
   if (error instanceof RouteError) {
     if (error.status < 500) {
       // 4xx outcomes (e.g. rejected move, invalid export format) are client errors, not server faults.
-      logError(database, 'backend', 'warning', error.message, error.cause ?? error, errorContext).catch(logPersistFailure)
+      if (error.persistToErrorLogs) {
+        logError(database, 'backend', 'warning', error.message, error.cause ?? error, errorContext).catch(logPersistFailure)
+      }
     } else if (error.cause !== undefined) {
       // The body leaves the cause out in production, so log it in full: stdout, and error_logs
       // under the route's message with the cause's name and stack.
@@ -339,14 +341,18 @@ export class UnauthorizedError extends Error {
  * it, and the body can then leave its message out.
  */
 export class RouteError extends Error {
+  public readonly persistToErrorLogs: boolean
+
   constructor(
     public readonly status: number,
     public readonly body: ErrorResponse & Record<string, unknown>,
     cause?: unknown,
+    options?: { persistToErrorLogs?: boolean },
   ) {
     super(typeof body.error === 'string' ? body.error : 'Route error')
     this.name = 'RouteError'
     if (cause !== undefined) this.cause = cause
+    this.persistToErrorLogs = options?.persistToErrorLogs ?? true
   }
 }
 

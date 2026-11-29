@@ -53,6 +53,11 @@ import { logWarn } from './lib/observability'
 import { handleRouteError } from './lib/error-handler'
 import { requestContextMiddleware } from './middleware/request-context'
 import { activityGuardMiddleware } from './lib/activity/guard'
+import { runAsSystem } from './lib/activity/context'
+import {
+  ACTIVITY_AUTH_PRUNE_INTERVAL_MS,
+  pruneRoutineAuthActivityEvents,
+} from './lib/activity/retention'
 import { getAppBuildId } from './lib/app-build-id'
 import { omitOnWireMiddleware } from './middleware/omit-on-wire'
 import {
@@ -325,6 +330,20 @@ const runTransferPrune = (isStartup: boolean) => {
 runTransferPrune(true)
 const transferPruneTimer = setInterval(() => runTransferPrune(false), TRANSFER_CLEANUP_INTERVAL_MS)
 transferPruneTimer.unref()
+
+// Prune routine sign-in activity events past retention on startup and hourly
+const runActivityAuthPrune = () => {
+  runAsSystem(() => pruneRoutineAuthActivityEvents(db)).catch((err: unknown) => {
+    logWarn(
+      'Failed to prune routine auth activity events',
+      { component: 'activity-prune' },
+      err instanceof Error ? err : new Error(String(err)),
+    )
+  })
+}
+runActivityAuthPrune()
+const activityPruneTimer = setInterval(runActivityAuthPrune, ACTIVITY_AUTH_PRUNE_INTERVAL_MS)
+activityPruneTimer.unref()
 
 // @ts-expect-error - Bun global is available at runtime
 Bun.serve({

@@ -1,14 +1,21 @@
-import { eq, and, gt, isNull, ne } from 'drizzle-orm'
+import { eq, and, gt, gte, isNull, lte, ne, sql } from 'drizzle-orm'
 import { createHash, randomBytes } from 'node:crypto'
 import bcrypt from 'bcryptjs'
 import { nanoid } from 'nanoid'
 import type { Database } from '../../db/client'
 import { withWriteTransaction } from '../../db/write-transaction'
-import { oauthAuthorizationCodes, sessions, users, type users as usersTable } from '../../db/schema'
+import {
+  activityEvents,
+  oauthAuthorizationCodes,
+  sessions,
+  users,
+  type users as usersTable,
+} from '../../db/schema'
 import { getSessionSettings } from '../settings'
 import { ConflictError, UnauthorizedError, ValidationError } from '../error-handler'
-import { utcNow } from '../datetime'
+import { toStoredTimestamp, utcNow } from '../datetime'
 import { revokeAllUserConnectedApps } from '../mcp/connected-apps'
+import { recordActivity, type ActorRole } from '../activity'
 
 export type PublicUser = {
   id: number
@@ -64,17 +71,102 @@ export async function verifyPasswordConstantTime(password: string, passwordHash:
   return false
 }
 
+export function toActorRole(role: string): ActorRole {
+  return role === 'admin' || role === 'member' || role === 'viewer' ? role : 'viewer'
+}
+
+/**
+ * Record a failed sign-in attempt in its own small transaction, grouped to at most one event
+ * per attempted account per UTC minute (with `count` incremented on repeat attempts).
+ * Attempts against accounts that do not exist share one "Unknown account" event per minute so
+ * neither the log nor the client response leaks attempted identifiers or account existence.
+ */
+export async function recordFailedLoginAttempt(
+  database: Database,
+  params: {
+    targetUser: Pick<typeof usersTable.$inferSelect, 'id' | 'name'> | null | undefined
+    reason: 'invalid_credentials' | 'invalid_password' | 'pending_approval'
+    now?: Date
+  },
+): Promise<void> {
+  const nowDate = params.now ?? new Date()
+  const timestamp = toStoredTimestamp(nowDate)
+  const minutePrefix = timestamp.slice(0, 16)
+  const minuteStart = `${minutePrefix}:00`
+  const minuteEnd = `${minutePrefix}:59`
+  const targetUser = params.targetUser ?? null
+
+  await withWriteTransaction(database, async (tx) => {
+    const existing = await tx
+      .select({ id: activityEvents.id })
+      .from(activityEvents)
+      .where(
+        and(
+          eq(activityEvents.action, 'auth.login_failed'),
+          gte(activityEvents.occurredAt, minuteStart),
+          lte(activityEvents.occurredAt, minuteEnd),
+          targetUser
+            ? and(
+                eq(activityEvents.targetType, 'user'),
+                eq(activityEvents.targetId, String(targetUser.id)),
+              )
+            : and(isNull(activityEvents.targetType), isNull(activityEvents.targetId)),
+        ),
+      )
+      .get()
+
+    if (existing) {
+      await tx
+        .update(activityEvents)
+        .set({ count: sql`${activityEvents.count} + 1` })
+        .where(eq(activityEvents.id, existing.id))
+      return
+    }
+
+    await recordActivity(tx, {
+      action: 'auth.login_failed',
+      outcome: 'failed',
+      targetType: targetUser ? 'user' : null,
+      targetId: targetUser ? targetUser.id : null,
+      targetLabel: targetUser ? targetUser.name : 'Unknown account',
+      summary: {
+        reason: params.reason,
+        unknownAccount: targetUser === null,
+      },
+      occurredAt: timestamp,
+      actor: {
+        actorType: 'anonymous',
+        userId: null,
+        actorName: null,
+        actorRole: null,
+        channel: 'web',
+      },
+    })
+  })
+}
+
 export async function verifyLoginCredentials(
   database: Database,
   emailOrUsername: string,
-  password: string
+  password: string,
+  options?: { now?: Date },
 ): Promise<typeof usersTable.$inferSelect> {
   const user = await findActiveUserByEmailOrUsername(database, emailOrUsername)
   const valid = await verifyPasswordConstantTime(password, user?.passwordHash)
   if (!user || !valid) {
+    await recordFailedLoginAttempt(database, {
+      targetUser: user,
+      reason: 'invalid_credentials',
+      now: options?.now,
+    })
     throw new UnauthorizedError('Invalid credentials')
   }
   if (!user.approvedAt) {
+    await recordFailedLoginAttempt(database, {
+      targetUser: user,
+      reason: 'pending_approval',
+      now: options?.now,
+    })
     throw new UnauthorizedError('Account pending approval')
   }
   return user
@@ -138,24 +230,84 @@ export async function deleteSessionByToken(database: Database, sessionToken: str
 }
 
 /**
+ * End the session a cookie token belongs to and record an `auth.logout` event in the same
+ * transaction when an active session was ended. Returns true if a session was deleted.
+ */
+export async function logoutSessionByToken(
+  database: Database,
+  sessionToken: string,
+  options?: { now?: Date },
+): Promise<boolean> {
+  return withWriteTransaction(database, async (tx) => {
+    const deleted = await tx
+      .delete(sessions)
+      .where(eq(sessions.tokenHash, hashSessionToken(sessionToken)))
+      .returning({ id: sessions.id, userId: sessions.userId })
+
+    if (deleted.length === 0) {
+      return false
+    }
+
+    const sessionRow = deleted[0]
+    const userRow = await tx
+      .select({ id: users.id, name: users.name, role: users.role })
+      .from(users)
+      .where(eq(users.id, sessionRow.userId))
+      .get()
+
+    await recordActivity(tx, {
+      action: 'auth.logout',
+      targetType: 'user',
+      targetId: sessionRow.userId,
+      targetLabel: userRow?.name ?? null,
+      summary: {},
+      occurredAt: toStoredTimestamp(options?.now ?? new Date()),
+      actor: {
+        actorType: 'user',
+        userId: sessionRow.userId,
+        actorName: userRow?.name ?? null,
+        actorRole: userRow ? toActorRole(userRow.role) : null,
+        channel: 'web',
+      },
+    })
+
+    return true
+  })
+}
+
+/**
  * End all of a user's sessions (or all but the one a cookie token belongs to when `keepToken`
  * is given) and revoke all of the user's active Connected apps.
  */
 export async function deleteUserSessions(
   database: Database,
   userId: number,
-  keepToken?: string
-): Promise<void> {
-  await withWriteTransaction(database, async (tx) => {
-    await tx
+  keepToken?: string,
+  options?: {
+    revokedBy?: 'self' | 'admin' | 'password_reset' | 'user_deleted'
+    requestId?: string
+  },
+): Promise<{ sessionsRevoked: number; connectedAppsRevoked: number }> {
+  return withWriteTransaction(database, async (tx) => {
+    const deletedSessions = await tx
       .delete(sessions)
-      .where(keepToken
-        ? and(eq(sessions.userId, userId), ne(sessions.tokenHash, hashSessionToken(keepToken)))
-        : eq(sessions.userId, userId))
+      .where(
+        keepToken
+          ? and(eq(sessions.userId, userId), ne(sessions.tokenHash, hashSessionToken(keepToken)))
+          : eq(sessions.userId, userId),
+      )
+      .returning({ id: sessions.id })
     await tx
       .delete(oauthAuthorizationCodes)
       .where(and(eq(oauthAuthorizationCodes.userId, userId), isNull(oauthAuthorizationCodes.usedAt)))
-    await revokeAllUserConnectedApps(tx, userId)
+    const connectedAppsRevoked = await revokeAllUserConnectedApps(tx, userId, {
+      revokedBy: options?.revokedBy,
+      requestId: options?.requestId,
+    })
+    return {
+      sessionsRevoked: deletedSessions.length,
+      connectedAppsRevoked,
+    }
   })
 }
 
@@ -202,17 +354,32 @@ export async function registerApprovedUser(
   await assertUserIdentityFree(database, { email: data.email, username: data.username })
   const passwordHash = await bcrypt.hash(data.password, BCRYPT_COST)
   const createdAt = utcNow()
-  const [user] = await database
-    .insert(users)
-    .values({
-      email: data.email,
-      username: data.username ?? null,
-      name: data.name,
-      passwordHash,
-      role: data.role,
-      createdAt,
-      approvedAt: createdAt,
+  return withWriteTransaction(database, async (tx) => {
+    const [user] = await tx
+      .insert(users)
+      .values({
+        email: data.email,
+        username: data.username ?? null,
+        name: data.name,
+        passwordHash,
+        role: data.role,
+        createdAt,
+        approvedAt: createdAt,
+      })
+      .returning()
+
+    await recordActivity(tx, {
+      action: 'user.created',
+      targetType: 'user',
+      targetId: user.id,
+      targetLabel: user.name,
+      summary: {
+        role: toActorRole(user.role),
+        approved: true,
+      },
+      targets: [{ entityType: 'user', entityId: user.id, relation: 'created' }],
     })
-    .returning()
-  return user
+
+    return user
+  })
 }

@@ -145,8 +145,12 @@ export function createTransferRoutes(
         await recordTransferRefusal(database, {
           transferId: transfer.id,
           reason: 'file_missing',
+          purpose: transfer.purpose,
           userId: transfer.userId,
+          connectedAppId: transfer.connectedAppId,
+          connectedAppName: transfer.connectedAppName,
           requestId,
+          now: getNow(),
         })
         throw new ExpectedNotFoundError('Transfer file is no longer available')
       }
@@ -221,8 +225,12 @@ export function createTransferRoutes(
           await recordTransferRefusal(database, {
             transferId: transfer.id,
             reason: 'too_large',
+            purpose: transfer.purpose,
             userId: transfer.userId,
+            connectedAppId: transfer.connectedAppId,
+            connectedAppName: transfer.connectedAppName,
             requestId,
+            now,
           })
         }
         throw error
@@ -240,8 +248,12 @@ export function createTransferRoutes(
         await recordTransferRefusal(database, {
           transferId: transfer.id,
           reason: 'expired_or_consumed',
+          purpose: transfer.purpose,
           userId: transfer.userId,
+          connectedAppId: transfer.connectedAppId,
+          connectedAppName: transfer.connectedAppName,
           requestId,
+          now: getNow(),
         })
         throw new ExpectedNotFoundError('Transfer link is invalid or has expired')
       }
