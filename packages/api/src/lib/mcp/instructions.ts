@@ -11,6 +11,7 @@ export const MCP_SERVER_INSTRUCTIONS = [
   '- Collection: a physical group of Containers (plate, cryovial box, box, bag, or Sheet). Boxes and bags sit at a Location and cannot hold each other.',
   '- Location: a place in the storage hierarchy (freezer, shelf, rack) written as "Root → Child". Only Locations with canContainCollections=true can hold Collections.',
   '- Reference data: specimen types, units, Tags, and storage types. Selecting multiple Tags matches Containers carrying all of them.',
+  '- Record authorship: find_collections, list_studies, and opt-in Container export columns (created_by, updated_by) return user names when recorded. Older records have no recorded creator; when a creator or updater field is omitted, report it as "not recorded" and never guess.',
   '- Tools take names (Study short codes, specimen type names, Tag names, Location paths), not numeric ids. Unknown names fail with closest matches.',
   '',
   'Transfer links:',

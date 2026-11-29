@@ -74,7 +74,7 @@ export const previewContainersTool = defineMcpTool({
   name: 'preview_containers',
   title: 'Preview Containers',
   description:
-    'Return the first rows of a Container export (5 by default, up to 50) along with the total count and Export summary. Columns come from configurationName, an explicit columns list, or the user default Export configuration.',
+    'Return the first rows of a Container export (5 by default, up to 50) along with the total count and Export summary. Columns come from configurationName, an explicit columns list (including opt-in created_by and updated_by user-name columns), or the user default Export configuration. Older records have no recorded creator; when created_by or updated_by is omitted on a row, report it as "not recorded" and do not guess.',
   access: 'read',
   inputSchema: previewContainersInputSchema,
   outputSchema: previewContainersOutputSchema,
