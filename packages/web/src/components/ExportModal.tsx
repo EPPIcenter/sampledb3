@@ -44,6 +44,7 @@ export default function ExportModal({
       isOpen={isOpen}
       onClose={onClose}
       showCloseButton={false}
+      ariaLabel="Export Study Data"
       size="lg"
       panelClassName="border border-app-border"
       contentClassName="bg-app-card px-4 pt-5 pb-4 sm:p-6 sm:pb-4"

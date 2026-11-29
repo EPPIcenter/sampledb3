@@ -347,7 +347,7 @@ export default function AdminUsers() {
             <div className="mb-4 bg-app-trend-down/10 border border-app-trend-down rounded-lg p-4">
               <div className="flex items-center justify-between">
                 <p className="text-app-danger-text">{mutationError}</p>
-                <button onClick={() => setMutationError(null)} className="text-app-danger-text hover:text-app-danger-text">
+                <button type="button" onClick={() => setMutationError(null)} aria-label="Dismiss error" className="text-app-danger-text hover:text-app-danger-text">
                   <svg className="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
                   </svg>
@@ -547,6 +547,7 @@ export default function AdminUsers() {
           onClose={closeCreateModal}
           closeDisabled={modalPending}
           showCloseButton={false}
+          ariaLabel="Create New User"
           backdropClassName="fixed inset-0 bg-black/50 backdrop-blur-sm admin-modal-overlay"
           panelClassName="admin-card p-6 max-w-md w-full mx-4 border border-[rgb(var(--app-border))]"
           contentClassName="p-0"
@@ -649,6 +650,7 @@ export default function AdminUsers() {
           onClose={closeEditModal}
           closeDisabled={modalPending}
           showCloseButton={false}
+          ariaLabel="Edit User"
           backdropClassName="fixed inset-0 bg-black/50 backdrop-blur-sm admin-modal-overlay"
           panelClassName="admin-card p-6 max-w-md w-full mx-4 border border-[rgb(var(--app-border))]"
           contentClassName="p-0"
@@ -722,6 +724,7 @@ export default function AdminUsers() {
           onClose={closeDeleteModal}
           closeDisabled={modalPending}
           showCloseButton={false}
+          ariaLabel="Delete User"
           backdropClassName="fixed inset-0 bg-black/50 backdrop-blur-sm admin-modal-overlay"
           panelClassName="admin-card p-6 max-w-md w-full mx-4 border border-[rgb(var(--app-border))]"
           contentClassName="p-0"
@@ -758,6 +761,7 @@ export default function AdminUsers() {
           onClose={closePasswordModal}
           closeDisabled={modalPending}
           showCloseButton={false}
+          ariaLabel="Reset Password"
           backdropClassName="fixed inset-0 bg-black/50 backdrop-blur-sm admin-modal-overlay"
           panelClassName="admin-card p-6 max-w-md w-full mx-4 border border-[rgb(var(--app-border))]"
           contentClassName="p-0"
@@ -834,6 +838,7 @@ export default function AdminUsers() {
           isOpen={showSessionsModal}
           onClose={closeSessionsModal}
           showCloseButton={false}
+          ariaLabel={`Sessions & Connected apps for ${selectedUser.name}`}
           backdropClassName="fixed inset-0 bg-black/50 backdrop-blur-sm admin-modal-overlay"
           panelClassName="admin-card p-6 max-w-2xl w-full mx-4 max-h-[80vh] overflow-y-auto border border-[rgb(var(--app-border))]"
           contentClassName="p-0"

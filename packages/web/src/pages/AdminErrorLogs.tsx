@@ -400,6 +400,7 @@ export default function AdminErrorLogs() {
             setSelectedLog(null)
           }}
           showCloseButton={false}
+          ariaLabel="Error Log Details"
           backdropClassName="fixed inset-0 bg-black/50 backdrop-blur-sm admin-modal-overlay"
           panelClassName="admin-card max-w-4xl w-full max-h-[90vh] overflow-hidden flex flex-col border border-[rgb(var(--app-border))]"
           contentClassName="p-0 flex flex-col flex-1 min-h-0 overflow-hidden"
@@ -557,6 +558,7 @@ export default function AdminErrorLogs() {
         isOpen={showCleanupModal}
         onClose={() => setShowCleanupModal(false)}
         showCloseButton={false}
+        ariaLabel="Cleanup Old Error Logs"
         backdropClassName="fixed inset-0 bg-black/50 backdrop-blur-sm admin-modal-overlay"
         panelClassName="admin-card max-w-md w-full border border-[rgb(var(--app-border))]"
         contentClassName="p-0"

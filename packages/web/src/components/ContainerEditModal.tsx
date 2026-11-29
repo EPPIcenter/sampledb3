@@ -220,6 +220,7 @@ function ContainerEditModalForm({
                 type="button"
                 onClick={onClose}
                 disabled={loading}
+                aria-label="Close"
                 className="text-app-text-muted hover:text-app-text focus:outline-none disabled:opacity-50"
               >
                 <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -431,7 +432,7 @@ export default function ContainerEditModal({
   onSuccess,
 }: ContainerEditModalProps) {
   return (
-    <Modal isOpen={isOpen} onClose={onClose} showCloseButton={false} size="sm" contentClassName="p-0 sm:p-0">
+    <Modal isOpen={isOpen} onClose={onClose} showCloseButton={false} ariaLabel="Edit Container" size="sm" contentClassName="p-0 sm:p-0">
       <ContainerEditModalForm
         key={container.id}
         container={container}

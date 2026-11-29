@@ -278,6 +278,7 @@ function ContainerDerivationModalContent({
           <button
             type="button"
             onClick={onClose}
+            aria-label="Close"
             className="text-app-text-muted hover:text-app-text transition-colors"
             disabled={loading}
           >
@@ -537,7 +538,7 @@ export default function ContainerDerivationModal({
   openKey = 0,
 }: ContainerDerivationModalProps) {
   return (
-    <Modal isOpen={isOpen} onClose={onClose} showCloseButton={false} size="md" contentClassName="p-0 sm:p-0">
+    <Modal isOpen={isOpen} onClose={onClose} showCloseButton={false} ariaLabel="Create Derivation" size="md" contentClassName="p-0 sm:p-0">
       <ContainerDerivationModalContent
         key={`${parentContainerId}-${openKey}`}
         parentContainerId={parentContainerId}

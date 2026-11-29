@@ -370,6 +370,7 @@ export default function SubjectMergeModal({
       onClose={onClose}
       size="lg"
       showCloseButton={false}
+      ariaLabel="Merge Subjects"
       overlayClassName="overflow-x-visible"
       panelClassName="sm:max-h-[90vh] overflow-visible"
       contentClassName="overflow-visible"

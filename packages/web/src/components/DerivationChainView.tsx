@@ -83,7 +83,9 @@ export default function DerivationChainView({ containerId, onClose }: Derivation
         <h2 className="text-xl font-bold text-app-text">Derivation Chain</h2>
         {onClose && (
           <button
+            type="button"
             onClick={onClose}
+            aria-label="Close"
             className="text-app-text-muted hover:text-app-text transition-colors"
           >
             <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">

@@ -1045,6 +1045,7 @@ export default function Locations() {
             isOpen
             onClose={handleDeleteCancel}
             showCloseButton={false}
+            ariaLabel="Delete Location"
             size="sm"
             panelClassName="sm:max-w-md"
           >

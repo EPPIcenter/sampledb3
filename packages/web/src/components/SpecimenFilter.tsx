@@ -246,6 +246,7 @@ export default function SpecimenFilter({ filters, onSearchChange, onSubmit, isLo
                       e.stopPropagation()
                       updateFilter('study', '')
                     }}
+                    aria-label="Clear study filter"
                     className="absolute right-2 top-1/2 -translate-y-1/2 text-app-text-muted hover:text-app-text"
                   >
                     <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">

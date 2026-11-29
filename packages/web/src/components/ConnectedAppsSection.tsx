@@ -193,6 +193,7 @@ export default function ConnectedAppsSection({ origin }: ConnectedAppsSectionPro
           onClose={closeDisconnectModal}
           closeDisabled={disconnectMutation.isPending}
           showCloseButton={false}
+          ariaLabel={`Disconnect ${pendingDisconnect.clientName}?`}
           backdropClassName="fixed inset-0 bg-black/50 backdrop-blur-sm"
           panelClassName="bg-app-card p-6 max-w-md w-full mx-4 rounded-lg border border-app-border shadow-xl"
           contentClassName="p-0"
