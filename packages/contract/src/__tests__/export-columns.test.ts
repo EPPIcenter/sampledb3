@@ -1,5 +1,12 @@
 import { afterAll, beforeAll, describe, expect, it } from 'bun:test'
-import { formatExportCellValue, getExportColumnKind } from '../export-columns'
+import {
+  DEFAULT_EXPORT_COLUMN_KEYS,
+  DEFAULT_TABLE_VIEW_COLUMN_KEYS,
+  EXPORT_ENTRY_COLUMNS,
+  OPT_IN_EXPORT_COLUMN_KEYS,
+  formatExportCellValue,
+  getExportColumnKind,
+} from '../export-columns'
 
 describe('export column catalog', () => {
   it('assigns expected kinds to container export columns', () => {
@@ -19,6 +26,20 @@ describe('export column catalog', () => {
   it('defaults unknown columns to text without digit heuristics', () => {
     expect(getExportColumnKind('custom_code')).toBe('text')
     expect(formatExportCellValue('custom_code', '00123')).toBe('00123')
+  })
+
+  it('registers created_by and updated_by as opt-in text columns outside defaults', () => {
+    const keys = EXPORT_ENTRY_COLUMNS.map((c) => c.key)
+    expect(keys).toContain('created_by')
+    expect(keys).toContain('updated_by')
+    expect(getExportColumnKind('created_by')).toBe('text')
+    expect(getExportColumnKind('updated_by')).toBe('text')
+    expect(OPT_IN_EXPORT_COLUMN_KEYS.has('created_by')).toBe(true)
+    expect(OPT_IN_EXPORT_COLUMN_KEYS.has('updated_by')).toBe(true)
+    expect(DEFAULT_EXPORT_COLUMN_KEYS).not.toContain('created_by')
+    expect(DEFAULT_EXPORT_COLUMN_KEYS).not.toContain('updated_by')
+    expect(DEFAULT_TABLE_VIEW_COLUMN_KEYS).not.toContain('created_by')
+    expect(DEFAULT_TABLE_VIEW_COLUMN_KEYS).not.toContain('updated_by')
   })
 })
 

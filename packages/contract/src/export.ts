@@ -68,4 +68,6 @@ export interface ContainerExportData {
   location_name?: string
   created: string
   last_updated: string
+  created_by?: string
+  updated_by?: string
 }

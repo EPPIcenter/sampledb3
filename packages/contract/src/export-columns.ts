@@ -40,6 +40,8 @@ export const EXPORT_ENTRY_COLUMNS: ExportColumnDefinition[] = [
   { key: 'location_path', label: 'Location Path', kind: 'identifier' },
   { key: 'created', label: 'Created', kind: 'timestamp' },
   { key: 'last_updated', label: 'Last Updated', kind: 'timestamp' },
+  { key: 'created_by', label: 'Created By', kind: 'text' },
+  { key: 'updated_by', label: 'Updated By', kind: 'text' },
 ]
 
 /** Specimen, inventory, and other lightweight server CSV exports. */
@@ -58,7 +60,12 @@ COLUMN_KIND_BY_KEY.set('remaining_quantity', 'numeric')
 COLUMN_KIND_BY_KEY.set('location_id', 'identifier')
 COLUMN_KIND_BY_KEY.set('location_name', 'text')
 
-export const DEFAULT_EXPORT_COLUMN_KEYS = EXPORT_ENTRY_COLUMNS.map((col) => col.key)
+/** Opt-in catalog columns omitted from default exports and table views unless selected. */
+export const OPT_IN_EXPORT_COLUMN_KEYS = new Set<string>(['created_by', 'updated_by'])
+
+export const DEFAULT_EXPORT_COLUMN_KEYS = EXPORT_ENTRY_COLUMNS
+  .filter((col) => !OPT_IN_EXPORT_COLUMN_KEYS.has(col.key))
+  .map((col) => col.key)
 
 export const DEFAULT_TABLE_VIEW_COLUMN_KEYS = [
   'position',
