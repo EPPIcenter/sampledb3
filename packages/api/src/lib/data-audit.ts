@@ -25,6 +25,13 @@ import { and, asc, eq, gt, inArray, isNotNull, sql } from 'drizzle-orm'
 import { isIsoCalendarDate } from './date-filters'
 import { foldNameCase, localToday, subjectNameKey } from './validation'
 import { isStoredGridPosition, type GridCollectionType } from '@sampledb/contract'
+import { withWriteTransaction } from '../db/write-transaction'
+import {
+  capDeleteCascadeTargets,
+  exemptCurrentRequestFromActivityGuard,
+  recordActivity,
+  type ActivityTarget,
+} from './activity'
 
 export type CollectionType = 'micronix_plate' | 'cryovial_box' | 'box' | 'bag'
 
@@ -231,52 +238,85 @@ export async function deleteEmptyCollections(
   request: DeleteEmptyCollectionsRequest
 ): Promise<DeleteEmptyCollectionsResult> {
   const errors: string[] = []
-  let deleted = 0
+  const deletedItems: EmptyCollectionItem[] = []
 
   const emptyList = await listEmptyCollections(db)
-  const emptySet = new Set(emptyList.map((c) => `${c.type}:${c.id}`))
+  const emptyByKey = new Map(emptyList.map((c) => [`${c.type}:${c.id}`, c]))
 
-  const toDelete = request.ids.micronix_plate ?? []
-  for (const id of toDelete) {
-    if (!emptySet.has(`micronix_plate:${id}`)) {
-      errors.push(`micronix_plate:${id} is not empty or does not exist`)
-      continue
+  await withWriteTransaction(db, async (tx) => {
+    const toDelete = request.ids.micronix_plate ?? []
+    for (const id of toDelete) {
+      const item = emptyByKey.get(`micronix_plate:${id}`)
+      if (!item) {
+        errors.push(`micronix_plate:${id} is not empty or does not exist`)
+        continue
+      }
+      await tx.delete(micronixPlate).where(eq(micronixPlate.id, id))
+      deletedItems.push(item)
     }
-    await db.delete(micronixPlate).where(eq(micronixPlate.id, id))
-    deleted++
-  }
 
-  const cryoIds = request.ids.cryovial_box ?? []
-  for (const id of cryoIds) {
-    if (!emptySet.has(`cryovial_box:${id}`)) {
-      errors.push(`cryovial_box:${id} is not empty or does not exist`)
-      continue
+    const cryoIds = request.ids.cryovial_box ?? []
+    for (const id of cryoIds) {
+      const item = emptyByKey.get(`cryovial_box:${id}`)
+      if (!item) {
+        errors.push(`cryovial_box:${id} is not empty or does not exist`)
+        continue
+      }
+      await tx.delete(cryovialBox).where(eq(cryovialBox.id, id))
+      deletedItems.push(item)
     }
-    await db.delete(cryovialBox).where(eq(cryovialBox.id, id))
-    deleted++
-  }
 
-  const boxIds = request.ids.box ?? []
-  for (const id of boxIds) {
-    if (!emptySet.has(`box:${id}`)) {
-      errors.push(`box:${id} is not empty or does not exist`)
-      continue
+    const boxIds = request.ids.box ?? []
+    for (const id of boxIds) {
+      const item = emptyByKey.get(`box:${id}`)
+      if (!item) {
+        errors.push(`box:${id} is not empty or does not exist`)
+        continue
+      }
+      await tx.delete(box).where(eq(box.id, id))
+      deletedItems.push(item)
     }
-    await db.delete(box).where(eq(box.id, id))
-    deleted++
-  }
 
-  const bagIds = request.ids.bag ?? []
-  for (const id of bagIds) {
-    if (!emptySet.has(`bag:${id}`)) {
-      errors.push(`bag:${id} is not empty or does not exist`)
-      continue
+    const bagIds = request.ids.bag ?? []
+    for (const id of bagIds) {
+      const item = emptyByKey.get(`bag:${id}`)
+      if (!item) {
+        errors.push(`bag:${id} is not empty or does not exist`)
+        continue
+      }
+      await tx.delete(bag).where(eq(bag.id, id))
+      deletedItems.push(item)
     }
-    await db.delete(bag).where(eq(bag.id, id))
-    deleted++
-  }
 
-  return { deleted, errors }
+    if (deletedItems.length > 0) {
+      const uniqueTypes = new Set(deletedItems.map((c) => c.type))
+      const single = deletedItems.length === 1 ? deletedItems[0] : null
+      const targetsList: ActivityTarget[] = deletedItems.map((c) => ({
+        entityType: c.type,
+        entityId: c.id,
+        relation: 'deleted',
+      }))
+      const { targets: cappedTargets } = capDeleteCascadeTargets(targetsList)
+
+      await recordActivity(tx, {
+        action: 'collection.deleted_empty',
+        targetType: single ? single.type : null,
+        targetId: single ? single.id : null,
+        targetLabel: single ? single.name : `${deletedItems.length} empty collections`,
+        summary: {
+          ...(uniqueTypes.size === 1 ? { collectionType: deletedItems[0].type } : {}),
+          emptyCollectionsDeleted: deletedItems.length,
+          collectionNames: deletedItems.slice(0, 20).map((c) => c.name),
+          destructive: true,
+        },
+        targets: cappedTargets,
+      })
+    } else {
+      exemptCurrentRequestFromActivityGuard('No empty collections were deleted')
+    }
+  })
+
+  return { deleted: deletedItems.length, errors }
 }
 
 // --- Integrity report types and checks ---
