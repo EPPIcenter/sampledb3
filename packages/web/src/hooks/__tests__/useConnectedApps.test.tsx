@@ -12,6 +12,7 @@ import {
   useDisconnectMyConnectedApp,
   useDisconnectUserConnectedApp,
 } from '../useConnectedApps'
+import { activityKeys } from '../useActivity'
 
 vi.mock('../../lib/api/connected-apps', async () => {
   const { createMockedDomainModule } = await import('../../__tests__/helpers/mock-api')
@@ -119,6 +120,7 @@ describe('useConnectedApps hooks', () => {
       const { queryClient, wrapper } = createQuerySetup()
       queryClient.setQueryData(connectedAppsKeys.mine(), [sampleApp])
       queryClient.setQueryData(connectedAppsKeys.setting(), { enabled: true })
+      queryClient.setQueryData(activityKeys.lists(), { events: [] })
 
       const { result } = renderHook(() => useDisconnectMyConnectedApp(), { wrapper })
       result.current.mutate('conn_1')
@@ -127,6 +129,7 @@ describe('useConnectedApps hooks', () => {
 
       expect(connectedAppsApi.disconnectMine).toHaveBeenCalledWith('conn_1')
       expect(queryClient.getQueryState(connectedAppsKeys.mine())?.isInvalidated).toBe(true)
+      expect(queryClient.getQueryState(activityKeys.lists())?.isInvalidated).toBe(true)
       expect(queryClient.getQueryState(connectedAppsKeys.setting())?.isInvalidated).toBe(false)
     })
   })
@@ -140,6 +143,7 @@ describe('useConnectedApps hooks', () => {
       queryClient.setQueryData(connectedAppsKeys.forUser(7), [sampleApp])
       queryClient.setQueryData(connectedAppsKeys.forUser(9), [sampleApp])
       queryClient.setQueryData(connectedAppsKeys.mine(), [sampleApp])
+      queryClient.setQueryData(activityKeys.lists(), { events: [] })
 
       const { result } = renderHook(() => useDisconnectUserConnectedApp(), { wrapper })
       result.current.mutate({ id: 'conn_1', userId: 7 })
@@ -149,6 +153,7 @@ describe('useConnectedApps hooks', () => {
       expect(connectedAppsApi.disconnectForAdmin).toHaveBeenCalledWith('conn_1')
       expect(queryClient.getQueryState(connectedAppsKeys.forUser(7))?.isInvalidated).toBe(true)
       expect(queryClient.getQueryState(connectedAppsKeys.mine())?.isInvalidated).toBe(true)
+      expect(queryClient.getQueryState(activityKeys.lists())?.isInvalidated).toBe(true)
       expect(queryClient.getQueryState(connectedAppsKeys.forUser(9))?.isInvalidated).toBe(false)
     })
   })

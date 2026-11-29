@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tansta
 import { qpcrExperimentsApi } from '../lib/api/qpcr'
 import { settingsApi } from '../lib/api/settings'
 import { dashboardKeys } from './useDashboard'
+import { activityKeys } from './useActivity'
 
 export const qpcrKeys = {
   all: ['qpcr-experiments'] as const,
@@ -40,10 +41,11 @@ export function useQpcrScannerConfigurations() {
   })
 }
 
-/** Invalidate list, detail, and dashboard widgets after qPCR experiment changes. */
+/** Invalidate list, detail, dashboard widgets, and Activity queries after qPCR experiment changes. */
 export function invalidateQpcrExperimentQueries(queryClient: QueryClient) {
   void queryClient.invalidateQueries({ queryKey: qpcrKeys.all })
-  void queryClient.invalidateQueries({ queryKey: dashboardKeys.qpcr() })
+  void queryClient.invalidateQueries({ queryKey: dashboardKeys.all })
+  void queryClient.invalidateQueries({ queryKey: activityKeys.all })
 }
 
 export function useCreateQpcrExperiment() {

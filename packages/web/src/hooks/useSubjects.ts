@@ -2,6 +2,8 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { subjectsApi, type SubjectSummaryResponse } from '../lib/api/subjects'
 import { studyKeys } from './useStudies'
 import { specimenKeys } from './useSpecimens'
+import { dashboardKeys } from './useDashboard'
+import { activityKeys } from './useActivity'
 import { invalidateAfterBulkWrite } from '../lib/query-client'
 
 export const subjectKeys = {
@@ -42,10 +44,12 @@ export function useCreateSubject() {
       return res.subject
     },
     onSuccess: (data) => {
-      queryClient.invalidateQueries({ queryKey: subjectKeys.detail(data.id) })
+      void queryClient.invalidateQueries({ queryKey: subjectKeys.detail(data.id) })
+      void queryClient.invalidateQueries({ queryKey: dashboardKeys.all })
+      void queryClient.invalidateQueries({ queryKey: activityKeys.all })
       if (data.studyId) {
-        queryClient.invalidateQueries({ queryKey: [...studyKeys.detail(data.studyId), 'subjects'] })
-        queryClient.invalidateQueries({ queryKey: [...studyKeys.detail(data.studyId), 'summary'] })
+        void queryClient.invalidateQueries({ queryKey: [...studyKeys.detail(data.studyId), 'subjects'] })
+        void queryClient.invalidateQueries({ queryKey: [...studyKeys.detail(data.studyId), 'summary'] })
       }
     },
   })
@@ -60,11 +64,13 @@ export function useUpdateSubject() {
       return res.subject
     },
     onSuccess: (data) => {
-      queryClient.invalidateQueries({ queryKey: subjectKeys.detail(data.id) })
-      queryClient.invalidateQueries({ queryKey: subjectKeys.summary(data.id) })
+      void queryClient.invalidateQueries({ queryKey: subjectKeys.detail(data.id) })
+      void queryClient.invalidateQueries({ queryKey: subjectKeys.summary(data.id) })
+      void queryClient.invalidateQueries({ queryKey: dashboardKeys.all })
+      void queryClient.invalidateQueries({ queryKey: activityKeys.all })
       if (data.studyId) {
-        queryClient.invalidateQueries({ queryKey: [...studyKeys.detail(data.studyId), 'subjects'] })
-        queryClient.invalidateQueries({ queryKey: [...studyKeys.detail(data.studyId), 'summary'] })
+        void queryClient.invalidateQueries({ queryKey: [...studyKeys.detail(data.studyId), 'subjects'] })
+        void queryClient.invalidateQueries({ queryKey: [...studyKeys.detail(data.studyId), 'summary'] })
       }
     },
   })
@@ -74,6 +80,7 @@ export function invalidateSubjectDetail(queryClient: ReturnType<typeof useQueryC
   void queryClient.invalidateQueries({ queryKey: subjectKeys.summary(subjectId) })
   void queryClient.invalidateQueries({ queryKey: subjectKeys.detail(subjectId) })
   void queryClient.invalidateQueries({ queryKey: specimenKeys.lists() })
+  void queryClient.invalidateQueries({ queryKey: activityKeys.all })
   if (studyId) {
     void queryClient.invalidateQueries({ queryKey: [...studyKeys.detail(studyId), 'subjects'] })
     void queryClient.invalidateQueries({ queryKey: [...studyKeys.detail(studyId), 'summary'] })

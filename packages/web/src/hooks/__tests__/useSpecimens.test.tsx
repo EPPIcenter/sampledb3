@@ -11,6 +11,7 @@ import {
   specimenKeys,
 } from '../useSpecimens'
 import { dashboardKeys } from '../useDashboard'
+import { activityKeys } from '../useActivity'
 import { studyKeys } from '../useStudies'
 import { specimensApi } from '../../lib/api/specimens'
 import { subjectsApi } from '../../lib/api/subjects'
@@ -199,6 +200,7 @@ describe('useSpecimens Hooks', () => {
       expect(result.current.data).toEqual(mockCreated.specimen)
       expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: specimenKeys.lists() })
       expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: dashboardKeys.all })
+      expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: activityKeys.all })
       expect(invalidateSpy).toHaveBeenCalledWith({
         queryKey: [...studyKeys.detail(5), 'subjects'],
       })
@@ -250,6 +252,7 @@ describe('useSpecimens Hooks', () => {
       expect(result.current.data).toMatchObject({ id: 3, studySubjectId: 10 })
       expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: specimenKeys.lists() })
       expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: dashboardKeys.all })
+      expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: activityKeys.all })
       expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: subjectKeys.detail(10) })
       expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: subjectKeys.summary(10) })
       expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: [...studyKeys.detail(5), 'subjects'] })

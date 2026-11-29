@@ -4,6 +4,8 @@ import { useQueryClient } from '@tanstack/react-query'
 import { adminApi } from '../lib/api/admin'
 import type { EmptyCollectionItem, EmptyCollectionsDeleteIds } from '../lib/api/admin'
 import { adminKeys, useAdminIntegrityReport } from '../hooks/useAdmin'
+import { activityKeys } from '../hooks/useActivity'
+import { dashboardKeys } from '../hooks/useDashboard'
 import { Modal, PageError, fromQuery, getQueryErrorMessage } from '../ui'
 import '../styles/admin.css'
 import { EMPTY_LIST } from '../lib/empty-list'
@@ -60,6 +62,8 @@ export default function AdminDataIntegrityEmptyCollections() {
   const refreshReport = () => {
     setSelected(new Set())
     void queryClient.invalidateQueries({ queryKey: adminKeys.integrityReport() })
+    void queryClient.invalidateQueries({ queryKey: activityKeys.all })
+    void queryClient.invalidateQueries({ queryKey: dashboardKeys.all })
   }
 
   const toggleOne = (key: SelectionKey) => {

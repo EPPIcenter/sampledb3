@@ -3,6 +3,7 @@ import { act, renderHook, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { ReactNode } from 'react'
 import { ToastProvider } from '../../contexts/ToastContext'
+import { activityKeys } from '../useActivity'
 import {
   useStudies,
   useStudy,
@@ -201,7 +202,7 @@ describe('useStudies Hooks', () => {
 
       expect(studiesApi.create).toHaveBeenCalled()
       expect(result.current.data).toEqual(mockCreated.study)
-      expect(invalidateSpy).toHaveBeenCalled()
+      expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: activityKeys.all })
     })
 
     it('invalidates the Studies page list of all studies', async () => {
@@ -272,7 +273,7 @@ describe('useStudies Hooks', () => {
 
       expect(studiesApi.update).toHaveBeenCalledWith(1, { title: 'Updated Study' })
       expect(result.current.data).toEqual(mockUpdated.study)
-      expect(invalidateSpy).toHaveBeenCalled()
+      expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: activityKeys.all })
     })
   })
 })

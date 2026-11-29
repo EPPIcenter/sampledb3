@@ -12,6 +12,7 @@ import {
   subjectKeys,
 } from '../useSubjects'
 import { studyKeys } from '../useStudies'
+import { activityKeys } from '../useActivity'
 import { specimenKeys } from '../useSpecimens'
 import { collectionKeys } from '../useCollections'
 import { dashboardKeys } from '../useDashboard'
@@ -150,7 +151,7 @@ describe('useSubjects Hooks', () => {
 
       expect(subjectsApi.create).toHaveBeenCalled()
       expect(result.current.data).toEqual(mockCreated.subject)
-      expect(invalidateSpy).toHaveBeenCalled()
+      expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: activityKeys.all })
     })
   })
 
@@ -198,7 +199,7 @@ describe('useSubjects Hooks', () => {
 
       expect(subjectsApi.update).toHaveBeenCalledWith(1, { name: 'Updated Subject' })
       expect(result.current.data).toEqual(mockUpdated.subject)
-      expect(invalidateSpy).toHaveBeenCalled()
+      expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: activityKeys.all })
     })
   })
 })

@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { connectedAppsApi } from '../lib/api/connected-apps'
 import { settingsApi } from '../lib/api/settings'
+import { activityKeys } from './useActivity'
 
 export const connectedAppsKeys = {
   all: ['connected-apps'] as const,
@@ -44,6 +45,7 @@ export function useDisconnectMyConnectedApp() {
     mutationFn: (id: string) => connectedAppsApi.disconnectMine(id),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: connectedAppsKeys.mine() })
+      void queryClient.invalidateQueries({ queryKey: activityKeys.all })
     },
   })
 }
@@ -56,6 +58,7 @@ export function useDisconnectUserConnectedApp() {
     onSuccess: (_data, { userId }) => {
       void queryClient.invalidateQueries({ queryKey: connectedAppsKeys.forUser(userId) })
       void queryClient.invalidateQueries({ queryKey: connectedAppsKeys.mine() })
+      void queryClient.invalidateQueries({ queryKey: activityKeys.all })
     },
   })
 }

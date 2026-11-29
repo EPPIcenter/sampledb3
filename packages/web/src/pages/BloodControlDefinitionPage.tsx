@@ -1,6 +1,7 @@
 import { useNavigate, useParams, Navigate } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
 import { controlKeys } from '../hooks/useControls'
+import { activityKeys } from '../hooks/useActivity'
 import EntityBreadcrumbs from '../components/EntityBreadcrumbs'
 import ControlDefinitionForm from '../components/forms/ControlDefinitionForm'
 import { useUser } from '../contexts/UserContext'
@@ -46,6 +47,7 @@ export default function BloodControlDefinitionPage() {
             onCancel={() => navigate('/blood-controls')}
             onSuccess={() => {
               void queryClient.invalidateQueries({ queryKey: controlKeys.all })
+              void queryClient.invalidateQueries({ queryKey: activityKeys.all })
               if (id) {
                 navigate(`/blood-controls/${id}`)
               } else {
