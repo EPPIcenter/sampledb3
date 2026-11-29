@@ -17,6 +17,11 @@ export const GRID_COLLECTION_TABLES = { micronix_plate: micronixPlate, cryovial_
 
 export const PARENT_COLLECTION_TABLES = { box, bag } as const
 
+export const PHYSICAL_COLLECTION_TABLES = {
+  ...GRID_COLLECTION_TABLES,
+  ...PARENT_COLLECTION_TABLES,
+} as const
+
 /** Tube and well tables; only tubes carry a barcode. */
 export const GRID_CONTAINER_TABLES = { micronix_tube: micronixTube, cryovial_tube: cryovialTube, static_well: staticWell } as const
 

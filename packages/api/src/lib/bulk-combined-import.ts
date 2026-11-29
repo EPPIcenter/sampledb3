@@ -6,11 +6,7 @@
  */
 import type { Database } from '../db/client'
 import {
-  bag,
-  box,
   containerTypeUnit,
-  cryovialBox,
-  micronixPlate,
   sheet,
   specimenType,
   study as studyTable,
@@ -35,6 +31,12 @@ import { validateStudyShortCode, validateSubjectName } from './validation'
 import { utcNow } from './datetime'
 import { resolveSpecimenTypeByName } from './identifier-resolution'
 import { getLocationPath } from './locations/location-path'
+import {
+  GRID_COLLECTION_TABLES,
+  PARENT_COLLECTION_TABLES,
+  PHYSICAL_COLLECTION_TABLES,
+  type GridCollectionType,
+} from './specimen-registration/tables'
 import { DEFAULT_CLOSEST_MATCHES_LIMIT, findClosestMatches } from './closest-matches'
 import { ConflictError, sqliteConstraintConflict, ValidationError } from './error-handler'
 import { withRolledBackTransaction, withWriteTransaction } from '../db/write-transaction'
@@ -185,32 +187,32 @@ function resolveCreatedCollectionsWithPaths(
 
   return collections.map((col) => {
     let locationId: number | null | undefined
-    switch (col.type) {
-      case 'micronix_plate':
-        locationId = database.select({ locationId: micronixPlate.locationId }).from(micronixPlate).where(eq(micronixPlate.id, col.id)).get()?.locationId
-        break
-      case 'cryovial_box':
-        locationId = database.select({ locationId: cryovialBox.locationId }).from(cryovialBox).where(eq(cryovialBox.id, col.id)).get()?.locationId
-        break
-      case 'box':
-        locationId = database.select({ locationId: box.locationId }).from(box).where(eq(box.id, col.id)).get()?.locationId
-        break
-      case 'bag':
-        locationId = database.select({ locationId: bag.locationId }).from(bag).where(eq(bag.id, col.id)).get()?.locationId
-        break
-      case 'sheet': {
-        const sheetRow = database
-          .select({ boxId: sheet.boxId, bagId: sheet.bagId })
-          .from(sheet)
-          .where(eq(sheet.id, col.id))
-          .get()
-        if (sheetRow?.boxId != null) {
-          locationId = database.select({ locationId: box.locationId }).from(box).where(eq(box.id, sheetRow.boxId)).get()?.locationId
-        } else if (sheetRow?.bagId != null) {
-          locationId = database.select({ locationId: bag.locationId }).from(bag).where(eq(bag.id, sheetRow.bagId)).get()?.locationId
-        }
-        break
+    if (col.type === 'sheet') {
+      const sheetRow = database
+        .select({ boxId: sheet.boxId, bagId: sheet.bagId })
+        .from(sheet)
+        .where(eq(sheet.id, col.id))
+        .get()
+      if (sheetRow?.boxId != null) {
+        locationId = database
+          .select({ locationId: PARENT_COLLECTION_TABLES.box.locationId })
+          .from(PARENT_COLLECTION_TABLES.box)
+          .where(eq(PARENT_COLLECTION_TABLES.box.id, sheetRow.boxId))
+          .get()?.locationId
+      } else if (sheetRow?.bagId != null) {
+        locationId = database
+          .select({ locationId: PARENT_COLLECTION_TABLES.bag.locationId })
+          .from(PARENT_COLLECTION_TABLES.bag)
+          .where(eq(PARENT_COLLECTION_TABLES.bag.id, sheetRow.bagId))
+          .get()?.locationId
       }
+    } else {
+      const table = PHYSICAL_COLLECTION_TABLES[col.type]
+      locationId = database
+        .select({ locationId: table.locationId })
+        .from(table)
+        .where(eq(table.id, col.id))
+        .get()?.locationId
     }
     return {
       type: col.type,
@@ -275,20 +277,17 @@ async function registerSubjects(
     const cacheKey = `${source.collectionType}:${source.by}`
     let candidates = collectionCandidatesCache.get(cacheKey)
     if (!candidates) {
-      if (source.collectionType === 'micronix_plate') {
-        candidates =
-          source.by === 'barcode'
-            ? database.select({ v: micronixPlate.barcode }).from(micronixPlate).all().map((r) => r.v).filter((v): v is string => !!v)
-            : database.select({ v: micronixPlate.name }).from(micronixPlate).all().map((r) => r.v)
-      } else if (source.collectionType === 'cryovial_box') {
-        candidates =
-          source.by === 'barcode'
-            ? database.select({ v: cryovialBox.barcode }).from(cryovialBox).all().map((r) => r.v).filter((v): v is string => !!v)
-            : database.select({ v: cryovialBox.name }).from(cryovialBox).all().map((r) => r.v)
-      } else if (source.collectionType === 'box') {
-        candidates = database.select({ v: box.name }).from(box).all().map((r) => r.v)
+      if (source.by === 'barcode' && source.collectionType in GRID_COLLECTION_TABLES) {
+        const table = GRID_COLLECTION_TABLES[source.collectionType as GridCollectionType]
+        candidates = database
+          .select({ v: table.barcode })
+          .from(table)
+          .all()
+          .map((r) => r.v)
+          .filter((v): v is string => !!v)
       } else {
-        candidates = database.select({ v: bag.name }).from(bag).all().map((r) => r.v)
+        const table = PHYSICAL_COLLECTION_TABLES[source.collectionType]
+        candidates = database.select({ v: table.name }).from(table).all().map((r) => r.v)
       }
       collectionCandidatesCache.set(cacheKey, candidates)
     }
