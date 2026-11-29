@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, waitFor, within } from '../../__tests__/helpers/render'
 import AdminUsers from '../AdminUsers'
 import { adminApi } from '../../lib/api/admin'
+import { connectedAppsApi, type ConnectedApp } from '../../lib/api/connected-apps'
 import userEvent from '@testing-library/user-event'
 
 vi.mock('../../lib/api/admin', async () => {
@@ -20,10 +21,27 @@ vi.mock('../../lib/api/admin', async () => {
   })
 })
 
+vi.mock('../../lib/api/connected-apps', async () => {
+  const { createMockedDomainModule } = await import('../../__tests__/helpers/mock-api')
+  return createMockedDomainModule('connected-apps', {
+    connectedAppsApi: {
+      listMine: vi.fn().mockResolvedValue({ connectedApps: [] }),
+      disconnectMine: vi.fn().mockResolvedValue({ message: 'Connected app disconnected' }),
+      listForUser: vi.fn().mockResolvedValue({ connectedApps: [] }),
+      disconnectForAdmin: vi.fn().mockResolvedValue({ message: 'Connected app disconnected' }),
+    },
+  })
+})
+
 describe('AdminUsers', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     vi.mocked(adminApi.getUsers).mockResolvedValue({ users: [] })
+    vi.mocked(adminApi.getUserSessions).mockResolvedValue({ sessions: [] })
+    vi.mocked(connectedAppsApi.listForUser).mockResolvedValue({ connectedApps: [] })
+    vi.mocked(connectedAppsApi.disconnectForAdmin).mockResolvedValue({
+      message: 'Connected app disconnected',
+    })
   })
 
   it('shows User Management heading', async () => {
@@ -248,6 +266,111 @@ describe('AdminUsers', () => {
       expect(adminApi.resetPassword).toHaveBeenCalledTimes(1)
       pending.resolve({ message: 'Password reset' })
       await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    })
+  })
+
+  describe('user Connected apps beside sessions', () => {
+    const member = {
+      id: 7,
+      name: 'Member User',
+      email: 'member@test.com',
+      role: 'member' as const,
+      approvedAt: '2026-01-01',
+    }
+    const sampleApp: ConnectedApp = {
+      id: 'conn_42',
+      clientId: 'client_1',
+      clientName: 'Claude Code',
+      createdAt: '2026-11-20 10:00:00',
+      lastUsedAt: '2026-11-28 11:00:00',
+    }
+
+    function deferred<T>() {
+      let resolve!: (value: T) => void
+      const promise = new Promise<T>((r) => {
+        resolve = r
+      })
+      return { promise, resolve }
+    }
+
+    beforeEach(() => {
+      vi.mocked(adminApi.getUsers).mockResolvedValue({ users: [member] })
+      vi.mocked(adminApi.getUserSessions).mockResolvedValue({
+        sessions: [{ id: 'pub_sess_1', expiresAt: 2_000_000_000 }],
+      })
+    })
+
+    it('shows a loading state while loading the user\'s Connected apps', async () => {
+      const user = userEvent.setup()
+      const pending = deferred<{ connectedApps: ConnectedApp[] }>()
+      vi.mocked(connectedAppsApi.listForUser).mockReturnValueOnce(pending.promise)
+
+      await render(<AdminUsers />)
+      await user.click(await screen.findByRole('button', { name: /view sessions/i }))
+
+      const dialog = await screen.findByRole('dialog')
+      expect(
+        within(dialog).getByRole('heading', { level: 3, name: /^connected apps$/i }),
+      ).toBeInTheDocument()
+      expect(within(dialog).getByRole('status')).toHaveTextContent(/loading connected apps/i)
+
+      pending.resolve({ connectedApps: [] })
+      expect(await within(dialog).findByText(/no connected apps/i)).toBeInTheDocument()
+    })
+
+    it('shows an inline error with retry if loading Connected apps fails', async () => {
+      const user = userEvent.setup()
+      vi.mocked(connectedAppsApi.listForUser)
+        .mockRejectedValueOnce(new Error('Connected apps unavailable'))
+        .mockResolvedValueOnce({ connectedApps: [sampleApp] })
+
+      await render(<AdminUsers />)
+      await user.click(await screen.findByRole('button', { name: /view sessions/i }))
+
+      const dialog = await screen.findByRole('dialog')
+      expect(await within(dialog).findByRole('alert')).toHaveTextContent(/connected apps unavailable/i)
+
+      await user.click(within(dialog).getByRole('button', { name: /retry/i }))
+      expect(await within(dialog).findByText('Claude Code')).toBeInTheDocument()
+    })
+
+    it('lists a user\'s Connected apps beside their sessions and lets the admin disconnect one', async () => {
+      const user = userEvent.setup()
+      vi.mocked(connectedAppsApi.listForUser)
+        .mockResolvedValueOnce({ connectedApps: [sampleApp] })
+        .mockResolvedValueOnce({ connectedApps: [] })
+
+      await render(<AdminUsers />)
+      await user.click(await screen.findByRole('button', { name: /view sessions/i }))
+
+      const dialog = await screen.findByRole('dialog')
+      expect(await within(dialog).findByText('pub_sess_1')).toBeInTheDocument()
+      expect(await within(dialog).findByText('Claude Code')).toBeInTheDocument()
+      expect(connectedAppsApi.listForUser).toHaveBeenCalledWith(7)
+
+      await user.click(within(dialog).getByRole('button', { name: /^disconnect$/i }))
+      await waitFor(() => {
+        expect(connectedAppsApi.disconnectForAdmin).toHaveBeenCalledWith('conn_42')
+      })
+      expect(await within(dialog).findByText(/no connected apps/i)).toBeInTheDocument()
+    })
+
+    it('shows an error inside the modal when disconnecting a Connected app fails', async () => {
+      const user = userEvent.setup()
+      vi.mocked(connectedAppsApi.listForUser).mockResolvedValue({ connectedApps: [sampleApp] })
+      vi.mocked(connectedAppsApi.disconnectForAdmin).mockRejectedValueOnce({
+        response: { data: { error: 'Connected app already disconnected' } },
+      })
+
+      await render(<AdminUsers />)
+      await user.click(await screen.findByRole('button', { name: /view sessions/i }))
+
+      const dialog = await screen.findByRole('dialog')
+      await user.click(await within(dialog).findByRole('button', { name: /^disconnect$/i }))
+
+      expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+        'Connected app already disconnected',
+      )
     })
   })
 })

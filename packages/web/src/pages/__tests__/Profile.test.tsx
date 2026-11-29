@@ -15,6 +15,27 @@ vi.mock('../../lib/api/auth', async () => {
   })
 })
 
+vi.mock('../../lib/api/settings', async () => {
+  const { createMockedDomainModule } = await import('../../__tests__/helpers/mock-api')
+  return createMockedDomainModule('settings', {
+    settingsApi: {
+      getValue: vi.fn(),
+    },
+  })
+})
+
+vi.mock('../../lib/api/connected-apps', async () => {
+  const { createMockedDomainModule } = await import('../../__tests__/helpers/mock-api')
+  return createMockedDomainModule('connected-apps', {
+    connectedAppsApi: {
+      listMine: vi.fn(),
+      disconnectMine: vi.fn(),
+      listForUser: vi.fn(),
+      disconnectForAdmin: vi.fn(),
+    },
+  })
+})
+
 // Mock the UserContext
 const mockRefreshUser = vi.fn()
 const mockUser = {
@@ -42,10 +63,14 @@ vi.mock('../../contexts/UserContext', async () => {
 })
 
 import { authApi } from '../../lib/api/auth'
+import { connectedAppsApi } from '../../lib/api/connected-apps'
+import { settingsApi } from '../../lib/api/settings'
 
 describe('Profile Page', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    vi.mocked(settingsApi.getValue).mockResolvedValue({ enabled: false })
+    vi.mocked(connectedAppsApi.listMine).mockResolvedValue({ connectedApps: [] })
   })
 
   describe('Profile Page Rendering', () => {
@@ -85,6 +110,12 @@ describe('Profile Page', () => {
 
       expect(screen.getByText('My Profile')).toBeInTheDocument()
       expect(screen.getByText(/manage your account information/i)).toBeInTheDocument()
+    })
+
+    it('renders the Connected apps section', async () => {
+      await render(<Profile />)
+
+      expect(screen.getByRole('heading', { name: /connected apps/i })).toBeInTheDocument()
     })
   })
 

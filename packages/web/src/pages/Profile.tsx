@@ -1,10 +1,14 @@
 import { useState } from 'react'
-import { authApi } from '../lib/api/auth';
+import { useQueryClient } from '@tanstack/react-query'
+import { authApi } from '../lib/api/auth'
 import { useUser } from '../contexts/UserContext'
+import { connectedAppsKeys } from '../hooks/useConnectedApps'
+import ConnectedAppsSection from '../components/ConnectedAppsSection'
 import '../styles/profile.css'
 
 function ProfileFormInner({ user }: { user: NonNullable<ReturnType<typeof useUser>['user']> }) {
   const { refreshUser } = useUser()
+  const queryClient = useQueryClient()
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [success, setSuccess] = useState<string | null>(null)
@@ -77,6 +81,7 @@ function ProfileFormInner({ user }: { user: NonNullable<ReturnType<typeof useUse
         currentPassword: passwordForm.currentPassword,
         newPassword: passwordForm.newPassword,
       })
+      void queryClient.invalidateQueries({ queryKey: connectedAppsKeys.mine() })
       setSuccess('Password changed successfully')
       setTimeout(() => setSuccess(null), 3000)
       setPasswordForm({
@@ -268,6 +273,9 @@ function ProfileFormInner({ user }: { user: NonNullable<ReturnType<typeof useUse
             </div>
           </form>
         </div>
+
+        {/* Connected Apps Section */}
+        <ConnectedAppsSection />
         </div>
       </div>
     </div>
