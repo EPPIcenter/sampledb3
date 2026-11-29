@@ -1,24 +1,11 @@
 import { z } from 'zod'
-import { bulkCombinedImportSummarySchema, mapBulkImportTemplateCsv } from '@sampledb/contract'
-import {
-  executeBulkCombinedImport,
-  resolveSubjectStudyShortCode,
-} from '../../bulk-combined-import'
-import { ValidationError } from '../../error-handler'
-import {
-  consumeUploadTransfer,
-  readOwnedUploadTransfer,
-} from '../../transfers/transfer-service'
+import { bulkCombinedImportSummarySchema } from '@sampledb/contract'
 import {
   bulkImportAtomicModeSchema,
   bulkImportContainerTypeSchema,
   collectionLocationInputSchema,
-  collectionLocationsMatch,
-  computeSha256Hex,
-  decodeUtf8ImportCsv,
+  executeStagedImport,
   failedSubjectSchema,
-  parseStagedBulkImportMetadata,
-  resolveCollectionLocationInputs,
 } from '../bulk-import'
 import { defineMcpTool, jsonToolResult, REQUIRE_USER_INTERACTION_META } from '../types'
 
@@ -64,102 +51,7 @@ export const importTool = defineMcpTool({
   },
   _meta: REQUIRE_USER_INTERACTION_META,
   handler: async (args, ctx) => {
-    const now = ctx.now()
-    const { transfer, content } = await readOwnedUploadTransfer(ctx.db, {
-      id: args.importId.trim(),
-      userId: ctx.user.id,
-      connectedAppId: ctx.connection.id,
-      purpose: 'bulk_import',
-      stagingDir: ctx.stagingDir,
-      now,
-    })
-
-    const actualSha256 = computeSha256Hex(content)
-    if (!transfer.validatedContentSha256) {
-      throw new ValidationError(
-        'This import file has not passed validation. Run validate_import before calling import.',
-      )
-    }
-    if (
-      transfer.validatedContentSha256 !== actualSha256 ||
-      transfer.contentSha256 !== actualSha256
-    ) {
-      throw new ValidationError(
-        'This import file was replaced or modified after validation. Run validate_import again before calling import.',
-      )
-    }
-
-    const stagedMeta = parseStagedBulkImportMetadata(transfer.metadata)
-    if (stagedMeta.validatedByUserId !== ctx.user.id) {
-      throw new ValidationError(
-        'This import file was not validated by your user account. Run validate_import before calling import.',
-      )
-    }
-
-    const resolvedLocations = await resolveCollectionLocationInputs(
-      ctx.db,
-      args.collectionLocations,
-      { mode: 'throw' },
-    )
-    if (
-      !collectionLocationsMatch(
-        stagedMeta.validatedCollectionLocations,
-        resolvedLocations.fingerprint,
-      )
-    ) {
-      throw new ValidationError(
-        'Collection locations do not match the last passed validation. Pass the validated collectionLocations or run validate_import again.',
-      )
-    }
-
-    const csvText = decodeUtf8ImportCsv(content)
-    const mapped = mapBulkImportTemplateCsv(csvText, {
-      containerType: stagedMeta.containerType,
-      defaultStudyShortCode: stagedMeta.defaultStudyShortCode,
-      atomicMode: stagedMeta.atomicMode,
-      collections: resolvedLocations.overrides,
-    })
-    if (!mapped.ok) {
-      throw new ValidationError(
-        mapped.errors[0]?.message ?? 'Uploaded CSV could not be mapped for import.',
-      )
-    }
-
-    const result = await executeBulkCombinedImport(ctx.db, mapped.importRequest, ctx.user.id)
-
-    const { fileDeleted } = await consumeUploadTransfer(ctx.db, {
-      id: transfer.id,
-      stagingDir: ctx.stagingDir,
-      now,
-    })
-
-    const failedSubjects = (result.errors ?? []).map((err) => {
-      const subj = mapped.validateRequest.subjects.at(err.index)
-      const studyShortCode = subj
-        ? resolveSubjectStudyShortCode(mapped.validateRequest.studyShortCode, subj)
-        : undefined
-      const rows = subj
-        ? subj.specimens
-            .map((spec) => spec.rowIndex)
-            .filter((row): row is number => row !== undefined)
-        : []
-      return {
-        subjectName: subj?.subjectName ?? `Subject #${err.index + 1}`,
-        ...(studyShortCode !== undefined ? { studyShortCode } : {}),
-        rows,
-        reason: err.error,
-      }
-    })
-
-    const payload: z.infer<typeof importOutputSchema> = {
-      importId: transfer.id,
-      atomicMode: stagedMeta.atomicMode,
-      containerType: stagedMeta.containerType,
-      summary: result.summary,
-      failedSubjects,
-      fileDeleted,
-    }
-
+    const payload = await executeStagedImport(ctx, args)
     return jsonToolResult(payload)
   },
 })

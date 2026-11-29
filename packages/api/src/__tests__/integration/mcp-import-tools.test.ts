@@ -1267,6 +1267,404 @@ describe('MCP import tools', () => {
       expect(impPayload.summary.containersCreated).toBe(1)
     })
 
+    it('leaves a valid file importable when validate_import passes limit or offset (A1a)', async () => {
+      ctx = await setupMcpTest({
+        mcpOptions: { publicOrigin: TEST_ORIGIN },
+        seed: async ({ db }) => {
+          await seedImportFixtures(db)
+        },
+      })
+
+      const startWithLimit = parseToolJson(
+        (await ctx.client.callTool({
+          name: 'start_import',
+          arguments: { containerType: 'none', defaultStudyShortCode: 'ALPHA' },
+        })) as { content: Array<{ type: string; text?: string }> },
+      ) as { importId: string; uploadUrl: string }
+      expect(
+        (
+          await uploadCsvToLink(
+            ctx.app,
+            startWithLimit.uploadUrl,
+            'subject_name,specimen_type_name\nLIMIT-1,Plasma\n',
+          )
+        ).status,
+      ).toBe(200)
+
+      const valLimit = parseToolJson(
+        (await ctx.client.callTool({
+          name: 'validate_import',
+          arguments: { importId: startWithLimit.importId, limit: 25 },
+        })) as { content: Array<{ type: string; text?: string }> },
+      ) as { valid: boolean; canImport: boolean }
+      expect(valLimit.valid).toBe(true)
+      expect(valLimit.canImport).toBe(true)
+
+      const impLimit = await ctx.client.callTool({
+        name: 'import',
+        arguments: { importId: startWithLimit.importId },
+      })
+      expect(impLimit.isError).not.toBe(true)
+
+      // Also when passing offset > 0 and limit on a clean file
+      const startWithOffset = parseToolJson(
+        (await ctx.client.callTool({
+          name: 'start_import',
+          arguments: { containerType: 'none', defaultStudyShortCode: 'ALPHA' },
+        })) as { content: Array<{ type: string; text?: string }> },
+      ) as { importId: string; uploadUrl: string }
+      expect(
+        (
+          await uploadCsvToLink(
+            ctx.app,
+            startWithOffset.uploadUrl,
+            'subject_name,specimen_type_name\nOFFSET-1,Plasma\n',
+          )
+        ).status,
+      ).toBe(200)
+
+      const valOffset = parseToolJson(
+        (await ctx.client.callTool({
+          name: 'validate_import',
+          arguments: { importId: startWithOffset.importId, offset: 5, limit: 10 },
+        })) as { content: Array<{ type: string; text?: string }> },
+      ) as { valid: boolean; canImport: boolean }
+      expect(valOffset.valid).toBe(true)
+      expect(valOffset.canImport).toBe(true)
+
+      const impOffset = await ctx.client.callTool({
+        name: 'import',
+        arguments: { importId: startWithOffset.importId },
+      })
+      expect(impOffset.isError).not.toBe(true)
+    })
+
+    it('never clears or alters a recorded passed validation when paging problems (A1b)', async () => {
+      ctx = await setupMcpTest({
+        mcpOptions: { publicOrigin: TEST_ORIGIN },
+        seed: async ({ db }) => {
+          await seedImportFixtures(db)
+        },
+      })
+
+      const { importId, uploadUrl } = parseToolJson(
+        (await ctx.client.callTool({
+          name: 'start_import',
+          arguments: {
+            containerType: 'micronix_tube',
+            atomicMode: 'per_subject',
+            defaultStudyShortCode: 'ALPHA',
+          },
+        })) as { content: Array<{ type: string; text?: string }> },
+      ) as { importId: string; uploadUrl: string }
+
+      const csv = [
+        'subject_name,specimen_type_name,collection_date,plate_name,barcode,position',
+        'GOOD-P1,Plasma,2025-05-01,PLATE-A1B,BC-701,A01',
+        'BAD-P1,NoSuchType,2025-05-02,PLATE-A1B,BC-702,A02',
+        'BAD-P2,NoSuchType,2025-05-02,PLATE-A1B,BC-703,A03',
+      ].join('\n')
+      expect((await uploadCsvToLink(ctx.app, uploadUrl, csv)).status).toBe(200)
+
+      const collectionLocations = [
+        { type: 'micronix_plate', name: 'PLATE-A1B', locationPath: 'Freezer 1 → Shelf A' },
+      ]
+
+      const firstVal = parseToolJson(
+        (await ctx.client.callTool({
+          name: 'validate_import',
+          arguments: { importId, collectionLocations },
+        })) as { content: Array<{ type: string; text?: string }> },
+      ) as { canImport: boolean }
+      expect(firstVal.canImport).toBe(true)
+
+      const rowBefore = ctx.db.select().from(transfers).where(eq(transfers.id, importId)).get()
+      expect(rowBefore!.validatedContentSha256).toBeTruthy()
+
+      // Paging with explicit empty collectionLocations (which fails validation) must NOT clear the recorded pass
+      await ctx.client.callTool({
+        name: 'validate_import',
+        arguments: {
+          importId,
+          problemKind: 'unknown_specimen_type',
+          offset: 1,
+          collectionLocations: [],
+        },
+      })
+
+      const rowAfter = ctx.db.select().from(transfers).where(eq(transfers.id, importId)).get()
+      expect(rowAfter!.validatedContentSha256).toBe(rowBefore!.validatedContentSha256)
+      expect(rowAfter!.metadata).toEqual(rowBefore!.metadata)
+
+      // Import still succeeds with the originally validated collectionLocations
+      const impRes = await ctx.client.callTool({
+        name: 'import',
+        arguments: { importId, collectionLocations },
+      })
+      expect(impRes.isError).not.toBe(true)
+    })
+
+    it('reuses collectionLocations from a failed full validation when paging without repeating them (A1c)', async () => {
+      ctx = await setupMcpTest({
+        mcpOptions: { publicOrigin: TEST_ORIGIN },
+        seed: async ({ db }) => {
+          await seedImportFixtures(db)
+        },
+      })
+
+      const { importId, uploadUrl } = parseToolJson(
+        (await ctx.client.callTool({
+          name: 'start_import',
+          arguments: {
+            containerType: 'micronix_tube',
+            atomicMode: 'full_file',
+            defaultStudyShortCode: 'ALPHA',
+          },
+        })) as { content: Array<{ type: string; text?: string }> },
+      ) as { importId: string; uploadUrl: string }
+
+      const csv = [
+        'subject_name,specimen_type_name,collection_date,plate_name,barcode,position',
+        'FAIL-1,NoSuchType,2025-05-02,PLATE-A1C,BC-801,A01',
+        'FAIL-2,NoSuchType,2025-05-02,PLATE-A1C,BC-802,A02',
+        'FAIL-3,NoSuchType,2025-05-02,PLATE-A1C,BC-803,A03',
+        'FAIL-4,NoSuchType,2025-05-02,PLATE-A1C,BC-804,A04',
+        'FAIL-5,NoSuchType,2025-05-02,PLATE-A1C,BC-805,A05',
+        'FAIL-6,NoSuchType,2025-05-02,PLATE-A1C,BC-806,A06',
+        'FAIL-7,NoSuchType,2025-05-02,PLATE-A1C,BC-807,A07',
+      ].join('\n')
+      expect((await uploadCsvToLink(ctx.app, uploadUrl, csv)).status).toBe(200)
+
+      const collectionLocations = [
+        { type: 'micronix_plate', name: 'PLATE-A1C', locationPath: 'Freezer 1 → Shelf A' },
+      ]
+
+      const fullVal = parseToolJson(
+        (await ctx.client.callTool({
+          name: 'validate_import',
+          arguments: { importId, collectionLocations },
+        })) as { content: Array<{ type: string; text?: string }> },
+      ) as {
+        valid: boolean
+        canImport: boolean
+        totalProblems: number
+        missingCollections: Array<{ type: string; name?: string; locationPath?: string }>
+      }
+      expect(fullVal.valid).toBe(false)
+      expect(fullVal.canImport).toBe(false)
+      expect(fullVal.totalProblems).toBe(7)
+      expect(fullVal.missingCollections).toEqual([
+        { type: 'micronix_plate', name: 'PLATE-A1C', locationPath: 'Freezer 1 → Shelf A' },
+      ])
+
+      // Page without repeating collectionLocations: no spurious missing_collection problems!
+      const pagedVal = parseToolJson(
+        (await ctx.client.callTool({
+          name: 'validate_import',
+          arguments: {
+            importId,
+            problemKind: 'unknown_specimen_type',
+            offset: 5,
+            limit: 10,
+          },
+        })) as { content: Array<{ type: string; text?: string }> },
+      ) as {
+        canImport: boolean
+        totalProblems: number
+        missingCollections: Array<{ type: string; name?: string; locationPath?: string }>
+        problemGroups: Array<{ kind: string; count: number; returned: number; hasMore: boolean }>
+      }
+      expect(pagedVal.canImport).toBe(false)
+      expect(pagedVal.totalProblems).toBe(7)
+      expect(pagedVal.missingCollections).toEqual([
+        { type: 'micronix_plate', name: 'PLATE-A1C', locationPath: 'Freezer 1 → Shelf A' },
+      ])
+      expect(pagedVal.problemGroups).toHaveLength(1)
+      expect(pagedVal.problemGroups[0]).toMatchObject({
+        kind: 'unknown_specimen_type',
+        count: 7,
+        returned: 2,
+        hasMore: false,
+      })
+    })
+
+    it('imports exactly once when two concurrent import calls race on paper Containers without sublabel, and releases claim on full_file failure (A3)', async () => {
+      ctx = await setupMcpTest({
+        mcpOptions: { publicOrigin: TEST_ORIGIN },
+        seed: async ({ db }) => {
+          await seedImportFixtures(db)
+        },
+      })
+
+      // 1. Concurrent full_file imports for paper containers without sublabel
+      const startFull = parseToolJson(
+        (await ctx.client.callTool({
+          name: 'start_import',
+          arguments: {
+            containerType: 'paper',
+            atomicMode: 'full_file',
+            defaultStudyShortCode: 'ALPHA',
+          },
+        })) as { content: Array<{ type: string; text?: string }> },
+      ) as { importId: string; uploadUrl: string }
+
+      const paperCsv = [
+        'subject_name,specimen_type_name,collection_date,box_name,sheet_name',
+        'PAPER-RACE-1,DBS,2025-05-01,BOX-RACE-1,Sheet-A',
+        'PAPER-RACE-2,DBS,2025-05-02,BOX-RACE-1,Sheet-A',
+      ].join('\n')
+      expect((await uploadCsvToLink(ctx.app, startFull.uploadUrl, paperCsv)).status).toBe(200)
+
+      const boxLocations = [
+        { type: 'box', name: 'BOX-RACE-1', locationPath: 'Freezer 1 → Shelf A' },
+      ]
+      const valFull = parseToolJson(
+        (await ctx.client.callTool({
+          name: 'validate_import',
+          arguments: { importId: startFull.importId, collectionLocations: boxLocations },
+        })) as { content: Array<{ type: string; text?: string }> },
+      ) as { canImport: boolean }
+      expect(valFull.canImport).toBe(true)
+
+      const [resA, resB] = await Promise.all([
+        ctx.client.callTool({
+          name: 'import',
+          arguments: { importId: startFull.importId, collectionLocations: boxLocations },
+        }),
+        ctx.client.callTool({
+          name: 'import',
+          arguments: { importId: startFull.importId, collectionLocations: boxLocations },
+        }),
+      ])
+
+      const successes = [resA, resB].filter((r) => !r.isError)
+      const failures = [resA, resB].filter((r) => r.isError === true)
+      expect(successes).toHaveLength(1)
+      expect(failures).toHaveLength(1)
+      const failText =
+        (failures[0] as { content: Array<{ type: string; text?: string }> }).content[0]?.text ?? ''
+      expect(failText).toMatch(/already|in progress/i)
+
+      // Exactly 2 paper containers created (not 4)
+      expect(ctx.db.select().from(storageContainer).all()).toHaveLength(2)
+
+      // 2. Concurrent per_subject imports for paper containers without sublabel
+      const startPerSubject = parseToolJson(
+        (await ctx.client.callTool({
+          name: 'start_import',
+          arguments: {
+            containerType: 'paper',
+            atomicMode: 'per_subject',
+            defaultStudyShortCode: 'ALPHA',
+          },
+        })) as { content: Array<{ type: string; text?: string }> },
+      ) as { importId: string; uploadUrl: string }
+
+      const paperCsv2 = [
+        'subject_name,specimen_type_name,collection_date,box_name,sheet_name',
+        'PAPER-PS-1,DBS,2025-05-03,BOX-RACE-1,Sheet-B',
+        'PAPER-PS-2,DBS,2025-05-04,BOX-RACE-1,Sheet-B',
+      ].join('\n')
+      expect((await uploadCsvToLink(ctx.app, startPerSubject.uploadUrl, paperCsv2)).status).toBe(
+        200,
+      )
+
+      const valPs = parseToolJson(
+        (await ctx.client.callTool({
+          name: 'validate_import',
+          arguments: { importId: startPerSubject.importId },
+        })) as { content: Array<{ type: string; text?: string }> },
+      ) as { canImport: boolean }
+      expect(valPs.canImport).toBe(true)
+
+      const [psA, psB] = await Promise.all([
+        ctx.client.callTool({
+          name: 'import',
+          arguments: { importId: startPerSubject.importId },
+        }),
+        ctx.client.callTool({
+          name: 'import',
+          arguments: { importId: startPerSubject.importId },
+        }),
+      ])
+
+      const psSuccesses = [psA, psB].filter((r) => !r.isError)
+      const psFailures = [psA, psB].filter((r) => r.isError === true)
+      expect(psSuccesses).toHaveLength(1)
+      expect(psFailures).toHaveLength(1)
+      const psFailText =
+        (psFailures[0] as { content: Array<{ type: string; text?: string }> }).content[0]?.text ??
+        ''
+      expect(psFailText).toMatch(/already|in progress/i)
+      // Total containers: 2 + 2 = 4 (not 6)
+      expect(ctx.db.select().from(storageContainer).all()).toHaveLength(4)
+
+      // 3. If a full_file import fails after validation (e.g. a conflicting plate was created),
+      //    the claim is rolled back so the staged file remains valid and retryable once resolved.
+      const startRetry = parseToolJson(
+        (await ctx.client.callTool({
+          name: 'start_import',
+          arguments: {
+            containerType: 'micronix_tube',
+            atomicMode: 'full_file',
+            defaultStudyShortCode: 'ALPHA',
+          },
+        })) as { content: Array<{ type: string; text?: string }> },
+      ) as { importId: string; uploadUrl: string }
+
+      const retryCsv = [
+        'subject_name,specimen_type_name,collection_date,plate_name,barcode,position',
+        'RETRY-SUB,Plasma,2025-05-05,PLATE-01,BC-RETRY-901,A01',
+      ].join('\n')
+      expect((await uploadCsvToLink(ctx.app, startRetry.uploadUrl, retryCsv)).status).toBe(200)
+
+      const valRetry = parseToolJson(
+        (await ctx.client.callTool({
+          name: 'validate_import',
+          arguments: { importId: startRetry.importId },
+        })) as { content: Array<{ type: string; text?: string }> },
+      ) as { canImport: boolean }
+      expect(valRetry.canImport).toBe(true)
+
+      // Introduce a conflicting barcode in DB after validation
+      const conflictStart = parseToolJson(
+        (await ctx.client.callTool({
+          name: 'start_import',
+          arguments: {
+            containerType: 'micronix_tube',
+            atomicMode: 'full_file',
+            defaultStudyShortCode: 'ALPHA',
+          },
+        })) as { content: Array<{ type: string; text?: string }> },
+      ) as { importId: string; uploadUrl: string }
+      expect((await uploadCsvToLink(ctx.app, conflictStart.uploadUrl, retryCsv)).status).toBe(200)
+      await ctx.client.callTool({
+        name: 'validate_import',
+        arguments: { importId: conflictStart.importId },
+      })
+      const conflictImp = await ctx.client.callTool({
+        name: 'import',
+        arguments: { importId: conflictStart.importId },
+      })
+      expect(conflictImp.isError).not.toBe(true)
+
+      // Now the first import fails on duplicate barcode; claim must be released (consumedAt stays null)
+      const failedImp = await ctx.client.callTool({
+        name: 'import',
+        arguments: { importId: startRetry.importId },
+      })
+      expect(failedImp.isError).toBe(true)
+
+      const retryRow = ctx.db
+        .select()
+        .from(transfers)
+        .where(eq(transfers.id, startRetry.importId))
+        .get()
+      expect(retryRow!.consumedAt).toBeNull()
+      expect(retryRow!.validatedContentSha256).toBeTruthy()
+      expect(existsSync(join(ctx.stagingDir, retryRow!.storageKey))).toBe(true)
+    })
+
     it('refuses import in per_subject mode when all Subjects fail validation', async () => {
       ctx = await setupMcpTest({
         mcpOptions: { publicOrigin: TEST_ORIGIN },

@@ -1,12 +1,9 @@
 import { z } from 'zod'
-import { requireTransferPublicOrigin } from '../origin'
-import { createUploadTransfer } from '../../transfers/transfer-service'
 import {
   bulkImportAtomicModeSchema,
   bulkImportContainerTypeSchema,
-  serializeStagedBulkImportMetadata,
+  startStagedImport,
 } from '../bulk-import'
-import { resolveStudyByShortCode } from '../name-resolvers'
 import { defineMcpTool, jsonToolResult } from '../types'
 
 export const startImportInputSchema = z.object({
@@ -59,45 +56,7 @@ export const startImportTool = defineMcpTool({
     openWorldHint: false,
   },
   handler: async (args, ctx) => {
-    const publicOrigin = requireTransferPublicOrigin(ctx.publicOrigin)
-
-    let resolvedDefaultStudyShortCode: string | undefined
-    if (args.defaultStudyShortCode !== undefined) {
-      const study = await resolveStudyByShortCode(ctx.db, args.defaultStudyShortCode)
-      resolvedDefaultStudyShortCode = study.shortCode
-    }
-
-    const transfer = await createUploadTransfer(ctx.db, {
-      publicOrigin,
-      userId: ctx.user.id,
-      connectedAppId: ctx.connection.id,
-      purpose: 'bulk_import',
-      fileName: args.fileName ?? 'bulk-import.csv',
-      contentType: 'text/csv; charset=utf-8',
-      metadata: serializeStagedBulkImportMetadata({
-        containerType: args.containerType,
-        atomicMode: args.atomicMode,
-        ...(resolvedDefaultStudyShortCode !== undefined
-          ? { defaultStudyShortCode: resolvedDefaultStudyShortCode }
-          : {}),
-      }),
-      now: ctx.now(),
-    })
-
-    const payload: z.infer<typeof startImportOutputSchema> = {
-      importId: transfer.id,
-      uploadUrl: transfer.url,
-      method: 'PUT',
-      containerType: args.containerType,
-      atomicMode: args.atomicMode,
-      ...(resolvedDefaultStudyShortCode !== undefined
-        ? { defaultStudyShortCode: resolvedDefaultStudyShortCode }
-        : {}),
-      maxUploadBytes: ctx.maxUploadBytes,
-      expiresAt: transfer.expiresAt,
-      expiresInSeconds: transfer.expiresInSeconds,
-    }
-
+    const payload = await startStagedImport(ctx, args)
     return jsonToolResult(payload)
   },
 })

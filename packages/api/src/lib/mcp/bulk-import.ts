@@ -1,9 +1,12 @@
 import { createHash } from 'node:crypto'
 import { z } from 'zod'
 import {
+  bulkCombinedImportSummarySchema,
+  bulkCombinedValidateSummarySchema,
   bulkImportColumnNameSchema,
   bulkImportProblemKindSchema,
   getBulkImportRowCollectionRef,
+  mapBulkImportTemplateCsv,
   parseBulkImportTemplateCsv,
   type BulkImportCollectionOverride,
   type BulkImportCollectionRef,
@@ -13,9 +16,30 @@ import {
   type BulkImportProblemKind,
 } from '@sampledb/contract'
 import type { Database } from '../../db/client'
-import { ValidationError } from '../error-handler'
+import { withWriteTransaction } from '../../db/write-transaction'
+import {
+  emptyBulkCombinedValidateSummary,
+  executeBulkCombinedImport,
+  resolveSubjectStudyShortCode,
+  validateBulkCombinedRequest,
+} from '../bulk-combined-import'
+import { findMissingBulkImportCollections } from '../collections/collection-resolve'
+import { ConflictError, ValidationError } from '../error-handler'
 import { getLocationPath } from '../locations/location-path'
-import { resolveLocationByPath, UnknownNameError } from './name-resolvers'
+import {
+  claimValidatedUploadTransfer,
+  createUploadTransfer,
+  deleteStagedTransferFile,
+  readOwnedUploadTransfer,
+  recordUploadTransferValidation,
+} from '../transfers/transfer-service'
+import {
+  resolveLocationByPath,
+  resolveStudyByShortCode,
+  UnknownNameError,
+} from './name-resolvers'
+import { requireTransferPublicOrigin } from './origin'
+import type { McpConnectionContext } from './types'
 
 export const DEFAULT_PROBLEMS_PER_GROUP = 5
 export const DEFAULT_SINGLE_KIND_LIMIT = 25
@@ -118,6 +142,8 @@ export interface StagedBulkImportMetadata {
   defaultStudyShortCode?: string
   validatedByUserId?: number
   validatedCollectionLocations?: Record<string, ValidatedCollectionLocationEntry>
+  lastValidationContentSha256?: string
+  lastCollectionLocationInputs?: CollectionLocationInput[]
 }
 
 const validatedCollectionLocationEntrySchema = z.object({
@@ -131,6 +157,8 @@ const stagedBulkImportMetadataSchema = z.object({
   defaultStudyShortCode: z.string().min(1).optional(),
   validatedByUserId: z.number().int().optional(),
   validatedCollectionLocations: z.record(z.string(), validatedCollectionLocationEntrySchema).optional(),
+  lastValidationContentSha256: z.string().min(1).optional(),
+  lastCollectionLocationInputs: z.array(collectionLocationInputSchema).optional(),
 })
 
 export function serializeStagedBulkImportMetadata(
@@ -145,6 +173,12 @@ export function serializeStagedBulkImportMetadata(
     ...(meta.validatedByUserId !== undefined ? { validatedByUserId: meta.validatedByUserId } : {}),
     ...(meta.validatedCollectionLocations !== undefined
       ? { validatedCollectionLocations: meta.validatedCollectionLocations }
+      : {}),
+    ...(meta.lastValidationContentSha256 !== undefined
+      ? { lastValidationContentSha256: meta.lastValidationContentSha256 }
+      : {}),
+    ...(meta.lastCollectionLocationInputs !== undefined
+      ? { lastCollectionLocationInputs: meta.lastCollectionLocationInputs }
       : {}),
   }
 }
@@ -487,4 +521,504 @@ export function formatMissingCollectionsOutput(
       ...(resolvedPath ? { locationPath: resolvedPath } : {}),
     }
   })
+}
+
+/**
+ * Shared Subject failure entry assembly for both `validate_import` (`skippedSubjects`)
+ * and `import` (`failedSubjects`).
+ */
+export function buildFailedSubjectEntry(
+  request: {
+    studyShortCode?: string
+    subjects: ReadonlyArray<{
+      subjectName: string
+      studyShortCode?: string
+      specimens: ReadonlyArray<{ rowIndex?: number }>
+    }>
+  },
+  subjectIndex: number,
+  reason: string,
+): FailedSubjectEntry {
+  const subj = request.subjects.at(subjectIndex)
+  const studyShortCode = subj
+    ? resolveSubjectStudyShortCode(request.studyShortCode, subj)
+    : undefined
+  const rows = subj
+    ? subj.specimens
+        .map((spec) => spec.rowIndex)
+        .filter((row): row is number => row !== undefined)
+    : []
+  return {
+    subjectName: subj?.subjectName ?? `Subject #${subjectIndex + 1}`,
+    ...(studyShortCode !== undefined ? { studyShortCode } : {}),
+    rows,
+    reason,
+  }
+}
+
+export interface StartStagedImportInput {
+  containerType: BulkImportContainerType
+  atomicMode: 'full_file' | 'per_subject'
+  defaultStudyShortCode?: string
+  fileName?: string
+}
+
+export interface StartStagedImportResult {
+  importId: string
+  uploadUrl: string
+  method: 'PUT'
+  containerType: BulkImportContainerType
+  atomicMode: 'full_file' | 'per_subject'
+  defaultStudyShortCode?: string
+  maxUploadBytes: number
+  expiresAt: string
+  expiresInSeconds: number
+}
+
+/**
+ * Start a staged bulk import by resolving any default Study short code and issuing
+ * a 30-minute upload Transfer link.
+ */
+export async function startStagedImport(
+  ctx: McpConnectionContext,
+  input: StartStagedImportInput,
+): Promise<StartStagedImportResult> {
+  const publicOrigin = requireTransferPublicOrigin(ctx.publicOrigin)
+
+  let resolvedDefaultStudyShortCode: string | undefined
+  if (input.defaultStudyShortCode !== undefined) {
+    const study = await resolveStudyByShortCode(ctx.db, input.defaultStudyShortCode)
+    resolvedDefaultStudyShortCode = study.shortCode
+  }
+
+  const transfer = await createUploadTransfer(ctx.db, {
+    publicOrigin,
+    userId: ctx.user.id,
+    connectedAppId: ctx.connection.id,
+    purpose: 'bulk_import',
+    fileName: input.fileName ?? 'bulk-import.csv',
+    contentType: 'text/csv; charset=utf-8',
+    metadata: serializeStagedBulkImportMetadata({
+      containerType: input.containerType,
+      atomicMode: input.atomicMode,
+      ...(resolvedDefaultStudyShortCode !== undefined
+        ? { defaultStudyShortCode: resolvedDefaultStudyShortCode }
+        : {}),
+    }),
+    now: ctx.now(),
+  })
+
+  return {
+    importId: transfer.id,
+    uploadUrl: transfer.url,
+    method: 'PUT',
+    containerType: input.containerType,
+    atomicMode: input.atomicMode,
+    ...(resolvedDefaultStudyShortCode !== undefined
+      ? { defaultStudyShortCode: resolvedDefaultStudyShortCode }
+      : {}),
+    maxUploadBytes: ctx.maxUploadBytes,
+    expiresAt: transfer.expiresAt,
+    expiresInSeconds: transfer.expiresInSeconds,
+  }
+}
+
+export interface ValidateStagedImportInput {
+  importId: string
+  collectionLocations?: CollectionLocationInput[]
+  problemKind?: BulkImportProblemKind
+  offset?: number
+  limit?: number
+}
+
+export interface ValidateStagedImportResult {
+  importId: string
+  valid: boolean
+  canImport: boolean
+  atomicMode: 'full_file' | 'per_subject'
+  containerType: BulkImportContainerType
+  contentSha256: string
+  rowCount: number
+  totalProblems: number
+  problemGroups: ValidationProblemGroup[]
+  skippedSubjects: FailedSubjectEntry[]
+  missingCollections: MissingCollectionOutput[]
+  summary: z.infer<typeof bulkCombinedValidateSummarySchema>
+}
+
+/**
+ * Validate a staged bulk import CSV without writing operational records.
+ *
+ * State-machine rules:
+ * - A call is "paging" only when it asks for one `problemKind` or a later page (`offset > 0`).
+ *   Passing `limit` alone (or `offset: 0`) is a full validation call with a custom page size.
+ * - Any call whose result has `canImport: true` leaves the file importable (records the validation
+ *   stamp if not already validated for this user and content hash).
+ * - Paging through problems never clears or modifies an existing passed validation stamp.
+ * - Paging without repeating `collectionLocations` reuses the `collectionLocations` from the last
+ *   full validation of the same file (whether that call passed or failed).
+ */
+export async function validateStagedImport(
+  ctx: McpConnectionContext,
+  input: ValidateStagedImportInput,
+): Promise<ValidateStagedImportResult> {
+  const now = ctx.now()
+  const { transfer, content } = await readOwnedUploadTransfer(ctx.db, {
+    id: input.importId.trim(),
+    userId: ctx.user.id,
+    connectedAppId: ctx.connection.id,
+    purpose: 'bulk_import',
+    stagingDir: ctx.stagingDir,
+    now,
+  })
+
+  const actualSha256 = computeSha256Hex(content)
+  if (!transfer.contentSha256 || transfer.contentSha256 !== actualSha256) {
+    throw new ValidationError(
+      'Uploaded import file changed during validation. Re-upload or run validate_import again.',
+    )
+  }
+
+  const stagedMeta = parseStagedBulkImportMetadata(transfer.metadata)
+  const csvText = decodeUtf8ImportCsv(content)
+  const isPagingCall =
+    input.problemKind !== undefined || (input.offset !== undefined && input.offset > 0)
+
+  const firstRowByKey = indexFirstRowByCollectionKey(csvText, stagedMeta.containerType)
+
+  let effectiveCollectionLocations = input.collectionLocations
+  let resolvedLocations: ResolvedCollectionLocationsResult
+  if (isPagingCall && input.collectionLocations === undefined) {
+    if (
+      stagedMeta.lastValidationContentSha256 === actualSha256 &&
+      stagedMeta.lastCollectionLocationInputs !== undefined
+    ) {
+      effectiveCollectionLocations = stagedMeta.lastCollectionLocationInputs
+      resolvedLocations = await resolveCollectionLocationInputs(
+        ctx.db,
+        stagedMeta.lastCollectionLocationInputs,
+        { mode: 'collect_problems', firstRowByKey },
+      )
+    } else if (
+      transfer.validatedContentSha256 === actualSha256 &&
+      stagedMeta.validatedCollectionLocations !== undefined
+    ) {
+      resolvedLocations = resolveStoredCollectionLocations(
+        ctx.db,
+        stagedMeta.validatedCollectionLocations,
+      )
+    } else {
+      resolvedLocations = await resolveCollectionLocationInputs(ctx.db, undefined, {
+        mode: 'collect_problems',
+        firstRowByKey,
+      })
+    }
+  } else {
+    resolvedLocations = await resolveCollectionLocationInputs(ctx.db, input.collectionLocations, {
+      mode: 'collect_problems',
+      firstRowByKey,
+    })
+  }
+
+  const mapped = mapBulkImportTemplateCsv(csvText, {
+    containerType: stagedMeta.containerType,
+    defaultStudyShortCode: stagedMeta.defaultStudyShortCode,
+    atomicMode: stagedMeta.atomicMode,
+    collections: resolvedLocations.overrides,
+  })
+
+  const missingRefs =
+    stagedMeta.containerType === 'none' || mapped.collections.length === 0
+      ? []
+      : await findMissingBulkImportCollections(ctx.db, mapped.collections)
+  const missingCollections = formatMissingCollectionsOutput(
+    missingRefs,
+    resolvedLocations.resolvedPathByKey,
+  )
+
+  const allProblems: RawValidationProblem[] = [...resolvedLocations.locationNotFoundProblems]
+  const skippedSubjects: FailedSubjectEntry[] = []
+  let summary = emptyBulkCombinedValidateSummary()
+
+  if (!mapped.ok) {
+    for (const err of mapped.errors) {
+      allProblems.push({
+        kind: err.kind,
+        ...(err.rowIndex !== undefined ? { row: err.rowIndex } : {}),
+        ...(err.column !== undefined ? { column: err.column } : {}),
+        ...(err.value !== undefined ? { value: err.value } : {}),
+        message: err.message,
+      })
+    }
+  }
+
+  const validateRequest = mapped.ok ? mapped.validateRequest : mapped.partialValidateRequest
+  if (validateRequest && validateRequest.subjects.length > 0) {
+    const serverResult = await validateBulkCombinedRequest(ctx.db, validateRequest)
+    if (mapped.ok) {
+      summary = serverResult.summary
+    }
+
+    const reasonsBySubjectIndex = new Map<number, string[]>()
+    for (const err of serverResult.errors) {
+      if (
+        isMissingCollectionAlreadyMissingLocation(
+          stagedMeta.containerType,
+          err,
+          resolvedLocations.locationNotFoundKeys,
+        )
+      ) {
+        continue
+      }
+      allProblems.push({
+        kind: err.kind,
+        ...(err.rowIndex !== undefined ? { row: err.rowIndex } : {}),
+        ...(err.column !== undefined ? { column: err.column } : {}),
+        ...(err.value !== undefined ? { value: err.value } : {}),
+        ...(err.suggestions && err.suggestions.length > 0 ? { suggestions: err.suggestions } : {}),
+        message: err.message,
+      })
+
+      if (stagedMeta.atomicMode === 'per_subject' && mapped.ok) {
+        let reasons = reasonsBySubjectIndex.get(err.subjectIndex)
+        if (!reasons) {
+          reasons = []
+          reasonsBySubjectIndex.set(err.subjectIndex, reasons)
+        }
+        if (!reasons.includes(err.message)) {
+          reasons.push(err.message)
+        }
+      }
+    }
+
+    if (stagedMeta.atomicMode === 'per_subject' && mapped.ok && reasonsBySubjectIndex.size > 0) {
+      const sortedIndices = [...reasonsBySubjectIndex.keys()].sort((a, b) => a - b)
+      for (const subjectIndex of sortedIndices) {
+        skippedSubjects.push(
+          buildFailedSubjectEntry(
+            validateRequest,
+            subjectIndex,
+            reasonsBySubjectIndex.get(subjectIndex)!.join('; '),
+          ),
+        )
+      }
+    }
+  }
+
+  const valid = allProblems.length === 0
+  const passingSubjectsCount = summary.subjectsCreated + summary.subjectsUpdated
+  const canImport =
+    stagedMeta.atomicMode === 'full_file'
+      ? valid
+      : mapped.ok &&
+        resolvedLocations.locationNotFoundProblems.length === 0 &&
+        passingSubjectsCount > 0
+
+  const alreadyValidated =
+    transfer.validatedContentSha256 === actualSha256 &&
+    stagedMeta.validatedByUserId === ctx.user.id
+
+  // Record the validation state:
+  // - Full calls always record pass/fail and persist lastCollectionLocationInputs for later paging.
+  // - Paging calls never clear or alter a recorded passed validation, but if the file wasn't
+  //   validated yet and this call returns canImport: true, record the pass so it is importable.
+  const shouldRecordValidation = !isPagingCall || (!alreadyValidated && canImport)
+  if (shouldRecordValidation) {
+    const nextMeta = canImport
+      ? serializeStagedBulkImportMetadata({
+          containerType: stagedMeta.containerType,
+          atomicMode: stagedMeta.atomicMode,
+          defaultStudyShortCode: stagedMeta.defaultStudyShortCode,
+          validatedByUserId: ctx.user.id,
+          validatedCollectionLocations: resolvedLocations.fingerprint,
+          lastValidationContentSha256: actualSha256,
+          lastCollectionLocationInputs: effectiveCollectionLocations ?? [],
+        })
+      : serializeStagedBulkImportMetadata({
+          containerType: stagedMeta.containerType,
+          atomicMode: stagedMeta.atomicMode,
+          defaultStudyShortCode: stagedMeta.defaultStudyShortCode,
+          lastValidationContentSha256: actualSha256,
+          lastCollectionLocationInputs: effectiveCollectionLocations ?? [],
+        })
+
+    const stamped = await recordUploadTransferValidation(ctx.db, {
+      id: transfer.id,
+      expectedContentSha256: actualSha256,
+      validatedContentSha256: canImport ? actualSha256 : null,
+      metadata: nextMeta,
+    })
+
+    if (!stamped) {
+      throw new ValidationError(
+        'Uploaded import file was replaced or consumed while validating. Run validate_import again.',
+      )
+    }
+  }
+
+  const { totalProblems, problemGroups } = groupValidationProblems(allProblems, {
+    problemKind: input.problemKind,
+    offset: input.offset,
+    limit: input.limit,
+  })
+
+  return {
+    importId: transfer.id,
+    valid,
+    canImport,
+    atomicMode: stagedMeta.atomicMode,
+    containerType: stagedMeta.containerType,
+    contentSha256: actualSha256,
+    rowCount: mapped.fileRows.length,
+    totalProblems,
+    problemGroups,
+    skippedSubjects,
+    missingCollections,
+    summary,
+  }
+}
+
+export interface ExecuteStagedImportInput {
+  importId: string
+  collectionLocations?: CollectionLocationInput[]
+}
+
+export interface ExecuteStagedImportResult {
+  importId: string
+  atomicMode: 'full_file' | 'per_subject'
+  containerType: BulkImportContainerType
+  summary: z.infer<typeof bulkCombinedImportSummarySchema>
+  failedSubjects: FailedSubjectEntry[]
+  fileDeleted: boolean
+}
+
+function throwClaimFailure(status: 'already_consumed' | 'changed'): never {
+  if (status === 'already_consumed') {
+    throw new ConflictError(
+      'This import has already been completed or is currently in progress.',
+    )
+  }
+  throw new ValidationError(
+    'This import file was replaced, expired, or invalidated before import started. Run validate_import again.',
+  )
+}
+
+/**
+ * Execute a previously validated staged bulk import, atomically claiming the transfer so two
+ * concurrent `import` calls can never duplicate records.
+ *
+ * - In `full_file` mode, the guarded claim and `executeBulkCombinedImport` run inside one
+ *   `withWriteTransaction`: if the import fails, the claim rolls back so the user can retry.
+ * - In `per_subject` mode, the transfer is claimed in a `withWriteTransaction` before the
+ *   per-Subject loop starts so no second caller can race into the same file.
+ */
+export async function executeStagedImport(
+  ctx: McpConnectionContext,
+  input: ExecuteStagedImportInput,
+): Promise<ExecuteStagedImportResult> {
+  const now = ctx.now()
+  const { transfer, content } = await readOwnedUploadTransfer(ctx.db, {
+    id: input.importId.trim(),
+    userId: ctx.user.id,
+    connectedAppId: ctx.connection.id,
+    purpose: 'bulk_import',
+    stagingDir: ctx.stagingDir,
+    now,
+  })
+
+  const actualSha256 = computeSha256Hex(content)
+  if (!transfer.validatedContentSha256) {
+    throw new ValidationError(
+      'This import file has not passed validation. Run validate_import before calling import.',
+    )
+  }
+  if (
+    transfer.validatedContentSha256 !== actualSha256 ||
+    transfer.contentSha256 !== actualSha256
+  ) {
+    throw new ValidationError(
+      'This import file was replaced or modified after validation. Run validate_import again before calling import.',
+    )
+  }
+
+  const stagedMeta = parseStagedBulkImportMetadata(transfer.metadata)
+  if (stagedMeta.validatedByUserId !== ctx.user.id) {
+    throw new ValidationError(
+      'This import file was not validated by your user account. Run validate_import before calling import.',
+    )
+  }
+
+  const resolvedLocations = await resolveCollectionLocationInputs(
+    ctx.db,
+    input.collectionLocations,
+    { mode: 'throw' },
+  )
+  if (
+    !collectionLocationsMatch(
+      stagedMeta.validatedCollectionLocations,
+      resolvedLocations.fingerprint,
+    )
+  ) {
+    throw new ValidationError(
+      'Collection locations do not match the last passed validation. Pass the validated collectionLocations or run validate_import again.',
+    )
+  }
+
+  const csvText = decodeUtf8ImportCsv(content)
+  const mapped = mapBulkImportTemplateCsv(csvText, {
+    containerType: stagedMeta.containerType,
+    defaultStudyShortCode: stagedMeta.defaultStudyShortCode,
+    atomicMode: stagedMeta.atomicMode,
+    collections: resolvedLocations.overrides,
+  })
+  if (!mapped.ok) {
+    throw new ValidationError(
+      mapped.errors[0]?.message ?? 'Uploaded CSV could not be mapped for import.',
+    )
+  }
+
+  const claimInput = {
+    id: transfer.id,
+    expectedContentSha256: actualSha256,
+    expectedValidatedContentSha256: actualSha256,
+    now,
+  }
+
+  let result: Awaited<ReturnType<typeof executeBulkCombinedImport>>
+  let storageKey: string
+
+  if (stagedMeta.atomicMode === 'full_file') {
+    const committed = await withWriteTransaction(ctx.db, async (tx) => {
+      const claim = await claimValidatedUploadTransfer(tx, claimInput)
+      if (claim.status !== 'claimed') {
+        throwClaimFailure(claim.status)
+      }
+      const importResult = await executeBulkCombinedImport(tx, mapped.importRequest, ctx.user.id)
+      return { importResult, storageKey: claim.storageKey }
+    })
+    result = committed.importResult
+    storageKey = committed.storageKey
+  } else {
+    const claim = await claimValidatedUploadTransfer(ctx.db, claimInput)
+    if (claim.status !== 'claimed') {
+      throwClaimFailure(claim.status)
+    }
+    storageKey = claim.storageKey
+    result = await executeBulkCombinedImport(ctx.db, mapped.importRequest, ctx.user.id)
+  }
+
+  const fileDeleted = await deleteStagedTransferFile(ctx.stagingDir, storageKey)
+
+  const failedSubjects = (result.errors ?? []).map((err) =>
+    buildFailedSubjectEntry(mapped.validateRequest, err.index, err.error),
+  )
+
+  return {
+    importId: transfer.id,
+    atomicMode: stagedMeta.atomicMode,
+    containerType: stagedMeta.containerType,
+    summary: result.summary,
+    failedSubjects,
+    fileDeleted,
+  }
 }

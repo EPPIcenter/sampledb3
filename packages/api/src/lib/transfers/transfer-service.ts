@@ -9,7 +9,7 @@ import { getMonorepoRoot, resolveOperationalDatabasePath } from '../../db/open'
 import { connectedApps, transfers, users } from '../../db/schema'
 import { withWriteTransaction } from '../../db/write-transaction'
 import { toStoredTimestamp } from '../datetime'
-import { ValidationError } from '../error-handler'
+import { ConflictError, ValidationError } from '../error-handler'
 
 /** Download transfer links live 10 minutes. */
 export const DOWNLOAD_TRANSFER_TTL_SECONDS = 10 * 60
@@ -503,6 +503,7 @@ export interface LookupOwnedUploadTransferParams {
 export type OwnedUploadTransferLookupResult =
   | { status: 'ok'; transfer: TransferRecord }
   | { status: 'not_uploaded'; transfer: TransferRecord }
+  | { status: 'consumed' }
   | { status: 'expired' }
   | { status: 'invalid' }
 
@@ -564,15 +565,15 @@ export async function lookupOwnedUploadTransfer(
     return { status: 'invalid' }
   }
 
+  if (row.consumedAt !== null) {
+    return { status: 'consumed' }
+  }
+
   if (row.expiresAt <= nowSeconds) {
     if (params.stagingDir) {
       await expireTransfer(database, row.id, params.stagingDir)
     }
     return { status: 'expired' }
-  }
-
-  if (row.consumedAt !== null) {
-    return { status: 'invalid' }
   }
 
   const transfer: TransferRecord = {
@@ -614,6 +615,13 @@ export async function readOwnedUploadTransfer(
   if (lookup.status === 'invalid') {
     throw new ValidationError(
       'Uploaded file reference is invalid or does not belong to this connection.',
+    )
+  }
+  if (lookup.status === 'consumed') {
+    throw new ConflictError(
+      params.purpose === 'bulk_import'
+        ? 'This import has already been completed or is currently in progress.'
+        : 'This upload transfer has already been consumed.',
     )
   }
   if (lookup.status === 'expired') {
@@ -688,6 +696,77 @@ export async function recordUploadTransferValidation(
       .returning({ id: transfers.id })
     return updated.length > 0
   })
+}
+
+export interface ClaimValidatedUploadTransferInput {
+  id: string
+  expectedContentSha256: string
+  expectedValidatedContentSha256: string
+  now?: Date
+}
+
+export type ClaimValidatedUploadTransferResult =
+  | { status: 'claimed'; storageKey: string }
+  | { status: 'already_consumed' }
+  | { status: 'changed' }
+
+/**
+ * Atomically claim a validated upload transfer by setting `consumed_at` and clearing
+ * `validated_content_sha256` only if the row is still unconsumed, unexpired, and matches
+ * both `expectedContentSha256` and `expectedValidatedContentSha256`.
+ * Safe to call inside an outer `withWriteTransaction` (runs in a savepoint and rolls back if the outer tx fails).
+ */
+export async function claimValidatedUploadTransfer(
+  database: Database,
+  input: ClaimValidatedUploadTransferInput,
+): Promise<ClaimValidatedUploadTransferResult> {
+  const now = input.now ?? new Date()
+  const nowSeconds = Math.floor(now.getTime() / 1000)
+
+  return withWriteTransaction(database, async (tx) => {
+    const claimed = await tx
+      .update(transfers)
+      .set({
+        consumedAt: toStoredTimestamp(now),
+        validatedContentSha256: null,
+      })
+      .where(
+        and(
+          eq(transfers.id, input.id),
+          eq(transfers.direction, 'upload'),
+          isNull(transfers.consumedAt),
+          gt(transfers.expiresAt, nowSeconds),
+          eq(transfers.contentSha256, input.expectedContentSha256),
+          eq(transfers.validatedContentSha256, input.expectedValidatedContentSha256),
+        ),
+      )
+      .returning({ storageKey: transfers.storageKey })
+
+    if (claimed.length > 0) {
+      return { status: 'claimed', storageKey: claimed[0].storageKey }
+    }
+
+    const current = await tx
+      .select({ consumedAt: transfers.consumedAt })
+      .from(transfers)
+      .where(eq(transfers.id, input.id))
+      .get()
+
+    if (current?.consumedAt !== null && current !== undefined) {
+      return { status: 'already_consumed' }
+    }
+
+    return { status: 'changed' }
+  })
+}
+
+/** Delete a staged transfer file from `stagingDir` after its DB row has been consumed. */
+export async function deleteStagedTransferFile(
+  stagingDir: string,
+  storageKey: string,
+): Promise<boolean> {
+  const stagedPath = resolveSafeStagedPath(stagingDir, storageKey)
+  return stagedPath ? unlinkIfPresent(stagedPath) : false
 }
 
 export interface ConsumeUploadTransferInput {
