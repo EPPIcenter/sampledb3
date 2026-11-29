@@ -108,7 +108,7 @@ Container exports support three selection modes:
 - **A list of subjects.** Exports containers across one or more studies, with optional per-subject collection dates or date ranges, a date tolerance in days, and optional filters.
 - **A list of micronix tube barcodes.** Exports those exact tubes, with no extra filters.
 
-With a study or subject selection, you can filter by specimen type, collection date range, container type, tags where matching containers carry every listed tag, container created date range, and storage location including everything inside a freezer, room, or shelf. You can choose CSV, XLSX, or JSON format, and pick one of your saved export configurations by name, give an explicit column list, or rely on your default export configuration.
+With a study or subject selection, you can filter by specimen type, collection date range, container type, tags where matching containers carry every listed tag, specimen or container created date range, and storage location including everything inside a freezer, room, or shelf. You can choose CSV, XLSX, or JSON format, and pick one of your saved export configurations by name, give an explicit column list, or rely on your default export configuration.
 
 To run an export from Claude Code:
 

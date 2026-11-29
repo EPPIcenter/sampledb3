@@ -409,6 +409,56 @@ describe('MCP Container export count & preview tools', () => {
       expect(parseToolTextJson(createdRes).count).toBe(1)
     })
 
+    it('filters by specimenCreatedFrom / specimenCreatedTo independently of container created date', async () => {
+      ctx = await setupMcpTest({
+        seed: async ({ db }) => {
+          const study = await createTestStudy(db, { shortCode: 'SPEC01', title: 'Specimen Created Study' })
+          const subj = await createTestStudySubject(db, { studyId: study.id, name: 'S-1' })
+          const plasma = await createTestSpecimenType(db, { name: 'Plasma' })
+          const ul = await createTestUnit(db, { symbol: 'µL', name: 'Microliters', category: 'volume' })
+
+          const earlySpec = await createTestSpecimen(db, plasma.id, {
+            studySubjectId: subj.id,
+            collectionDate: '2023-01-01',
+            created: '2023-03-10T12:00:00.000Z',
+          })
+          const lateSpec = await createTestSpecimen(db, plasma.id, {
+            studySubjectId: subj.id,
+            collectionDate: '2024-01-01',
+            created: '2024-09-20T12:00:00.000Z',
+          })
+
+          // Both Containers created in 2025 so containerCreated does not distinguish them
+          await createTestStorageContainer(db, {
+            specimenId: earlySpec.id,
+            unitId: ul.id,
+            created: '2025-01-15T12:00:00.000Z',
+          })
+          await createTestStorageContainer(db, {
+            specimenId: lateSpec.id,
+            unitId: ul.id,
+            created: '2025-01-15T12:00:00.000Z',
+          })
+        },
+      })
+
+      const res = await ctx.client.callTool({
+        name: 'count_containers',
+        arguments: {
+          selection: {
+            kind: 'study',
+            studyShortCode: 'SPEC01',
+            filters: {
+              specimenCreatedFrom: '2024-01-01',
+              specimenCreatedTo: '2024-12-31',
+            },
+          },
+        },
+      })
+      expect(res.isError).not.toBe(true)
+      expect(parseToolTextJson(res).count).toBe(1)
+    })
+
     it('fails with closest matches for unknown Study, specimen type, Tag, or Location, and refuses database kind', async () => {
       ctx = await setupMcpTest({
         seed: async ({ db }) => {

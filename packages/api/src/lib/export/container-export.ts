@@ -126,12 +126,14 @@ async function requireLocationExists(database: Database, locationId: number | un
 
 /**
  * Container selection filters for an export request (ADR 0011). Export's
- * `created_from`/`created_to` mean Container created.
+ * `created_from`/`created_to` mean Container created; `specimen_created_from`/`specimen_created_to`
+ * mean Specimen created.
  */
 function exportSelectionFilters(filters: Omit<ExportFilters, 'study'>): ContainerSelectionFilters {
   return {
     specimenTypeIds: filters.specimen_type_ids,
     collectionDate: { from: filters.date_from, to: filters.date_to },
+    specimenCreated: { from: filters.specimen_created_from, to: filters.specimen_created_to },
     containerCreated: { from: filters.created_from, to: filters.created_to },
     containerTypes: containerTypesFilter(filters.container_types),
     tagIds: filters.tag_ids,

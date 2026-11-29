@@ -62,6 +62,14 @@ export const containerSelectionFiltersInputSchema = z
       .array(z.string().min(1))
       .optional()
       .describe('Tag names; matching Containers must carry every listed Tag (AND semantics).'),
+    specimenCreatedFrom: z
+      .string()
+      .optional()
+      .describe('Inclusive Specimen created lower bound (YYYY-MM-DD or ISO-8601 timestamp).'),
+    specimenCreatedTo: z
+      .string()
+      .optional()
+      .describe('Inclusive Specimen created upper bound (YYYY-MM-DD or ISO-8601 timestamp).'),
     containerCreatedFrom: z
       .string()
       .optional()
@@ -271,6 +279,12 @@ async function resolveMcpSelectionFilters(
   }
   if (filters.collectionDateTo !== undefined) {
     resolved.date_to = filters.collectionDateTo
+  }
+  if (filters.specimenCreatedFrom !== undefined) {
+    resolved.specimen_created_from = filters.specimenCreatedFrom
+  }
+  if (filters.specimenCreatedTo !== undefined) {
+    resolved.specimen_created_to = filters.specimenCreatedTo
   }
   if (filters.containerCreatedFrom !== undefined) {
     resolved.created_from = filters.containerCreatedFrom
