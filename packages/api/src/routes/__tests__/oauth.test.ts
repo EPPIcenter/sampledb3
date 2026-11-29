@@ -9,6 +9,7 @@ import {
   createMcpSdkClient,
   createTestConnectedApp,
 } from '../../__tests__/helpers/mcp-test-client'
+import { createAuthRoutes } from '../auth'
 import { createMcpRoutes } from '../mcp'
 import { connectedApps, oauthAuthorizationCodes, oauthClients, users } from '../../db/schema'
 import { hashConnectedAppToken } from '../../lib/mcp/auth'
@@ -62,6 +63,7 @@ describe('OAuth 2.1 routes', () => {
         }
         app.route('/.well-known', createOAuthWellKnownRoutes(db, oauthOptions))
         app.route('/api/oauth', createOAuthRoutes(db, oauthOptions))
+        app.route('/api/auth', createAuthRoutes(db, db))
         app.route('/api/mcp', createMcpRoutes(db, { publicOrigin: PUBLIC_ORIGIN, now: () => now }))
       },
     })
@@ -1046,6 +1048,159 @@ describe('OAuth 2.1 routes', () => {
       } finally {
         await refreshedClient.close().catch(() => {})
       }
+    })
+
+    it('lists an OAuth-created Connected app via /api/auth/me/connected-apps and revokes both MCP and refresh access on disconnect', async () => {
+      await setupOAuthTest()
+      const app = ctx.createRequestApp()
+
+      // 1. Register client, approve, and exchange authorization code for tokens (#149)
+      const redirectUri = 'http://127.0.0.1:46789/callback'
+      const regRes = await app.request('/api/oauth/register', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          client_name: 'Claude Code',
+          redirect_uris: [redirectUri],
+          token_endpoint_auth_method: 'none',
+        }),
+      })
+      expect(regRes.status).toBe(201)
+      const client = (await regRes.json()) as { client_id: string }
+
+      const { codeVerifier, codeChallenge } = generatePkcePair()
+      const allowRes = await app.request('/api/oauth/authorize', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: ctx.cookie },
+        body: JSON.stringify({
+          decision: 'allow',
+          response_type: 'code',
+          client_id: client.client_id,
+          redirect_uri: redirectUri,
+          code_challenge: codeChallenge,
+          code_challenge_method: 'S256',
+          resource: MCP_RESOURCE,
+          scope: 'mcp',
+        }),
+      })
+      expect(allowRes.status).toBe(200)
+      const { redirectUrl } = (await allowRes.json()) as { redirectUrl: string }
+      const code = new URL(redirectUrl).searchParams.get('code')!
+
+      const tokenRes = await app.request('/api/oauth/token', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({
+          grant_type: 'authorization_code',
+          code,
+          redirect_uri: redirectUri,
+          client_id: client.client_id,
+          code_verifier: codeVerifier,
+          resource: MCP_RESOURCE,
+        }).toString(),
+      })
+      expect(tokenRes.status).toBe(200)
+      const tokens = (await tokenRes.json()) as {
+        access_token: string
+        refresh_token: string
+      }
+
+      // 2. Connection appears in the user's Connected apps list (#150) without leaking tokens
+      const listBeforeRes = await app.request('/api/auth/me/connected-apps', {
+        method: 'GET',
+        headers: { Cookie: ctx.cookie },
+      })
+      expect(listBeforeRes.status).toBe(200)
+      const listBefore = (await listBeforeRes.json()) as {
+        connectedApps: Array<{
+          id: string
+          clientId: string
+          clientName: string
+          createdAt: string
+          lastUsedAt?: string
+        }>
+      }
+      expect(listBefore.connectedApps).toHaveLength(1)
+      const connection = listBefore.connectedApps[0]!
+      expect(connection).toMatchObject({
+        clientId: client.client_id,
+        clientName: 'Claude Code',
+      })
+      expect(connection.lastUsedAt).toBeUndefined()
+      const serialized = JSON.stringify(listBefore)
+      expect(serialized).not.toContain(tokens.access_token)
+      expect(serialized).not.toContain(tokens.refresh_token)
+
+      // 3. Call /api/mcp with the OAuth access token and confirm lastUsedAt is recorded in the list
+      const { client: mcpClient } = await createMcpSdkClient(app, tokens.access_token)
+      try {
+        const result = await mcpClient.callTool({ name: 'whoami', arguments: {} })
+        expect(result.isError).not.toBe(true)
+      } finally {
+        await mcpClient.close().catch(() => {})
+      }
+
+      const listAfterUseRes = await app.request('/api/auth/me/connected-apps', {
+        method: 'GET',
+        headers: { Cookie: ctx.cookie },
+      })
+      expect(listAfterUseRes.status).toBe(200)
+      const listAfterUse = (await listAfterUseRes.json()) as {
+        connectedApps: Array<{ id: string; lastUsedAt?: string }>
+      }
+      expect(listAfterUse.connectedApps).toHaveLength(1)
+      expect(listAfterUse.connectedApps[0]?.lastUsedAt).toBe('2026-11-28 12:00:00')
+
+      // 4. Disconnect via #150 endpoint
+      const disconnectRes = await app.request(`/api/auth/me/connected-apps/${connection.id}`, {
+        method: 'DELETE',
+        headers: { Cookie: ctx.cookie },
+      })
+      expect(disconnectRes.status).toBe(200)
+
+      // 5. Connection disappears from list, access token fails on /api/mcp, and refresh token fails on /api/oauth/token
+      const listAfterDisconnectRes = await app.request('/api/auth/me/connected-apps', {
+        method: 'GET',
+        headers: { Cookie: ctx.cookie },
+      })
+      expect(listAfterDisconnectRes.status).toBe(200)
+      const listAfterDisconnect = (await listAfterDisconnectRes.json()) as {
+        connectedApps: unknown[]
+      }
+      expect(listAfterDisconnect.connectedApps).toHaveLength(0)
+
+      const mcpAfterDisconnect = await app.request('/api/mcp', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json, text/event-stream',
+          Authorization: `Bearer ${tokens.access_token}`,
+        },
+        body: JSON.stringify({
+          jsonrpc: '2.0',
+          id: 1,
+          method: 'initialize',
+          params: {
+            protocolVersion: '2025-11-25',
+            capabilities: {},
+            clientInfo: { name: 'claude-code', version: '1.0.0' },
+          },
+        }),
+      })
+      expect(mcpAfterDisconnect.status).toBe(401)
+
+      const refreshAfterDisconnect = await app.request('/api/oauth/token', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({
+          grant_type: 'refresh_token',
+          refresh_token: tokens.refresh_token,
+          client_id: client.client_id,
+          resource: MCP_RESOURCE,
+        }).toString(),
+      })
+      expect(refreshAfterDisconnect.status).toBe(400)
+      expect(((await refreshAfterDisconnect.json()) as { error: string }).error).toBe('invalid_grant')
     })
   })
 })
