@@ -1,0 +1,815 @@
+/**
+ * Per-action Zod summary schema registry for Activity events (#166, #169).
+ *
+ * Every recorded action must be registered here with its canonical category and a strict
+ * Zod summary schema. `.strict()` ensures privacy-banned fields (barcode lists, Subject
+ * name lists, raw CSV payloads, secrets) cannot sneak into `activity_events.summary`.
+ *
+ * Later tickets (#170, #172, #173) may extend this registry as they wire domain events.
+ */
+import { z } from 'zod'
+import type { ActivityCategory } from './types'
+
+export interface ActivityActionDefinition {
+  category: ActivityCategory
+  summarySchema: z.ZodType<Record<string, unknown>>
+  /** Free-text field paths inside `summary` eligible for admin redaction (#172). */
+  freeTextFields?: readonly string[]
+}
+
+const scalarValueSchema = z.union([z.string(), z.number(), z.boolean(), z.null()])
+
+export const fieldChangeSchema = z
+  .object({
+    from: scalarValueSchema.optional(),
+    to: scalarValueSchema.optional(),
+  })
+  .strict()
+
+export type FieldChange = z.infer<typeof fieldChangeSchema>
+
+export const collectionRefSchema = z
+  .object({
+    type: z.string().min(1),
+    id: z.number().int().positive().optional(),
+    name: z.string().min(1),
+  })
+  .strict()
+
+export type CollectionRef = z.infer<typeof collectionRefSchema>
+
+const emptySummarySchema = z.object({}).strict()
+
+const nonNegInt = z.number().int().nonnegative()
+
+export const ACTIVITY_ACTION_REGISTRY = {
+  // ---------------------------------------------------------------------------
+  // #170 — Imports, moves, and Location events
+  // ---------------------------------------------------------------------------
+  'import.bulk_combined': {
+    category: 'import',
+    summarySchema: z
+      .object({
+        atomicMode: z.enum(['full_file', 'per_subject']),
+        containerType: z.string().min(1).optional(),
+        studyShortCodes: z.array(z.string().min(1)).optional(),
+        subjectsCreated: nonNegInt,
+        subjectsReused: nonNegInt.optional(),
+        subjectsUpdated: nonNegInt.optional(),
+        specimensCreated: nonNegInt,
+        specimensReused: nonNegInt.optional(),
+        containersCreated: nonNegInt,
+        collectionsCreated: z.array(collectionRefSchema).optional(),
+        failedSubjectsCount: nonNegInt.optional(),
+        skippedSubjectsCount: nonNegInt.optional(),
+        fileName: z.string().min(1).optional(),
+        transferId: z.string().min(1).optional(),
+      })
+      .strict(),
+  },
+  'import.specimens_bulk': {
+    category: 'import',
+    summarySchema: z
+      .object({
+        studyShortCode: z.string().min(1).optional(),
+        specimensCreated: nonNegInt,
+        specimensReused: nonNegInt.optional(),
+        containersCreated: nonNegInt,
+        collectionsCreated: z.array(collectionRefSchema).optional(),
+        fileName: z.string().min(1).optional(),
+      })
+      .strict(),
+  },
+  'import.subjects_bulk': {
+    category: 'import',
+    summarySchema: z
+      .object({
+        studyShortCode: z.string().min(1).optional(),
+        subjectsCreated: nonNegInt,
+        subjectsSkipped: nonNegInt.optional(),
+        fileName: z.string().min(1).optional(),
+      })
+      .strict(),
+  },
+  'import.derivations_csv': {
+    category: 'import',
+    summarySchema: z
+      .object({
+        derivationsCreated: nonNegInt,
+        specimensCreated: nonNegInt.optional(),
+        containersCreated: nonNegInt.optional(),
+        failedRowsCount: nonNegInt.optional(),
+        fileName: z.string().min(1).optional(),
+      })
+      .strict(),
+  },
+  'control_batch.created_with_specimens': {
+    category: 'import',
+    summarySchema: z
+      .object({
+        batchCount: nonNegInt.optional(),
+        specimensCreated: nonNegInt,
+        containersCreated: nonNegInt,
+        collectionsCreated: z.array(collectionRefSchema).optional(),
+        controlDefinitionName: z.string().min(1).optional(),
+        fileName: z.string().min(1).optional(),
+      })
+      .strict(),
+  },
+  'scan_move.executed': {
+    category: 'move',
+    summarySchema: z
+      .object({
+        collectionType: z.enum(['micronix_plate', 'cryovial_box']),
+        atomicMode: z.enum(['all_or_nothing', 'best_effort']).optional(),
+        movedCount: nonNegInt,
+        errorCount: nonNegInt.optional(),
+        sourceCollections: z.array(collectionRefSchema).optional(),
+        targetCollections: z.array(collectionRefSchema).optional(),
+      })
+      .strict(),
+  },
+  'collection.moved': {
+    category: 'move',
+    summarySchema: z
+      .object({
+        collectionType: z.string().min(1).optional(),
+        movedCount: nonNegInt,
+        errorCount: nonNegInt.optional(),
+        fromLocationPath: z.string().nullable().optional(),
+        toLocationPath: z.string().nullable().optional(),
+        collections: z.array(collectionRefSchema).optional(),
+      })
+      .strict(),
+  },
+  'sheet.moved': {
+    category: 'move',
+    summarySchema: z
+      .object({
+        movedCount: nonNegInt,
+        targetCollectionType: z.enum(['box', 'bag']),
+        targetCollectionName: z.string().min(1).optional(),
+        sourceCollections: z.array(collectionRefSchema).optional(),
+      })
+      .strict(),
+  },
+  'location.created': {
+    category: 'data',
+    summarySchema: z
+      .object({
+        path: z.string().min(1).optional(),
+        storageType: z.string().nullable().optional(),
+        canContainCollections: z.boolean().optional(),
+        parentPath: z.string().nullable().optional(),
+        createdCount: nonNegInt.optional(),
+      })
+      .strict(),
+  },
+  'location.updated': {
+    category: 'data',
+    freeTextFields: ['changes.description'],
+    summarySchema: z
+      .object({
+        path: z.string().min(1).optional(),
+        changes: z.record(z.string(), fieldChangeSchema),
+      })
+      .strict(),
+  },
+  'location.deleted': {
+    category: 'delete',
+    summarySchema: z
+      .object({
+        path: z.string().min(1).optional(),
+        storageType: z.string().nullable().optional(),
+      })
+      .strict(),
+  },
+
+  // ---------------------------------------------------------------------------
+  // #172 — Core data edits, deletes, reference data, and redaction
+  // ---------------------------------------------------------------------------
+  'study.created': {
+    category: 'data',
+    freeTextFields: ['description'],
+    summarySchema: z
+      .object({
+        shortCode: z.string().min(1),
+        title: z.string().min(1).optional(),
+        isLongitudinal: z.boolean().optional(),
+        leadPerson: z.string().min(1).optional(),
+        description: z.string().nullable().optional(),
+      })
+      .strict(),
+  },
+  'study.updated': {
+    category: 'data',
+    freeTextFields: ['changes.description'],
+    summarySchema: z
+      .object({
+        shortCode: z.string().min(1).optional(),
+        changes: z.record(z.string(), fieldChangeSchema),
+      })
+      .strict(),
+  },
+  'study.deleted': {
+    category: 'delete',
+    summarySchema: z
+      .object({
+        shortCode: z.string().min(1),
+        isTutorial: z.boolean().optional(),
+        subjectsDeleted: nonNegInt,
+        specimensDeleted: nonNegInt,
+        containersDeleted: nonNegInt,
+        targetsTruncated: z.boolean().optional(),
+        destructive: z.boolean().optional(),
+      })
+      .strict(),
+  },
+  'subject.created': {
+    category: 'data',
+    summarySchema: z
+      .object({
+        studyShortCode: z.string().min(1).optional(),
+      })
+      .strict(),
+  },
+  'subject.updated': {
+    category: 'data',
+    summarySchema: z
+      .object({
+        studyShortCode: z.string().min(1).optional(),
+        changes: z.record(z.string(), fieldChangeSchema),
+      })
+      .strict(),
+  },
+  'subject.merged': {
+    category: 'data',
+    summarySchema: z
+      .object({
+        studyShortCode: z.string().min(1).optional(),
+        sourceSubjectName: z.string().min(1),
+        targetSubjectName: z.string().min(1),
+        specimensMoved: nonNegInt.optional(),
+        specimensMerged: nonNegInt.optional(),
+        containersMoved: nonNegInt.optional(),
+      })
+      .strict(),
+  },
+  'specimen.registered': {
+    category: 'data',
+    summarySchema: z
+      .object({
+        specimenType: z.string().min(1).optional(),
+        containerType: z.string().min(1).optional(),
+        containersCreated: nonNegInt,
+        specimenReused: z.boolean().optional(),
+        studyShortCode: z.string().min(1).optional(),
+        controlBatchName: z.string().min(1).optional(),
+        collectionName: z.string().min(1).optional(),
+      })
+      .strict(),
+  },
+  'container.updated': {
+    category: 'data',
+    freeTextFields: ['changes.comment'],
+    summarySchema: z
+      .object({
+        containerType: z.string().min(1).optional(),
+        changes: z.record(z.string(), fieldChangeSchema),
+      })
+      .strict(),
+  },
+  'container.tag_added': {
+    category: 'data',
+    summarySchema: z
+      .object({
+        tagName: z.string().min(1),
+        tagId: z.number().int().positive().optional(),
+      })
+      .strict(),
+  },
+  'container.tag_removed': {
+    category: 'data',
+    summarySchema: z
+      .object({
+        tagName: z.string().min(1),
+        tagId: z.number().int().positive().optional(),
+      })
+      .strict(),
+  },
+  'collection.created': {
+    category: 'data',
+    summarySchema: z
+      .object({
+        collectionType: z.string().min(1),
+        locationPath: z.string().nullable().optional(),
+      })
+      .strict(),
+  },
+  'collection.updated': {
+    category: 'data',
+    freeTextFields: ['changes.comment', 'changes.description'],
+    summarySchema: z
+      .object({
+        collectionType: z.string().min(1).optional(),
+        changes: z.record(z.string(), fieldChangeSchema),
+      })
+      .strict(),
+  },
+  'collection.deleted_with_contents': {
+    category: 'delete',
+    summarySchema: z
+      .object({
+        collectionType: z.string().min(1),
+        containersDeleted: nonNegInt,
+        specimensDeleted: nonNegInt,
+        subjectsDeleted: nonNegInt.optional(),
+        sheetsDeleted: nonNegInt.optional(),
+        targetsTruncated: z.boolean().optional(),
+        destructive: z.boolean().optional(),
+      })
+      .strict(),
+  },
+  'collection.deleted_empty': {
+    category: 'delete',
+    summarySchema: z
+      .object({
+        collectionType: z.string().min(1).optional(),
+        emptyCollectionsDeleted: nonNegInt,
+        collectionNames: z.array(z.string().min(1)).optional(),
+        destructive: z.boolean().optional(),
+      })
+      .strict(),
+  },
+  'derivation.created': {
+    category: 'data',
+    freeTextFields: ['protocol', 'notes'],
+    summarySchema: z
+      .object({
+        derivationType: z.string().min(1),
+        parentContainerLabel: z.string().min(1).optional(),
+        childContainerLabel: z.string().min(1).optional(),
+        specimenType: z.string().min(1).optional(),
+        protocol: z.string().nullable().optional(),
+        notes: z.string().nullable().optional(),
+      })
+      .strict(),
+  },
+  'derivation.updated': {
+    category: 'data',
+    freeTextFields: ['changes.protocol', 'changes.notes'],
+    summarySchema: z
+      .object({
+        changes: z.record(z.string(), fieldChangeSchema),
+      })
+      .strict(),
+  },
+  'derivation.deleted': {
+    category: 'delete',
+    summarySchema: z
+      .object({
+        derivationType: z.string().min(1).optional(),
+        parentContainerId: z.number().int().positive().optional(),
+        childContainerId: z.number().int().positive().optional(),
+        destructive: z.boolean().optional(),
+      })
+      .strict(),
+  },
+  'control_definition.created': {
+    category: 'data',
+    summarySchema: z
+      .object({
+        controlType: z.string().min(1),
+        createdCount: nonNegInt.optional(),
+      })
+      .strict(),
+  },
+  'control_definition.updated': {
+    category: 'data',
+    summarySchema: z
+      .object({
+        controlType: z.string().min(1).optional(),
+        changes: z.record(z.string(), fieldChangeSchema),
+      })
+      .strict(),
+  },
+  'control_batch.created': {
+    category: 'data',
+    summarySchema: z
+      .object({
+        controlDefinitionName: z.string().min(1).optional(),
+        productionDate: z.string().nullable().optional(),
+      })
+      .strict(),
+  },
+  'control_batch.updated': {
+    category: 'data',
+    summarySchema: z
+      .object({
+        controlDefinitionName: z.string().min(1).optional(),
+        changes: z.record(z.string(), fieldChangeSchema),
+      })
+      .strict(),
+  },
+  'control_batch.deleted': {
+    category: 'delete',
+    summarySchema: z
+      .object({
+        controlDefinitionName: z.string().min(1).optional(),
+        specimensDeleted: nonNegInt,
+        containersDeleted: nonNegInt,
+        targetsTruncated: z.boolean().optional(),
+        destructive: z.boolean().optional(),
+      })
+      .strict(),
+  },
+  'control_batch.specimen_deleted': {
+    category: 'delete',
+    summarySchema: z
+      .object({
+        controlBatchName: z.string().min(1).optional(),
+        containersDeleted: nonNegInt,
+      })
+      .strict(),
+  },
+  'qpcr_experiment.created': {
+    category: 'data',
+    summarySchema: z
+      .object({
+        templateFormat: z.string().min(1).optional(),
+        status: z.string().min(1).optional(),
+        targetCount: nonNegInt.optional(),
+      })
+      .strict(),
+  },
+  'qpcr_experiment.updated': {
+    category: 'data',
+    summarySchema: z
+      .object({
+        changes: z.record(z.string(), fieldChangeSchema),
+      })
+      .strict(),
+  },
+  'qpcr_experiment.deleted': {
+    category: 'delete',
+    summarySchema: z
+      .object({
+        status: z.string().min(1).optional(),
+        runsDeleted: nonNegInt.optional(),
+        wellsDeleted: nonNegInt.optional(),
+      })
+      .strict(),
+  },
+  'qpcr_experiment.plate_saved': {
+    category: 'data',
+    summarySchema: z
+      .object({
+        wellCount: nonNegInt,
+      })
+      .strict(),
+  },
+  'qpcr_experiment.wells_updated': {
+    category: 'data',
+    summarySchema: z
+      .object({
+        updatedCount: nonNegInt,
+        clearedCount: nonNegInt.optional(),
+      })
+      .strict(),
+  },
+  'qpcr_experiment.results_uploaded': {
+    category: 'data',
+    summarySchema: z
+      .object({
+        instrumentType: z.string().min(1).optional(),
+        fileName: z.string().min(1).optional(),
+        runCount: nonNegInt.optional(),
+        wellResultCount: nonNegInt.optional(),
+      })
+      .strict(),
+  },
+  'reagent.created': {
+    category: 'data',
+    summarySchema: z
+      .object({
+        reagentType: z.string().min(1),
+        vendor: z.string().nullable().optional(),
+      })
+      .strict(),
+  },
+  'reagent.updated': {
+    category: 'data',
+    summarySchema: z
+      .object({
+        changes: z.record(z.string(), fieldChangeSchema),
+      })
+      .strict(),
+  },
+  'reference_data.created': {
+    category: 'reference',
+    freeTextFields: ['description'],
+    summarySchema: z
+      .object({
+        entityType: z.string().min(1),
+        name: z.string().min(1),
+        symbol: z.string().min(1).optional(),
+        category: z.string().min(1).optional(),
+        description: z.string().nullable().optional(),
+      })
+      .strict(),
+  },
+  'reference_data.updated': {
+    category: 'reference',
+    freeTextFields: ['changes.description'],
+    summarySchema: z
+      .object({
+        entityType: z.string().min(1),
+        changes: z.record(z.string(), fieldChangeSchema),
+      })
+      .strict(),
+  },
+  'reference_data.deleted': {
+    category: 'reference',
+    summarySchema: z
+      .object({
+        entityType: z.string().min(1),
+        name: z.string().min(1),
+        symbol: z.string().min(1).optional(),
+        destructive: z.boolean().optional(),
+      })
+      .strict(),
+  },
+  'specimen_type.container_type_added': {
+    category: 'reference',
+    summarySchema: z
+      .object({
+        specimenTypeName: z.string().min(1).optional(),
+        containerType: z.string().min(1),
+      })
+      .strict(),
+  },
+  'specimen_type.container_type_removed': {
+    category: 'reference',
+    summarySchema: z
+      .object({
+        specimenTypeName: z.string().min(1).optional(),
+        containerType: z.string().min(1),
+      })
+      .strict(),
+  },
+  'activity.redacted': {
+    category: 'security',
+    summarySchema: z
+      .object({
+        redactedEventId: z.number().int().positive(),
+        redactedAction: z.string().min(1),
+        redactedFields: z.array(z.string().min(1)).optional(),
+      })
+      .strict(),
+  },
+
+  // ---------------------------------------------------------------------------
+  // #173 — Security, settings, Connected apps, and system events
+  // ---------------------------------------------------------------------------
+  'auth.login_succeeded': {
+    category: 'security',
+    summarySchema: z
+      .object({
+        method: z.string().min(1).optional(),
+      })
+      .strict(),
+  },
+  'auth.login_failed': {
+    category: 'security',
+    summarySchema: z
+      .object({
+        reason: z.string().min(1),
+        unknownAccount: z.boolean().optional(),
+      })
+      .strict(),
+  },
+  'auth.logout': {
+    category: 'security',
+    summarySchema: emptySummarySchema,
+  },
+  'auth.user_switched': {
+    category: 'security',
+    summarySchema: z
+      .object({
+        fromUserId: z.number().int().positive(),
+        fromUserName: z.string().min(1).optional(),
+        toUserId: z.number().int().positive(),
+        toUserName: z.string().min(1).optional(),
+      })
+      .strict(),
+  },
+  'auth.self_registered': {
+    category: 'security',
+    summarySchema: z
+      .object({
+        pendingApproval: z.boolean().optional(),
+      })
+      .strict(),
+  },
+  'user.created': {
+    category: 'security',
+    summarySchema: z
+      .object({
+        role: z.enum(['admin', 'member', 'viewer']),
+        approved: z.boolean().optional(),
+      })
+      .strict(),
+  },
+  'user.approved': {
+    category: 'security',
+    summarySchema: z
+      .object({
+        role: z.enum(['admin', 'member', 'viewer']).optional(),
+      })
+      .strict(),
+  },
+  'user.updated': {
+    category: 'security',
+    summarySchema: z
+      .object({
+        changes: z.record(z.string(), fieldChangeSchema),
+      })
+      .strict(),
+  },
+  'user.password_changed': {
+    category: 'security',
+    summarySchema: z
+      .object({
+        selfService: z.boolean().optional(),
+      })
+      .strict(),
+  },
+  'user.password_reset': {
+    category: 'security',
+    summarySchema: z
+      .object({
+        sessionsRevoked: nonNegInt.optional(),
+      })
+      .strict(),
+  },
+  'user.deleted': {
+    category: 'security',
+    summarySchema: z
+      .object({
+        role: z.enum(['admin', 'member', 'viewer']).optional(),
+        sessionsRevoked: nonNegInt.optional(),
+        connectedAppsRevoked: nonNegInt.optional(),
+        destructive: z.boolean().optional(),
+      })
+      .strict(),
+  },
+  'user.restored': {
+    category: 'security',
+    summarySchema: z
+      .object({
+        role: z.enum(['admin', 'member', 'viewer']).optional(),
+      })
+      .strict(),
+  },
+  'session.revoked': {
+    category: 'security',
+    summarySchema: z
+      .object({
+        targetUserId: z.number().int().positive().optional(),
+        targetUserName: z.string().min(1).optional(),
+        revokedCount: nonNegInt.optional(),
+      })
+      .strict(),
+  },
+  'setting.updated': {
+    category: 'settings',
+    summarySchema: z
+      .object({
+        key: z.string().min(1),
+        scope: z.enum(['system', 'shared']).optional(),
+        changes: z.record(z.string(), fieldChangeSchema).optional(),
+        before: z.unknown().optional(),
+        after: z.unknown().optional(),
+      })
+      .strict(),
+  },
+  'container_type_unit.added': {
+    category: 'settings',
+    summarySchema: z
+      .object({
+        containerType: z.string().min(1),
+        unitId: z.number().int().positive(),
+        unitSymbol: z.string().min(1).optional(),
+      })
+      .strict(),
+  },
+  'container_type_unit.removed': {
+    category: 'settings',
+    summarySchema: z
+      .object({
+        containerType: z.string().min(1),
+        unitId: z.number().int().positive(),
+        unitSymbol: z.string().min(1).optional(),
+      })
+      .strict(),
+  },
+  'connected_app.authorized': {
+    category: 'connected_app',
+    summarySchema: z
+      .object({
+        clientId: z.string().min(1),
+        clientName: z.string().min(1),
+        scope: z.string().min(1).optional(),
+      })
+      .strict(),
+  },
+  'connected_app.authorization_denied': {
+    category: 'connected_app',
+    summarySchema: z
+      .object({
+        clientId: z.string().min(1),
+        clientName: z.string().min(1),
+      })
+      .strict(),
+  },
+  'connected_app.revoked': {
+    category: 'connected_app',
+    summarySchema: z
+      .object({
+        clientId: z.string().min(1).optional(),
+        clientName: z.string().min(1).optional(),
+        revokedBy: z.enum(['self', 'admin', 'reuse_detection']),
+      })
+      .strict(),
+  },
+  'connected_app.revoked_all': {
+    category: 'connected_app',
+    summarySchema: z
+      .object({
+        count: nonNegInt,
+        revokedBy: z.enum(['self', 'admin', 'password_reset', 'user_deleted']),
+      })
+      .strict(),
+  },
+  'connected_app.refresh_reused': {
+    category: 'security',
+    summarySchema: z
+      .object({
+        clientId: z.string().min(1).optional(),
+        clientName: z.string().min(1).optional(),
+        reason: z.string().min(1).optional(),
+      })
+      .strict(),
+  },
+  'transfer.refused': {
+    category: 'security',
+    summarySchema: z
+      .object({
+        transferId: z.string().min(1),
+        reason: z.string().min(1),
+        purpose: z.string().min(1).optional(),
+      })
+      .strict(),
+  },
+  'system.initialized': {
+    category: 'security',
+    summarySchema: z
+      .object({
+        adminName: z.string().min(1).optional(),
+        specimenTypesCount: nonNegInt.optional(),
+        locationsCount: nonNegInt.optional(),
+      })
+      .strict(),
+  },
+  'error_log.resolved': {
+    category: 'security',
+    summarySchema: z
+      .object({
+        errorLogId: z.number().int().positive(),
+        resolved: z.boolean(),
+      })
+      .strict(),
+  },
+  'error_log.cleaned_up': {
+    category: 'security',
+    summarySchema: z
+      .object({
+        deletedCount: nonNegInt,
+        retentionDays: nonNegInt.optional(),
+      })
+      .strict(),
+  },
+} as const satisfies Record<string, ActivityActionDefinition>
+
+export type ActivityAction = keyof typeof ACTIVITY_ACTION_REGISTRY
+
+export function isRegisteredActivityAction(action: string): action is ActivityAction {
+  return Object.prototype.hasOwnProperty.call(ACTIVITY_ACTION_REGISTRY, action)
+}
+
+export function getActivityActionDefinition(action: string): ActivityActionDefinition | undefined {
+  if (!isRegisteredActivityAction(action)) {
+    return undefined
+  }
+  return ACTIVITY_ACTION_REGISTRY[action]
+}
