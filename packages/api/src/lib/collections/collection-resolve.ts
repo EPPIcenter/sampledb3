@@ -326,6 +326,27 @@ export async function checkCollectionsExist(
   )
 }
 
+/**
+ * Return the subset of physical Collections referenced by a bulk import template CSV
+ * that do not exist yet in the database (matching name by name and barcode by barcode,
+ * per ADR 0010 Collection identity rules).
+ */
+export async function findMissingBulkImportCollections<
+  T extends { type: NamedCollectionType; name?: string; barcode?: string },
+>(database: Database, refs: readonly T[]): Promise<T[]> {
+  const missing: T[] = []
+  for (const ref of refs) {
+    const byName = ref.name ? await resolveCollectionByName(ref.name, ref.type, database) : null
+    if (byName !== null) continue
+    const byBarcode = ref.barcode
+      ? await resolveCollectionByBarcode(ref.barcode, ref.type, database)
+      : null
+    if (byBarcode !== null) continue
+    missing.push(ref)
+  }
+  return missing
+}
+
 export async function resolveNamedCollection(
   database: Database,
   name: string,

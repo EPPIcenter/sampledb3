@@ -6,6 +6,14 @@ export type McpEffectiveRole = 'viewer' | 'member'
 
 export type McpToolAccess = 'read' | 'write'
 
+/**
+ * Claude Code MCP tool metadata that forces an interactive permission prompt on every call,
+ * overriding allow rules and bypass/auto permission modes.
+ */
+export const REQUIRE_USER_INTERACTION_META = {
+  'anthropic/requiresUserInteraction': true,
+} as const
+
 export interface McpConnectionContext {
   db: Database
   connection: {

@@ -1,0 +1,243 @@
+import { z } from 'zod'
+import {
+  bulkCombinedValidateSummarySchema,
+  bulkImportProblemKindSchema,
+  mapBulkImportTemplateCsv,
+} from '@sampledb/contract'
+import {
+  emptyBulkCombinedValidateSummary,
+  validateBulkCombinedRequest,
+} from '../../bulk-combined-import'
+import { findMissingBulkImportCollections } from '../../collections/collection-resolve'
+import { ValidationError } from '../../error-handler'
+import {
+  readOwnedUploadTransfer,
+  recordUploadTransferValidation,
+} from '../../transfers/transfer-service'
+import {
+  bulkImportAtomicModeSchema,
+  bulkImportContainerTypeSchema,
+  classifyTemplateError,
+  collectionLocationInputSchema,
+  computeSha256Hex,
+  decodeUtf8ImportCsv,
+  formatMissingCollectionsOutput,
+  groupValidationProblems,
+  indexFirstRowByCollectionKey,
+  isMissingCollectionAlreadyMissingLocation,
+  MAX_PROBLEMS_LIMIT,
+  missingCollectionOutputSchema,
+  parseStagedBulkImportMetadata,
+  resolveCollectionLocationInputs,
+  serializeStagedBulkImportMetadata,
+  validationProblemGroupSchema,
+  type RawValidationProblem,
+} from '../bulk-import'
+import { defineMcpTool } from '../types'
+
+export const validateImportInputSchema = z.object({
+  importId: z
+    .string()
+    .min(1)
+    .describe('The importId returned by start_import after uploading the CSV to uploadUrl.'),
+  collectionLocations: z
+    .array(collectionLocationInputSchema)
+    .optional()
+    .describe(
+      'Location path for each Collection referenced by the CSV that does not exist yet. Every Location must exist and have canContainCollections=true.',
+    ),
+  problemKind: bulkImportProblemKindSchema
+    .optional()
+    .describe(
+      'Optional problem kind to filter and page through the remaining rows of one problem group.',
+    ),
+  offset: z
+    .number()
+    .int()
+    .min(0)
+    .optional()
+    .describe('Starting index within the problem group when paging (default 0).'),
+  limit: z
+    .number()
+    .int()
+    .min(1)
+    .max(MAX_PROBLEMS_LIMIT)
+    .optional()
+    .describe(
+      `Maximum problems to return per group (default 5 for all groups, 25 when problemKind is set; max ${MAX_PROBLEMS_LIMIT}).`,
+    ),
+})
+
+export const validateImportOutputSchema = z.object({
+  importId: z.string(),
+  valid: z.boolean(),
+  canImport: z.boolean(),
+  atomicMode: bulkImportAtomicModeSchema,
+  containerType: bulkImportContainerTypeSchema,
+  contentSha256: z.string(),
+  rowCount: z.number().int(),
+  totalProblems: z.number().int(),
+  problemGroups: z.array(validationProblemGroupSchema),
+  missingCollections: z.array(missingCollectionOutputSchema),
+  summary: bulkCombinedValidateSummarySchema,
+})
+
+export const validateImportTool = defineMcpTool({
+  name: 'validate_import',
+  title: 'Validate Bulk Import',
+  description:
+    'Validate an uploaded bulk import template CSV without writing operational records. Maps the CSV with the shared template mapper, reports missing Collections, resolves any supplied collectionLocations, groups problems by kind with counts and first rows (supporting problemKind + offset/limit to page the rest of one kind), and returns the create/reuse summary including new Subject names. Records the validated file hash on the staged import when ready to import.',
+  access: 'write',
+  inputSchema: validateImportInputSchema,
+  outputSchema: validateImportOutputSchema,
+  annotations: {
+    readOnlyHint: false,
+    destructiveHint: false,
+    idempotentHint: true,
+    openWorldHint: false,
+  },
+  handler: async (args, ctx) => {
+    const now = ctx.now()
+    const { transfer, content } = await readOwnedUploadTransfer(ctx.db, {
+      id: args.importId.trim(),
+      userId: ctx.user.id,
+      connectedAppId: ctx.connection.id,
+      purpose: 'bulk_import',
+      stagingDir: ctx.stagingDir,
+      now,
+    })
+
+    const actualSha256 = computeSha256Hex(content)
+    if (!transfer.contentSha256 || transfer.contentSha256 !== actualSha256) {
+      throw new ValidationError(
+        'Uploaded import file changed during validation. Re-upload or run validate_import again.',
+      )
+    }
+
+    const stagedMeta = parseStagedBulkImportMetadata(transfer.metadata)
+    const csvText = decodeUtf8ImportCsv(content)
+
+    const firstRowByKey = indexFirstRowByCollectionKey(csvText, stagedMeta.containerType)
+    const resolvedLocations = await resolveCollectionLocationInputs(
+      ctx.db,
+      args.collectionLocations,
+      { mode: 'collect_problems', firstRowByKey },
+    )
+
+    const mapped = mapBulkImportTemplateCsv(csvText, {
+      containerType: stagedMeta.containerType,
+      defaultStudyShortCode: stagedMeta.defaultStudyShortCode,
+      atomicMode: stagedMeta.atomicMode,
+      collections: resolvedLocations.overrides,
+    })
+
+    const missingRefs =
+      stagedMeta.containerType === 'none' || mapped.collections.length === 0
+        ? []
+        : await findMissingBulkImportCollections(ctx.db, mapped.collections)
+    const missingCollections = formatMissingCollectionsOutput(
+      missingRefs,
+      resolvedLocations.resolvedPathByKey,
+    )
+
+    const allProblems: RawValidationProblem[] = [...resolvedLocations.locationNotFoundProblems]
+    let summary = emptyBulkCombinedValidateSummary()
+
+    if (!mapped.ok) {
+      for (const err of mapped.errors) {
+        allProblems.push({
+          kind: classifyTemplateError(err),
+          ...(err.rowIndex !== undefined ? { row: err.rowIndex } : {}),
+          ...(err.column !== undefined ? { column: err.column } : {}),
+          ...(err.value !== undefined ? { value: err.value } : {}),
+          message: err.message,
+        })
+      }
+    } else {
+      const serverResult = await validateBulkCombinedRequest(ctx.db, mapped.validateRequest)
+      summary = serverResult.summary
+
+      for (const err of serverResult.errors) {
+        if (
+          isMissingCollectionAlreadyMissingLocation(
+            stagedMeta.containerType,
+            err,
+            resolvedLocations.locationNotFoundKeys,
+          )
+        ) {
+          continue
+        }
+        allProblems.push({
+          kind: err.kind,
+          ...(err.rowIndex !== undefined ? { row: err.rowIndex } : {}),
+          ...(err.column !== undefined ? { column: err.column } : {}),
+          ...(err.value !== undefined ? { value: err.value } : {}),
+          ...(err.suggestions && err.suggestions.length > 0 ? { suggestions: err.suggestions } : {}),
+          message: err.message,
+        })
+      }
+    }
+
+    const valid = allProblems.length === 0
+    const passingSubjectsCount = summary.subjectsCreated + summary.subjectsUpdated
+    const canImport =
+      stagedMeta.atomicMode === 'full_file'
+        ? valid
+        : mapped.ok &&
+          resolvedLocations.locationNotFoundProblems.length === 0 &&
+          passingSubjectsCount > 0
+
+    // Record (or clear) the validation stamp on the staged transfer row outside the rolled-back tx.
+    const nextMeta = canImport
+      ? serializeStagedBulkImportMetadata({
+          containerType: stagedMeta.containerType,
+          atomicMode: stagedMeta.atomicMode,
+          defaultStudyShortCode: stagedMeta.defaultStudyShortCode,
+          validatedByUserId: ctx.user.id,
+          validatedCollectionLocations: resolvedLocations.fingerprint,
+        })
+      : serializeStagedBulkImportMetadata({
+          containerType: stagedMeta.containerType,
+          atomicMode: stagedMeta.atomicMode,
+          defaultStudyShortCode: stagedMeta.defaultStudyShortCode,
+        })
+
+    const stamped = await recordUploadTransferValidation(ctx.db, {
+      id: transfer.id,
+      expectedContentSha256: actualSha256,
+      validatedContentSha256: canImport ? actualSha256 : null,
+      metadata: nextMeta,
+    })
+
+    if (!stamped) {
+      throw new ValidationError(
+        'Uploaded import file was replaced or consumed while validating. Run validate_import again.',
+      )
+    }
+
+    const { totalProblems, problemGroups } = groupValidationProblems(allProblems, {
+      problemKind: args.problemKind,
+      offset: args.offset,
+      limit: args.limit,
+    })
+
+    const payload: z.infer<typeof validateImportOutputSchema> = {
+      importId: transfer.id,
+      valid,
+      canImport,
+      atomicMode: stagedMeta.atomicMode,
+      containerType: stagedMeta.containerType,
+      contentSha256: actualSha256,
+      rowCount: mapped.fileRows.length,
+      totalProblems,
+      problemGroups,
+      missingCollections,
+      summary,
+    }
+
+    return {
+      content: [{ type: 'text', text: JSON.stringify(payload, null, 2) }],
+      structuredContent: payload,
+    }
+  },
+})

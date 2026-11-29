@@ -22,12 +22,15 @@ import { and, eq } from 'drizzle-orm'
 import {
   BULK_IMPORT_BASE_TEMPLATE_COLUMNS,
   BULK_IMPORT_NEW_SUBJECTS_CAP,
+  bulkCombinedRequestSchema,
+  bulkCombinedValidateRequestSchema,
   type BulkCombinedCreatedCollection,
   type BulkCombinedNewSubjectsSummary,
   type BulkImportColumnName,
   type BulkImportProblemKind,
   type ContainerWriteType,
 } from '@sampledb/contract'
+import { mapBulkCombinedZodRowIssues } from './bulk-validate-zod'
 import { validateStudyShortCode, validateSubjectName } from './validation'
 import { utcNow } from './datetime'
 import { resolveSpecimenTypeByName } from './identifier-resolution'
@@ -696,6 +699,51 @@ export async function validateBulkCombinedPayload(
       summary: buildValidateSummary(results, collectionsCreated),
     }
   })
+}
+
+/**
+ * Parse and validate an inbound bulk-combined request (shared by POST /imports/bulk-combined/validate
+ * and the MCP validate_import tool). Row-level Zod issues are returned as structured validation errors
+ * alongside a zeroed summary; non-row schema issues throw ZodError and empty subject lists throw
+ * ValidationError.
+ */
+export async function validateBulkCombinedRequest(
+  database: Database,
+  rawBody: unknown,
+): Promise<{ valid: boolean; errors: BulkCombinedError[]; summary: BulkCombinedValidateSummary }> {
+  const parsed = bulkCombinedValidateRequestSchema.safeParse(rawBody)
+  if (!parsed.success) {
+    const rowErrors = mapBulkCombinedZodRowIssues(parsed.error, rawBody)
+    if (rowErrors) {
+      return {
+        valid: false,
+        errors: rowErrors,
+        summary: emptyBulkCombinedValidateSummary(),
+      }
+    }
+    throw parsed.error
+  }
+  const data = parsed.data
+  if (data.subjects.length === 0) {
+    throw new ValidationError('No subjects provided')
+  }
+  return validateBulkCombinedPayload(database, data)
+}
+
+/**
+ * Parse and execute an inbound bulk-combined import request (shared by POST /imports/bulk-combined
+ * and the MCP import tool).
+ */
+export async function executeBulkCombinedImport(
+  database: Database,
+  rawBody: unknown,
+  userId: number | undefined,
+): Promise<BulkCombinedResult> {
+  const data = bulkCombinedRequestSchema.parse(rawBody)
+  if (data.subjects.length === 0) {
+    throw new ValidationError('No subjects provided')
+  }
+  return runBulkCombinedImport(database, data, userId)
 }
 
 /** HTTP response shape for POST /subjects/with-specimens */

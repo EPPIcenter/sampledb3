@@ -2,16 +2,14 @@ import { Hono } from 'hono'
 import { z } from 'zod'
 import type { Database } from '../db/client'
 import { importDerivationsFromCsv, validateDerivationsCsv, type BulkDerivationSettings } from '../lib/derivations-csv'
-import { emptyBulkCombinedValidateSummary, runBulkCombinedImport, validateBulkCombinedPayload } from '../lib/bulk-combined-import'
-import { mapBulkCombinedZodRowIssues } from '../lib/bulk-validate-zod'
+import {
+  executeBulkCombinedImport,
+  validateBulkCombinedRequest,
+} from '../lib/bulk-combined-import'
 import { createAuthMiddleware, createMemberMiddleware } from '../middleware/auth'
 import { handleRouteError } from '../lib/error-handler'
 import { toSpecimenSummaryWire } from '../lib/container-wire-mapper'
 import { derivationDateSchema } from '../lib/derivation-schemas'
-import {
-  bulkCombinedRequestSchema,
-  bulkCombinedValidateRequestSchema,
-} from '@sampledb/contract'
 
 /**
  * Create imports routes with database injection
@@ -83,12 +81,8 @@ imports.post('/derivations-csv/validate', memberMiddleware, async (c) => {
 imports.post('/bulk-combined', memberMiddleware, async (c) => {
   try {
     const body = await c.req.json()
-    const data = bulkCombinedRequestSchema.parse(body)
-    if (data.subjects.length === 0) {
-      return c.json({ error: 'No subjects provided' }, 400)
-    }
     const user = c.get('user')
-    const result = await runBulkCombinedImport(database, data, user?.id)
+    const result = await executeBulkCombinedImport(database, body, user?.id)
     return c.json({
       summary: result.summary,
       results: result.results.map((r) => ({
@@ -117,19 +111,7 @@ imports.post('/bulk-combined', memberMiddleware, async (c) => {
 imports.post('/bulk-combined/validate', memberMiddleware, async (c) => {
   try {
     const body = await c.req.json()
-    const parsed = bulkCombinedValidateRequestSchema.safeParse(body)
-    if (!parsed.success) {
-      const rowErrors = mapBulkCombinedZodRowIssues(parsed.error, body)
-      if (rowErrors) {
-        return c.json({ valid: false, errors: rowErrors, summary: emptyBulkCombinedValidateSummary() })
-      }
-      throw parsed.error
-    }
-    const data = parsed.data
-    if (data.subjects.length === 0) {
-      return c.json({ error: 'No subjects provided' }, 400)
-    }
-    const result = await validateBulkCombinedPayload(database, data)
+    const result = await validateBulkCombinedRequest(database, body)
     return c.json(result)
   } catch (error) {
     return handleRouteError(error, c)

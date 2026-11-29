@@ -4,16 +4,9 @@ import type { Database } from '../../../db/client'
 import { storageType, type Location } from '../../../db/schema'
 import { ValidationError } from '../../error-handler'
 import { createLocationPath } from '../../location-creation'
-import { defineMcpTool } from '../types'
+import { defineMcpTool, REQUIRE_USER_INTERACTION_META } from '../types'
 
-/**
- * Claude Code MCP tool metadata that forces an interactive permission prompt on every call,
- * overriding allow rules and bypass/auto permission modes.
- * Confirmed from https://code.claude.com/docs/en/mcp#require-approval-for-a-specific-tool.
- */
-export const REQUIRE_USER_INTERACTION_META = {
-  'anthropic/requiresUserInteraction': true,
-} as const
+export { REQUIRE_USER_INTERACTION_META }
 
 export const createLocationInputSchema = z.object({
   path: z

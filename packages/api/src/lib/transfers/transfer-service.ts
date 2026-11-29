@@ -6,6 +6,7 @@ import { and, eq, gt, inArray, isNull, lte } from 'drizzle-orm'
 import type { Database } from '../../db/client'
 import { getMonorepoRoot, resolveOperationalDatabasePath } from '../../db/open'
 import { connectedApps, transfers, users } from '../../db/schema'
+import { withWriteTransaction } from '../../db/write-transaction'
 import { toStoredTimestamp } from '../datetime'
 import { ValidationError } from '../error-handler'
 
@@ -637,6 +638,82 @@ export async function readStagedTransferFile(
     }
     throw error
   }
+}
+
+export interface RecordUploadTransferValidationInput {
+  id: string
+  expectedContentSha256: string
+  validatedContentSha256: string | null
+  metadata: Record<string, unknown> | null
+}
+
+/**
+ * Record (or clear) the validated content SHA-256 and metadata on an upload transfer,
+ * conditional on `content_sha256` still matching `expectedContentSha256` and not being consumed.
+ * Returns true if the row was updated, false if the file changed or was consumed concurrently.
+ */
+export async function recordUploadTransferValidation(
+  database: Database,
+  input: RecordUploadTransferValidationInput,
+): Promise<boolean> {
+  return withWriteTransaction(database, async (tx) => {
+    const updated = await tx
+      .update(transfers)
+      .set({
+        validatedContentSha256: input.validatedContentSha256,
+        metadata: input.metadata,
+      })
+      .where(
+        and(
+          eq(transfers.id, input.id),
+          eq(transfers.direction, 'upload'),
+          eq(transfers.contentSha256, input.expectedContentSha256),
+          isNull(transfers.consumedAt),
+        ),
+      )
+      .returning({ id: transfers.id })
+    return updated.length > 0
+  })
+}
+
+export interface ConsumeUploadTransferInput {
+  id: string
+  stagingDir: string
+  now?: Date
+}
+
+/**
+ * Mark an upload transfer as consumed and delete its staged file from `stagingDir`.
+ */
+export async function consumeUploadTransfer(
+  database: Database,
+  input: ConsumeUploadTransferInput,
+): Promise<{ fileDeleted: boolean }> {
+  const now = input.now ?? new Date()
+  const row = await database
+    .select({ id: transfers.id, storageKey: transfers.storageKey })
+    .from(transfers)
+    .where(eq(transfers.id, input.id))
+    .get()
+
+  if (!row) {
+    return { fileDeleted: false }
+  }
+
+  const stagedPath = resolveSafeStagedPath(input.stagingDir, row.storageKey)
+  const fileDeleted = stagedPath ? await unlinkIfPresent(stagedPath) : false
+
+  await withWriteTransaction(database, async (tx) => {
+    await tx
+      .update(transfers)
+      .set({
+        consumedAt: toStoredTimestamp(now),
+        validatedContentSha256: null,
+      })
+      .where(eq(transfers.id, row.id))
+  })
+
+  return { fileDeleted }
 }
 
 /** Delete one transfer's staged file from disk and remove its row from `transfers`. */

@@ -1,5 +1,5 @@
 import type { CallToolResult, McpServer, ToolAnnotations } from '@modelcontextprotocol/server'
-import { ValidationError } from '../../error-handler'
+import { ConflictError, ValidationError } from '../../error-handler'
 import { UnknownNameError } from '../name-resolvers'
 import type { McpConnectionContext, McpToolDefinition } from '../types'
 import { countContainersTool } from './count-containers'
@@ -9,18 +9,20 @@ import { exportContainersTool } from './export-containers'
 import { exportInventoryTool } from './export-inventory'
 import { exportSpecimensTool } from './export-specimens'
 import { findCollectionsTool } from './find-collections'
+import { importTool } from './import'
 import { listExportColumnsTool } from './list-export-columns'
 import { listLocationsTool } from './list-locations'
 import { listReferenceDataTool } from './list-reference-data'
 import { listStudiesTool } from './list-studies'
 import { previewContainersTool } from './preview-containers'
 import { searchTool } from './search'
+import { startImportTool } from './start-import'
 import { uploadFilterFileTool } from './upload-filter-file'
+import { validateImportTool } from './validate-import'
 import { whoamiTool } from './whoami'
 
 /**
  * Default tools registered on the SampleDB MCP endpoint.
- * Later tickets add upload and import tools here.
  */
 export function getDefaultMcpTools(): readonly McpToolDefinition[] {
   return [
@@ -38,6 +40,9 @@ export function getDefaultMcpTools(): readonly McpToolDefinition[] {
     exportSpecimensTool,
     exportInventoryTool,
     describeImportFormatTool,
+    startImportTool,
+    validateImportTool,
+    importTool,
     createLocationTool,
   ]
 }
@@ -59,7 +64,7 @@ async function runToolHandler(
     if (error instanceof UnknownNameError) {
       return error.toToolResult()
     }
-    if (error instanceof ValidationError) {
+    if (error instanceof ValidationError || error instanceof ConflictError) {
       return {
         isError: true,
         content: [{ type: 'text', text: error.message }],
