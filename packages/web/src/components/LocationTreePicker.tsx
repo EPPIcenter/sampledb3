@@ -371,7 +371,6 @@ export default function LocationTreePicker({ selected, onChange, filterCollectio
         onClose={() => setOpen(false)}
         title="Select Locations"
         size="lg"
-        layout="centered"
         panelClassName="!max-w-4xl max-h-[90vh] flex flex-col border border-app-border"
         contentClassName="p-6 flex flex-col max-h-[90vh]"
       >

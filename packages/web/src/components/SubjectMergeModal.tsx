@@ -368,7 +368,7 @@ export default function SubjectMergeModal({
     <Modal
       isOpen
       onClose={onClose}
-      size="xl"
+      size="lg"
       showCloseButton={false}
       overlayClassName="overflow-x-visible"
       panelClassName="sm:max-h-[90vh] overflow-visible"

@@ -259,8 +259,7 @@ export default function SpecimenFilter({ filters, onSearchChange, onSubmit, isLo
                 isOpen={studyPickerOpen}
                 onClose={() => setStudyPickerOpen(false)}
                 title="Select Study"
-                size="xl"
-                layout="centered"
+                size="lg"
                 panelClassName="border border-app-border"
                 contentClassName="p-6"
               >

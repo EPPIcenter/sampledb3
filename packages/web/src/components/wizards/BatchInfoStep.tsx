@@ -678,7 +678,6 @@ export default function BatchInfoStep({
       <Modal
         isOpen={showCreateModal}
         onClose={() => setShowCreateModal(false)}
-        layout="centered"
         size="lg"
         showCloseButton={false}
         overlayClassName="blood-controls-modal-overlay z-50"

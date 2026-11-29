@@ -546,7 +546,6 @@ export default function AdminUsers() {
           isOpen={showCreateModal}
           onClose={closeCreateModal}
           closeDisabled={modalPending}
-          layout="centered"
           showCloseButton={false}
           backdropClassName="fixed inset-0 bg-black/50 backdrop-blur-sm admin-modal-overlay"
           panelClassName="admin-card p-6 max-w-md w-full mx-4 border border-[rgb(var(--app-border))]"
@@ -649,7 +648,6 @@ export default function AdminUsers() {
           isOpen={showEditModal && selectedUser != null}
           onClose={closeEditModal}
           closeDisabled={modalPending}
-          layout="centered"
           showCloseButton={false}
           backdropClassName="fixed inset-0 bg-black/50 backdrop-blur-sm admin-modal-overlay"
           panelClassName="admin-card p-6 max-w-md w-full mx-4 border border-[rgb(var(--app-border))]"
@@ -723,7 +721,6 @@ export default function AdminUsers() {
           isOpen={showDeleteModal}
           onClose={closeDeleteModal}
           closeDisabled={modalPending}
-          layout="centered"
           showCloseButton={false}
           backdropClassName="fixed inset-0 bg-black/50 backdrop-blur-sm admin-modal-overlay"
           panelClassName="admin-card p-6 max-w-md w-full mx-4 border border-[rgb(var(--app-border))]"
@@ -760,7 +757,6 @@ export default function AdminUsers() {
           isOpen={showPasswordModal}
           onClose={closePasswordModal}
           closeDisabled={modalPending}
-          layout="centered"
           showCloseButton={false}
           backdropClassName="fixed inset-0 bg-black/50 backdrop-blur-sm admin-modal-overlay"
           panelClassName="admin-card p-6 max-w-md w-full mx-4 border border-[rgb(var(--app-border))]"
@@ -837,7 +833,6 @@ export default function AdminUsers() {
         <Modal
           isOpen={showSessionsModal}
           onClose={closeSessionsModal}
-          layout="centered"
           showCloseButton={false}
           backdropClassName="fixed inset-0 bg-black/50 backdrop-blur-sm admin-modal-overlay"
           panelClassName="admin-card p-6 max-w-2xl w-full mx-4 max-h-[80vh] overflow-y-auto border border-[rgb(var(--app-border))]"

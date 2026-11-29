@@ -408,7 +408,7 @@ export default function ControlBatchDetail() {
           isOpen={createSpecimenModalOpen}
           onClose={() => setCreateSpecimenModalOpen(false)}
           title="Add Specimen"
-          size="xl"
+          size="lg"
           overlayClassName="blood-controls-modal-overlay"
           backdropClassName="fixed inset-0 bg-black/50 backdrop-blur-sm"
           panelClassName="blood-controls-modal-panel max-h-[90vh] overflow-y-auto"

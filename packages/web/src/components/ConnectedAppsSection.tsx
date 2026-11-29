@@ -192,7 +192,6 @@ export default function ConnectedAppsSection({ origin }: ConnectedAppsSectionPro
           isOpen
           onClose={closeDisconnectModal}
           closeDisabled={disconnectMutation.isPending}
-          layout="centered"
           showCloseButton={false}
           backdropClassName="fixed inset-0 bg-black/50 backdrop-blur-sm"
           panelClassName="bg-app-card p-6 max-w-md w-full mx-4 rounded-lg border border-app-border shadow-xl"

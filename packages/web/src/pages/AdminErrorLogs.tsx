@@ -399,7 +399,6 @@ export default function AdminErrorLogs() {
             setShowDetailModal(false)
             setSelectedLog(null)
           }}
-          layout="centered"
           showCloseButton={false}
           backdropClassName="fixed inset-0 bg-black/50 backdrop-blur-sm admin-modal-overlay"
           panelClassName="admin-card max-w-4xl w-full max-h-[90vh] overflow-hidden flex flex-col border border-[rgb(var(--app-border))]"
@@ -557,7 +556,6 @@ export default function AdminErrorLogs() {
       <Modal
         isOpen={showCleanupModal}
         onClose={() => setShowCleanupModal(false)}
-        layout="centered"
         showCloseButton={false}
         backdropClassName="fixed inset-0 bg-black/50 backdrop-blur-sm admin-modal-overlay"
         panelClassName="admin-card max-w-md w-full border border-[rgb(var(--app-border))]"

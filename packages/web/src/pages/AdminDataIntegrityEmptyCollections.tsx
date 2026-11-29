@@ -301,7 +301,6 @@ export default function AdminDataIntegrityEmptyCollections() {
       <Modal
         isOpen={showDeleteModal}
         onClose={handleCloseDeleteModal}
-        layout="centered"
         showCloseButton={false}
         backdropClassName="fixed inset-0 bg-black/50 backdrop-blur-sm admin-modal-overlay"
         panelClassName="admin-card max-w-md w-full border border-[rgb(var(--app-border))]"

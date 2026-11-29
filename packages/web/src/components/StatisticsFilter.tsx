@@ -273,8 +273,7 @@ export default function StatisticsFilter({ filters, onChange, onSubmit, isLoadin
                 isOpen={studyPickerOpen}
                 onClose={() => setStudyPickerOpen(false)}
                 title="Select Study"
-                size="xl"
-                layout="centered"
+                size="lg"
                 contentClassName="p-6"
               >
                     <div className="mb-4">

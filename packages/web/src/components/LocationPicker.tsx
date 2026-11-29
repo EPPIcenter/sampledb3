@@ -286,8 +286,7 @@ export default function LocationPicker({ value, onChange, filterCollectionsOnly 
         isOpen={open}
         onClose={() => setOpen(false)}
         title="Select Location"
-        size="xl"
-        layout="centered"
+        size="lg"
         panelClassName="max-h-[90vh] flex flex-col border border-app-border"
         contentClassName="p-6 flex flex-col max-h-[90vh]"
       >

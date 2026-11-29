@@ -260,7 +260,7 @@ export default function SubjectDetail() {
           isOpen={createSpecimenModalOpen}
           onClose={() => setCreateSpecimenModalOpen(false)}
           title="Add Specimen"
-          size="xl"
+          size="lg"
           panelClassName="max-h-[90vh] overflow-y-auto"
         >
           <SpecimenForm

@@ -538,7 +538,6 @@ export default function CollectionDestinationPicker({
         onClose={() => setOpen(false)}
         title={labels.modalTitle}
         size="md"
-        layout="centered"
         panelClassName="max-h-[80vh] flex flex-col"
         contentClassName="p-6 flex flex-col max-h-[80vh]"
       >

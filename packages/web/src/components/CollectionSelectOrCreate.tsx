@@ -329,7 +329,6 @@ export default function CollectionSelectOrCreate({
         onClose={() => setModalOpen(false)}
         title="Create new collection"
         size="sm"
-        layout="centered"
         contentClassName="p-6"
       >
               <div className="space-y-4">
