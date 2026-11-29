@@ -13,9 +13,17 @@ export default function Login() {
   const [password, setPassword] = useState('')
   const [error, setError] = useState<string | null>(null)
 
-  // Get redirect path from location state, or default to dashboard
-  const state = location.state as { from?: { pathname?: string }; fromSetup?: boolean } | null
-  const from = state?.from?.pathname ?? '/'
+  // Get redirect path (including query string and hash) from location state, or default to dashboard
+  const state = location.state as {
+    from?: { pathname?: string; search?: string; hash?: string }
+    fromSetup?: boolean
+  } | null
+  const fromLocation = state?.from
+  const rawPathname = fromLocation?.pathname
+  const from =
+    rawPathname && rawPathname.startsWith('/') && !rawPathname.startsWith('//')
+      ? `${rawPathname}${fromLocation.search ?? ''}${fromLocation.hash ?? ''}`
+      : '/'
   const fromSetup = state?.fromSetup ?? false
 
   const handleSubmit = async (e: React.FormEvent) => {

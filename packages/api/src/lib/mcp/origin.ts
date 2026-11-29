@@ -1,6 +1,67 @@
 const DEFAULT_DEV_ORIGINS = ['http://localhost:5173', 'http://localhost:3000']
 
 /**
+ * Normalize and validate a configured public origin (e.g. `https://sampledb.example.com`).
+ * Accepts only `http:` or `https:` origins with no path (other than `/`), query, fragment,
+ * or embedded credentials. Returns null if unset or invalid.
+ */
+export function normalizePublicOrigin(raw: string | undefined): string | null {
+  const trimmed = raw?.trim()
+  if (!trimmed) return null
+  try {
+    const parsed = new URL(trimmed)
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null
+    if (parsed.username !== '' || parsed.password !== '') return null
+    if (parsed.search !== '' || parsed.hash !== '') return null
+    if (parsed.pathname !== '/') return null
+    return parsed.origin
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Returns the explicitly configured `PUBLIC_ORIGIN` (normalized), or null if unset/invalid.
+ * Never reads request headers.
+ */
+export function getConfiguredPublicOrigin(): string | null {
+  return normalizePublicOrigin(process.env.PUBLIC_ORIGIN)
+}
+
+/**
+ * Resolve the instance's public origin from configuration, never from request headers.
+ * In production, `PUBLIC_ORIGIN` must be set explicitly (returns null if unset/invalid).
+ * Outside production, falls back to `http://localhost:<PORT || 3000>` when `PUBLIC_ORIGIN` is unset.
+ */
+export function getPublicOrigin(): string | null {
+  const raw = process.env.PUBLIC_ORIGIN
+  if (raw !== undefined && raw.trim() !== '') {
+    return normalizePublicOrigin(raw)
+  }
+  if (process.env.NODE_ENV === 'production') {
+    return null
+  }
+  const port = Number(process.env.PORT) || 3000
+  return `http://localhost:${port}`
+}
+
+/** Canonical MCP endpoint resource identifier (`<publicOrigin>/api/mcp`). */
+export function getMcpResourceUrl(publicOrigin: string): string {
+  return `${publicOrigin}/api/mcp`
+}
+
+/** Canonical RFC 9728 protected resource metadata URL (`<publicOrigin>/.well-known/oauth-protected-resource`). */
+export function getProtectedResourceMetadataUrl(publicOrigin: string): string {
+  return `${publicOrigin}/.well-known/oauth-protected-resource`
+}
+
+/** Build the MCP 401 `WWW-Authenticate` header pointing at the protected resource metadata document. */
+export function buildMcpWwwAuthenticateHeader(publicOrigin: string | null): string {
+  if (!publicOrigin) return 'Bearer'
+  return `Bearer resource_metadata="${getProtectedResourceMetadataUrl(publicOrigin)}"`
+}
+
+/**
  * Allowed browser origins for the API (CORS on regular routes, Origin validation on /api/mcp).
  */
 export function getAllowedOrigins(): string[] {

@@ -19,6 +19,7 @@ export type ApiModuleId =
   | 'settings'
   | 'auth'
   | 'connected-apps'
+  | 'oauth'
   | 'admin'
   | 'qpcr'
   | 'error-logs'
@@ -42,6 +43,7 @@ export const API_MODULE_IDS: ApiModuleId[] = [
   'settings',
   'auth',
   'connected-apps',
+  'oauth',
   'admin',
   'qpcr',
   'error-logs',
@@ -78,6 +80,7 @@ export const API_KEY_TO_MODULE: Record<string, ApiModuleId> = {
   setupApi: 'settings',
   authApi: 'auth',
   connectedAppsApi: 'connected-apps',
+  oauthApi: 'oauth',
   adminApi: 'admin',
   qpcrExperimentsApi: 'qpcr',
   errorLogsApi: 'error-logs',
@@ -117,6 +120,7 @@ const MODULE_API_KEYS: Record<ApiModuleId, string[]> = {
   ],
   auth: ['authApi'],
   'connected-apps': ['connectedAppsApi'],
+  oauth: ['oauthApi'],
   admin: ['adminApi'],
   qpcr: ['qpcrExperimentsApi'],
   'error-logs': ['errorLogsApi'],

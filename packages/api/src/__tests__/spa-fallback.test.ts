@@ -21,8 +21,17 @@ describe('shouldServeSpaFallback', () => {
     expect(shouldServeSpaFallback('/assets/chunk-abc')).toBe(false)
   })
 
+  it('treats /.well-known/* and /api/* as non-SPA', () => {
+    expect(shouldServeSpaFallback('/.well-known/oauth-protected-resource')).toBe(false)
+    expect(shouldServeSpaFallback('/.well-known/oauth-protected-resource/api/mcp')).toBe(false)
+    expect(shouldServeSpaFallback('/.well-known/oauth-authorization-server')).toBe(false)
+    expect(shouldServeSpaFallback('/api/oauth/register')).toBe(false)
+    expect(shouldServeSpaFallback('/api')).toBe(false)
+  })
+
   it('treats client routes as SPA', () => {
     expect(shouldServeSpaFallback('/locations/123')).toBe(true)
+    expect(shouldServeSpaFallback('/oauth/authorize')).toBe(true)
     expect(shouldServeSpaFallback('/')).toBe(true)
   })
 })
