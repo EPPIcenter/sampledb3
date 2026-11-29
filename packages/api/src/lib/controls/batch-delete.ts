@@ -102,7 +102,7 @@ export async function deleteSpecimenFromBatch(
 
   await assertNotUsedInQpcr(database, { containerIds, specimenIds: [specimenId] }, 'this specimen')
 
-  database.transaction((tx) => {
+  await withWriteTransaction(database, async (tx) => {
     if (containerIds.length > 0) {
       for (const cId of containerIds) {
         tx.delete(storageContainerTag).where(eq(storageContainerTag.storageContainerId, cId)).run()

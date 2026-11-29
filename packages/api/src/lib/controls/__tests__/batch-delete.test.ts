@@ -165,4 +165,27 @@ describe('batch-delete', () => {
     expect(await testDb.select().from(containerDerivation).all()).toHaveLength(0)
     expect(await testDb.select().from(controlBatch).where(eq(controlBatch.id, batch.id)).get()).toBeUndefined()
   })
+
+  it('deleteSpecimenFromBatch rolls back container deletions when deleting the specimen fails partway', async () => {
+    const { batch, spec, container } = await seedBloodBatchWithContainer()
+
+    // Fail on the final delete (specimen) after micronix_tube and storage_container were deleted.
+    sqlite.exec(`
+      CREATE TRIGGER fail_specimen_delete BEFORE DELETE ON specimen
+      WHEN OLD.id = ${spec.id}
+      BEGIN SELECT RAISE(ABORT, 'simulated specimen delete failure'); END
+    `)
+
+    await expect(deleteSpecimenFromBatch(testDb, batch.id, spec.id)).rejects.toThrow(
+      'simulated specimen delete failure',
+    )
+
+    expect(sqlite.inTransaction).toBe(false)
+    expect(await testDb.select().from(micronixTube).where(eq(micronixTube.id, container.id)).get()).toBeDefined()
+    expect(
+      await testDb.select().from(storageContainer).where(eq(storageContainer.id, container.id)).get(),
+    ).toBeDefined()
+    expect(await testDb.select().from(specimen).where(eq(specimen.id, spec.id)).get()).toBeDefined()
+    expect(await testDb.select().from(controlBatch).where(eq(controlBatch.id, batch.id)).get()).toBeDefined()
+  })
 })
