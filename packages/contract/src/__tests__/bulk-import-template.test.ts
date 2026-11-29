@@ -519,6 +519,7 @@ describe('mapBulkImportTemplateCsv — container types and collections', () => {
       'subject_name,specimen_type_name,plate_name,collection_barcode,barcode,position',
       'Sub1,Serum,Plate-New,,MT-1,A01',
       'Sub2,Serum,Plate-New,PB-999,MT-2,A02',
+      'Sub3,Serum,Plate-New,PB-999,MT-3,A03',
     ].join('\n')
 
     const okResult = mapBulkImportTemplateCsv(validCsv, {
@@ -555,6 +556,17 @@ describe('mapBulkImportTemplateCsv — container types and collections', () => {
           name: 'Plate-New',
           barcode: 'PB-999',
           position: 'A02',
+          locationId: 5,
+        },
+      },
+      {
+        containerType: 'micronix_tube',
+        barcode: 'MT-3',
+        collection: {
+          type: 'micronix_plate',
+          name: 'Plate-New',
+          barcode: 'PB-999',
+          position: 'A03',
           locationId: 5,
         },
       },
@@ -608,6 +620,30 @@ describe('mapBulkImportTemplateCsv — container types and collections', () => {
         barcode: 'PB-99',
         position: 'A01',
         locationId: 0,
+      },
+    })
+
+    const cryovialCsv =
+      'subject_name,specimen_type_name,box_name,position\nSub1,T,Pl1,A01'
+    const cryovial = mapBulkImportTemplateCsv(cryovialCsv, {
+      containerType: 'cryovial_tube',
+      defaultStudyShortCode: 'S',
+      collections: [
+        { type: 'micronix_plate', name: 'Pl1', locationId: 0, barcode: 'PB-WRONG' },
+        { type: 'cryovial_box', name: 'Pl1', locationId: 20, barcode: '  CB-1  ' },
+      ],
+    })
+    expect(cryovial.ok).toBe(true)
+    if (!cryovial.ok) return
+
+    expect(cryovial.validateRequest.subjects[0]!.specimens[0]!.container).toEqual({
+      containerType: 'cryovial_tube',
+      collection: {
+        type: 'cryovial_box',
+        name: 'Pl1',
+        barcode: 'CB-1',
+        position: 'A01',
+        locationId: 20,
       },
     })
 
@@ -677,6 +713,14 @@ describe('mapBulkImportTemplateCsv — container types and collections', () => {
       type: 'micronix_plate',
       name: 'PLATE-001',
     })
+    expect(getBulkImportRowCollectionRef({ plate_name: '' }, 'micronix_tube')).toBeUndefined()
+    expect(
+      getBulkImportRowCollectionRef({ collection_name: 'LegacyOnly' }, 'micronix_tube'),
+    ).toBeUndefined()
+    expect(getBulkImportRowCollectionRef({ box_name: 'BOX-1' }, 'cryovial_tube')).toEqual({
+      type: 'cryovial_box',
+      name: 'BOX-1',
+    })
     expect(getBulkImportRowCollectionRef({ collection_barcode: 'my box' }, 'cryovial_tube')).toEqual({
       type: 'cryovial_box',
       barcode: 'my box',
@@ -687,7 +731,11 @@ describe('mapBulkImportTemplateCsv — container types and collections', () => {
         'static_well',
       ),
     ).toEqual({ type: 'micronix_plate', name: 'Plate A', barcode: 'PB-1' })
-    expect(getBulkImportRowCollectionRef({ bag_name: 'Bag-A' }, 'paper')).toEqual({
+    expect(getBulkImportRowCollectionRef({ box_name: 'Box-A', bag_name: '' }, 'paper')).toEqual({
+      type: 'box',
+      name: 'Box-A',
+    })
+    expect(getBulkImportRowCollectionRef({ box_name: '', bag_name: 'Bag-A' }, 'paper')).toEqual({
       type: 'bag',
       name: 'Bag-A',
     })

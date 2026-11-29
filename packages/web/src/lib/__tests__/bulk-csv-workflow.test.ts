@@ -129,4 +129,81 @@ describe('bulk-csv-workflow', () => {
       { fileRows: [4], error: 'container.barcode: Required' },
     ])
   })
+
+  it('sends nested collection locationId (including root 0), wizard collectionBarcode, and original file order for specimens imports', async () => {
+    vi.mocked(specimensApi.validateBulk).mockResolvedValue({ valid: true, errors: [] })
+    const ctx: BulkCsvWorkflowContext = {
+      importType: 'specimens',
+      containerType: 'micronix_tube',
+      missingCollections: [
+        { name: 'P-ROOT', locationId: 0, collectionBarcode: '  PB-99  ' },
+        { name: 'P-SHELF', locationId: 5 },
+      ],
+      atomicMode: 'full_file',
+    }
+    // Non-adjacent rows for S1 verify file order is restored when flattening grouped subjects
+    const csv = [
+      'study_short_code,subject_name,specimen_type_name,plate_name,barcode,position',
+      'ST1,S1,Blood,P-ROOT,B1,A01',
+      'ST1,S2,Plasma,P-SHELF,B2,A02',
+      'ST1,S1,Serum,P-ROOT,B3,A03',
+    ].join('\n')
+
+    const errors = await runBulkCsvServerValidation(csv, ctx)
+    expect(errors).toEqual([])
+    expect(specimensApi.validateBulk).toHaveBeenCalledWith({
+      specimens: [
+        {
+          sourceType: 'subject',
+          studyShortCode: 'ST1',
+          subjectName: 'S1',
+          specimenTypeName: 'Blood',
+          container: {
+            containerType: 'micronix_tube',
+            barcode: 'B1',
+            collection: {
+              type: 'micronix_plate',
+              name: 'P-ROOT',
+              barcode: 'PB-99',
+              position: 'A01',
+              locationId: 0,
+            },
+          },
+        },
+        {
+          sourceType: 'subject',
+          studyShortCode: 'ST1',
+          subjectName: 'S2',
+          specimenTypeName: 'Plasma',
+          container: {
+            containerType: 'micronix_tube',
+            barcode: 'B2',
+            collection: {
+              type: 'micronix_plate',
+              name: 'P-SHELF',
+              position: 'A02',
+              locationId: 5,
+            },
+          },
+        },
+        {
+          sourceType: 'subject',
+          studyShortCode: 'ST1',
+          subjectName: 'S1',
+          specimenTypeName: 'Serum',
+          container: {
+            containerType: 'micronix_tube',
+            barcode: 'B3',
+            collection: {
+              type: 'micronix_plate',
+              name: 'P-ROOT',
+              barcode: 'PB-99',
+              position: 'A03',
+              locationId: 0,
+            },
+          },
+        },
+      ],
+    })
+  })
 })
