@@ -37,6 +37,7 @@ The API serves the frontend and uses SPA fallback: reloading or opening subpages
 | `PORT` | `3000` | Host port to expose. Use when 3000 is already in use. |
 | `DATABASE_PATH` | `/data/sampledb.sqlite` | Path to SQLite inside the container. Must match the mount path. |
 | `ALLOWED_ORIGINS` | `http://localhost:3000` | **Required in production.** Comma-separated CORS origins (e.g. `https://your-domain.com`). If unset, CORS rejects all cross-origin requests. |
+| `PUBLIC_ORIGIN` | `http://localhost:<PORT>` (dev); unset in prod | **Required in production to enable Connected apps.** The public origin where users and MCP clients reach SampleDB (scheme + host + optional port, no path, e.g. `https://sampledb.example.com`). Used for OAuth metadata documents and `WWW-Authenticate` headers; SampleDB never reads the origin from request headers. In production, the Connected apps setting cannot be turned on until `PUBLIC_ORIGIN` is set. |
 | `TRUST_PROXY` | `true` (compose, fly.toml); `false` otherwise | Rate limiting (login, registration, imports) keys on the last `X-Forwarded-For` hop, which your reverse proxy appends. Set to `false` only if clients reach SampleDB directly; then the socket address is used and forwarded headers are ignored. |
 | `ERROR_LOG_ENABLED` | `true` | Enable error logging to the database. Set to `false` or `0` to disable. If disabled, a startup warning is logged. |
 | `ERROR_LOG_LEVEL` | `error` | Minimum level: `info`, `warning`, `error`. |
@@ -51,6 +52,21 @@ The database lives at `$HOST_DATA_DIR/sampledb.sqlite` on the host, so your back
 **Upgrades and schema migrations:** when a new image starts on a database with an older schema, it first copies the database next to it (for example `$HOST_DATA_DIR/sampledb.sqlite.pre-v11-20261101T143005123Z.bak`), then migrates. If the copy can't be written, the app stops without migrating. Copies are not deleted automatically; see [Copy before schema migrations](/docs/guides/advanced/backup-and-restore/#copy-before-schema-migrations) for when to remove them.
 
 For existing databases created before the error-logging feature, the `error_logs` table is created automatically on startup when missing. No manual migration is needed.
+
+### Reverse proxy and Connected apps
+
+If you turn on **Connected apps** (MCP endpoint with browser sign-in), set `PUBLIC_ORIGIN` to the external URL of your instance (for example `https://sampledb.example.com`). SampleDB publishes OAuth 2.1 discovery metadata using `PUBLIC_ORIGIN` and never trusts `Host` or `X-Forwarded-*` headers for it.
+
+Your reverse proxy must forward these paths to the SampleDB container without intercepting or rewriting them:
+
+- `/.well-known/oauth-protected-resource`
+- `/.well-known/oauth-protected-resource/api/mcp`
+- `/.well-known/oauth-authorization-server`
+- `/api/mcp`
+- `/api/oauth/*` (client registration, approval API, and token exchange)
+- `/oauth/authorize` (the browser approval page)
+
+A catch-all reverse proxy (for example Caddy's `reverse_proxy 127.0.0.1:3000`) forwards all of these automatically. If your proxy has a dedicated `/.well-known/` rule—for instance to serve ACME HTTP-01 challenges—scope that rule to `/.well-known/acme-challenge/` so the OAuth well-known paths still reach SampleDB.
 
 ### Seeding a demo database (Docker)
 
