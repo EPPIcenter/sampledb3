@@ -73,6 +73,17 @@ export {
   type ParsedBulkImportRow,
 } from './bulk-import-template'
 export {
+  BULK_IMPORT_CONTAINER_TYPES,
+  BULK_IMPORT_EXAMPLE_CSVS,
+  BULK_IMPORT_STORAGE_RULES,
+  describeBulkImportFormat,
+  type BulkImportCollectionFormat,
+  type BulkImportContainerFormatDescription,
+  type BulkImportCsvConventions,
+  type BulkImportFormatDescription,
+  type BulkImportStorageRules,
+} from './bulk-import-format'
+export {
   BULK_IMPORT_NEW_SUBJECTS_CAP,
   BULK_IMPORT_PROBLEM_KINDS,
   bulkImportColumnNameSchema,
