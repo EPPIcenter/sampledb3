@@ -27,6 +27,12 @@ export interface McpConnectionContext {
     version: string
     buildId: string
   }
+  /** Configured public origin for building transfer links, or null if unset in production. */
+  publicOrigin: string | null
+  /** Directory holding staged transfer files beside the operational database file. */
+  stagingDir: string
+  /** Current clock (injectable for deterministic expiry tests). */
+  now: () => Date
 }
 
 export interface McpToolDefinition<

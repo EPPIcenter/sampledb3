@@ -9,11 +9,26 @@ export interface SpecimensCsvFilters {
   sourceType?: 'subject' | 'control'
 }
 
-export async function exportSpecimensCsv(
+export const SPECIMENS_CSV_COLUMNS = [
+  'id',
+  'subject_id',
+  'control_batch_id',
+  'specimen_type',
+  'collection_date',
+  'created',
+]
+
+export interface SpecimensCsvExportResult {
+  csv: string
+  rowCount: number
+  columns: string[]
+}
+
+export async function runSpecimensCsvExport(
   database: Database,
   filters: SpecimensCsvFilters,
-  csvOptions: CSVExportOptions
-): Promise<string> {
+  csvOptions: CSVExportOptions,
+): Promise<SpecimensCsvExportResult> {
   let query = database
     .select({
       id: specimen.id,
@@ -42,11 +57,11 @@ export async function exportSpecimensCsv(
       .get()
 
     if (!studyRecord) {
-      return formatSimpleCSV(
-        ['id', 'subject_id', 'control_batch_id', 'specimen_type', 'collection_date', 'created'],
-        [],
-        csvOptions,
-      )
+      return {
+        csv: formatSimpleCSV(SPECIMENS_CSV_COLUMNS, [], csvOptions),
+        rowCount: 0,
+        columns: [...SPECIMENS_CSV_COLUMNS],
+      }
     }
 
     const subjects = await database
@@ -56,11 +71,11 @@ export async function exportSpecimensCsv(
 
     const subjectIds = subjects.map((s) => s.id)
     if (subjectIds.length === 0) {
-      return formatSimpleCSV(
-        ['id', 'subject_id', 'control_batch_id', 'specimen_type', 'collection_date', 'created'],
-        [],
-        csvOptions,
-      )
+      return {
+        csv: formatSimpleCSV(SPECIMENS_CSV_COLUMNS, [], csvOptions),
+        rowCount: 0,
+        columns: [...SPECIMENS_CSV_COLUMNS],
+      }
     }
 
     if (subjectIds.length === 1) {
@@ -76,7 +91,6 @@ export async function exportSpecimensCsv(
 
   const specimens = await query
 
-  const headers = ['id', 'subject_id', 'control_batch_id', 'specimen_type', 'collection_date', 'created']
   const rows = specimens.map((s) => [
     s.id,
     s.studySubjectId || '',
@@ -86,5 +100,18 @@ export async function exportSpecimensCsv(
     s.created,
   ])
 
-  return formatSimpleCSV(headers, rows, csvOptions)
+  return {
+    csv: formatSimpleCSV(SPECIMENS_CSV_COLUMNS, rows, csvOptions),
+    rowCount: rows.length,
+    columns: [...SPECIMENS_CSV_COLUMNS],
+  }
+}
+
+export async function exportSpecimensCsv(
+  database: Database,
+  filters: SpecimensCsvFilters,
+  csvOptions: CSVExportOptions
+): Promise<string> {
+  const result = await runSpecimensCsvExport(database, filters, csvOptions)
+  return result.csv
 }

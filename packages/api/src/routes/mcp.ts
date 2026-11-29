@@ -19,6 +19,7 @@ import {
 import { getDefaultMcpTools, registerMcpToolsForConnection } from '../lib/mcp/tools'
 import type { McpConnectionContext, McpToolDefinition } from '../lib/mcp/types'
 import { isConnectedAppsEnabled } from '../lib/settings'
+import { resolveTransferStagingDir } from '../lib/transfers/transfer-service'
 import { rateLimit } from '../middleware/rate-limit'
 
 const API_VERSION = '1.1.0'
@@ -37,8 +38,10 @@ export interface CreateMcpRoutesOptions {
   now?: () => Date
   /** Display name of this SampleDB instance (defaults to INSTANCE_NAME env or 'SampleDB'). */
   instanceName?: string
-  /** Configured public origin for WWW-Authenticate resource_metadata (defaults to getPublicOrigin()). */
+  /** Configured public origin for WWW-Authenticate resource_metadata and transfer links (defaults to getPublicOrigin()). */
   publicOrigin?: string | (() => string | null)
+  /** Directory where staged transfer files are stored (defaults to `<db dir>/transfers`). */
+  stagingDir?: string
 }
 
 function resolveInstanceName(explicit?: string): string {
@@ -64,6 +67,7 @@ export function createMcpRoutes(database: Database, options: CreateMcpRoutesOpti
       : explicitPublicOrigin !== undefined
         ? () => normalizePublicOrigin(explicitPublicOrigin)
         : getPublicOrigin
+  const stagingDir = options.stagingDir ?? resolveTransferStagingDir()
 
   const registeredTools: readonly McpToolDefinition[] = [
     ...(options.tools ?? getDefaultMcpTools()),
@@ -98,7 +102,8 @@ export function createMcpRoutes(database: Database, options: CreateMcpRoutesOpti
       }
 
       // 4. Authenticate Connected app bearer access token (accepted on /api/mcp only).
-      const wwwAuthenticate = buildMcpWwwAuthenticateHeader(resolvePublicOrigin())
+      const publicOrigin = resolvePublicOrigin()
+      const wwwAuthenticate = buildMcpWwwAuthenticateHeader(publicOrigin)
       const token = extractBearerToken(c.req.header('authorization'))
       if (!token) {
         c.header('WWW-Authenticate', wwwAuthenticate)
@@ -142,6 +147,9 @@ export function createMcpRoutes(database: Database, options: CreateMcpRoutesOpti
         effectiveRole: auth.effectiveRole,
         canWrite: auth.canWrite,
         instance,
+        publicOrigin,
+        stagingDir,
+        now: getNow,
       }
 
       const server = new McpServer(

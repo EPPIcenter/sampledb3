@@ -1,4 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { Hono } from 'hono'
 import { nanoid } from 'nanoid'
 import { Client } from '@modelcontextprotocol/client'
@@ -12,6 +15,7 @@ import { setConnectedAppsSettings } from '../../lib/settings'
 import { omitOnWireMiddleware } from '../../middleware/omit-on-wire'
 import { requestContextMiddleware } from '../../middleware/request-context'
 import { createMcpRoutes, type CreateMcpRoutesOptions } from '../../routes/mcp'
+import { createTransferRoutes } from '../../routes/transfers'
 import {
   createTestUser,
   setupPasswordRequirements,
@@ -159,6 +163,7 @@ export interface McpTestContext {
   db: Database
   sqlite: SQLiteDatabase
   app: Hono
+  stagingDir: string
   user: User
   connection: TestConnectedApp
   client: Client
@@ -198,6 +203,10 @@ export async function setupMcpTest(options: SetupMcpTestOptions = {}): Promise<M
 
   await options.seed?.({ db, sqlite, user })
 
+  const ownsStagingDir = options.mcpOptions?.stagingDir === undefined
+  const stagingDir =
+    options.mcpOptions?.stagingDir ?? mkdtempSync(join(tmpdir(), 'sampledb-mcp-transfers-'))
+
   const app = new Hono()
   app.use('*', async (c, next) => {
     setRequestDatabase(c, db)
@@ -206,7 +215,8 @@ export async function setupMcpTest(options: SetupMcpTestOptions = {}): Promise<M
   app.use('*', requestContextMiddleware())
   app.use('*', omitOnWireMiddleware)
   app.onError((err, c) => handleRouteError(err, c))
-  app.route('/api/mcp', createMcpRoutes(db, options.mcpOptions))
+  app.route('/api/mcp', createMcpRoutes(db, { ...options.mcpOptions, stagingDir }))
+  app.route('/api/transfers', createTransferRoutes(db, { stagingDir, now: options.mcpOptions?.now }))
   options.mount?.(app, { db, sqlite })
 
   const connection = await createTestConnectedApp(db, { userId: user.id })
@@ -247,12 +257,16 @@ export async function setupMcpTest(options: SetupMcpTestOptions = {}): Promise<M
       await entry.client.close().catch(() => {})
     }
     cleanupTestDatabase(sqlite)
+    if (ownsStagingDir) {
+      rmSync(stagingDir, { recursive: true, force: true })
+    }
   }
 
   return {
     db,
     sqlite,
     app,
+    stagingDir,
     user,
     connection,
     client,

@@ -37,7 +37,8 @@ The API serves the frontend and uses SPA fallback: reloading or opening subpages
 | `PORT` | `3000` | Host port to expose. Use when 3000 is already in use. |
 | `DATABASE_PATH` | `/data/sampledb.sqlite` | Path to SQLite inside the container. Must match the mount path. |
 | `ALLOWED_ORIGINS` | `http://localhost:3000` | **Required in production.** Comma-separated CORS origins (e.g. `https://your-domain.com`). If unset, CORS rejects all cross-origin requests. |
-| `PUBLIC_ORIGIN` | `http://localhost:<PORT>` (dev); unset in prod | **Required in production to enable Connected apps.** The public origin where users and MCP clients reach SampleDB (scheme + host + optional port, no path, e.g. `https://sampledb.example.com`). Used for OAuth metadata documents and `WWW-Authenticate` headers; SampleDB never reads the origin from request headers. In production, the Connected apps setting cannot be turned on until `PUBLIC_ORIGIN` is set. |
+| `PUBLIC_ORIGIN` | `http://localhost:<PORT>` (dev); unset in prod | **Required in production to enable Connected apps.** The public origin where users and MCP clients reach SampleDB (scheme + host + optional port, no path, e.g. `https://sampledb.example.com`). Used for OAuth metadata documents, `WWW-Authenticate` headers, and transfer links; SampleDB never reads the origin from request headers. In production, the Connected apps setting cannot be turned on until `PUBLIC_ORIGIN` is set. |
+| `TRANSFER_STAGING_DIR` | `<dirname(DATABASE_PATH)>/transfers` (e.g. `/data/transfers`) | Directory on disk where short-lived Connected apps transfer files (export downloads and uploads) are staged. Files are never stored inside SQLite and are deleted automatically when they expire. |
 | `TRUST_PROXY` | `true` (compose, fly.toml); `false` otherwise | Rate limiting (login, registration, imports) keys on the last `X-Forwarded-For` hop, which your reverse proxy appends. Set to `false` only if clients reach SampleDB directly; then the socket address is used and forwarded headers are ignored. |
 | `ERROR_LOG_ENABLED` | `true` | Enable error logging to the database. Set to `false` or `0` to disable. If disabled, a startup warning is logged. |
 | `ERROR_LOG_LEVEL` | `error` | Minimum level: `info`, `warning`, `error`. |
@@ -63,10 +64,19 @@ Your reverse proxy must forward these paths to the SampleDB container without in
 - `/.well-known/oauth-protected-resource/api/mcp`
 - `/.well-known/oauth-authorization-server`
 - `/api/mcp`
+- `/api/transfers/*` (short-lived single-file export download and upload transfer links)
 - `/api/oauth/*` (client registration, approval API, and token exchange)
 - `/oauth/authorize` (the browser approval page)
 
 A catch-all reverse proxy (for example Caddy's `reverse_proxy 127.0.0.1:3000`) forwards all of these automatically. If your proxy has a dedicated `/.well-known/` rule—for instance to serve ACME HTTP-01 challenges—scope that rule to `/.well-known/acme-challenge/` so the OAuth well-known paths still reach SampleDB.
+
+### Transfer staging directory
+
+When **Connected apps** is enabled, bulk files (exported CSV, XLSX, and JSON files, and uploaded filter/import files) are written to a staging directory on disk beside the SQLite database rather than stored in the database:
+
+- **Default location:** `<database directory>/transfers` — for example `/data/transfers` inside the container (`$HOST_DATA_DIR/transfers` on the host with Docker Compose, or `/data/transfers` on a fly.io volume). Override with `TRANSFER_STAGING_DIR` if you want transient files on a separate mount or tmpfs.
+- **Retention and cleanup:** Export download links expire after **10 minutes** and staged files are deleted automatically when they expire—on a 5-minute background timer, at server startup (including any orphaned files left after an unclean stop), and immediately if an expired link is requested.
+- **Permissions and backups:** The SampleDB process must be able to create and write to the staging directory (created automatically on first transfer). Because `ops/backup/backup-db-restic.sh` backs up only `sampledb.sqlite`, staged transfer files are excluded automatically; if you back up the entire `$HOST_DATA_DIR` directory, you can exclude `transfers/`.
 
 ### Seeding a demo database (Docker)
 

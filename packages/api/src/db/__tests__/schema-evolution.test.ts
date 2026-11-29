@@ -799,6 +799,41 @@ describe('schema evolution', () => {
     sqlite.close()
   })
 
+  it('migration 014 creates empty transfers table with token_hash unique index and lookup indexes', () => {
+    const sqlite = new Database(testDbPath)
+    sqlite.exec('CREATE TABLE schema_version (version INTEGER NOT NULL)')
+    sqlite.exec('INSERT INTO schema_version (version) VALUES (13)')
+    createTablesForLaterMigrations(sqlite)
+    // Migration 013 tables exist on a v13 database (transfers references connected_apps)
+    const m13 = listNumberedMigrations().find((m) => m.version === 13)!
+    runSqlMigration(sqlite, 13, m13.path)
+
+    evolveOperationalSchema(sqlite)
+
+    expect(getRecordedSchemaVersion(sqlite)).toBe(CURRENT_SCHEMA_VERSION)
+    expect(CURRENT_SCHEMA_VERSION).toBeGreaterThanOrEqual(14)
+
+    const table = sqlite
+      .prepare(`SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'transfers'`)
+      .get() as { name: string } | null
+    expect(table?.name).toBe('transfers')
+
+    const count = sqlite.prepare('SELECT COUNT(*) AS n FROM transfers').get() as { n: number }
+    expect(count.n).toBe(0)
+
+    const indexes = sqlite
+      .prepare(`SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'transfers' ORDER BY name`)
+      .all() as Array<{ name: string }>
+    expect(indexes.map((i) => i.name)).toContain('transfers_token_hash_idx')
+    expect(indexes.map((i) => i.name)).toContain('transfers_expires_at_idx')
+
+    const migration = listNumberedMigrations().find((m) => m.version === 14)
+    expect(migration).toBeDefined()
+    // Re-running migration 014 must be a safe no-op
+    runSqlMigration(sqlite, 14, migration!.path)
+    sqlite.close()
+  })
+
   it('fail-hard: invalid migration leaves schema_version unchanged', () => {
     const sqlite = new Database(testDbPath)
     sqlite.exec('CREATE TABLE schema_version (version INTEGER NOT NULL)')

@@ -662,3 +662,31 @@ export const connectedApps = sqliteTable('connected_apps', {
   userIdIdx: index('connected_apps_user_id_idx').on(table.userId),
   clientIdIdx: index('connected_apps_client_id_idx').on(table.clientId),
 }))
+
+// Short-lived single-file transfer links for MCP export downloads (#153) and uploads (#154, #156).
+// Raw transfer tokens (>= 256 bits) are stored only as SHA-256 hex hashes; file bytes live in the
+// staging directory beside the database file, never in SQLite.
+export const transfers = sqliteTable('transfers', {
+  id: text('id').primaryKey(),
+  tokenHash: text('token_hash').notNull(),
+  direction: text('direction').notNull(),
+  purpose: text('purpose').notNull(),
+  userId: integer('user_id').notNull().references(() => users.id),
+  connectedAppId: text('connected_app_id').notNull().references(() => connectedApps.id),
+  fileName: text('file_name').notNull(),
+  contentType: text('content_type').notNull(),
+  storageKey: text('storage_key').notNull(),
+  sizeBytes: integer('size_bytes'),
+  contentSha256: text('content_sha256'),
+  validatedContentSha256: text('validated_content_sha256'),
+  metadata: text('metadata', { mode: 'json' }).$type<Record<string, unknown> | null>(),
+  expiresAt: integer('expires_at').notNull(),
+  uploadedAt: text('uploaded_at'),
+  consumedAt: text('consumed_at'),
+  createdAt: text('created_at').notNull().default(sql`current_timestamp`),
+}, (table) => ({
+  tokenHashIdx: uniqueIndex('transfers_token_hash_idx').on(table.tokenHash),
+  expiresAtIdx: index('transfers_expires_at_idx').on(table.expiresAt),
+  userIdIdx: index('transfers_user_id_idx').on(table.userId),
+  connectedAppIdIdx: index('transfers_connected_app_id_idx').on(table.connectedAppId),
+}))

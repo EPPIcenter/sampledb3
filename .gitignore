@@ -19,6 +19,7 @@ build/
 *.sqlite.old-*
 backup_dbs/
 litestream-replicas/
+/transfers/
 
 # Python
 __pycache__/

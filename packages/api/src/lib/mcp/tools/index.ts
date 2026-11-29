@@ -5,6 +5,9 @@ import type { McpConnectionContext, McpToolDefinition } from '../types'
 import { countContainersTool } from './count-containers'
 import { createLocationTool } from './create-location'
 import { describeImportFormatTool } from './describe-import-format'
+import { exportContainersTool } from './export-containers'
+import { exportInventoryTool } from './export-inventory'
+import { exportSpecimensTool } from './export-specimens'
 import { findCollectionsTool } from './find-collections'
 import { listExportColumnsTool } from './list-export-columns'
 import { listLocationsTool } from './list-locations'
@@ -16,7 +19,7 @@ import { whoamiTool } from './whoami'
 
 /**
  * Default tools registered on the SampleDB MCP endpoint.
- * Later tickets add export, import, and location tools here.
+ * Later tickets add upload and import tools here.
  */
 export function getDefaultMcpTools(): readonly McpToolDefinition[] {
   return [
@@ -29,6 +32,9 @@ export function getDefaultMcpTools(): readonly McpToolDefinition[] {
     listExportColumnsTool,
     countContainersTool,
     previewContainersTool,
+    exportContainersTool,
+    exportSpecimensTool,
+    exportInventoryTool,
     describeImportFormatTool,
     createLocationTool,
   ]

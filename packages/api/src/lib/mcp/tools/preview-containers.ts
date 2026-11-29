@@ -39,7 +39,7 @@ export const previewContainersInputSchema = z.object({
     ),
 })
 
-const previewRowSchema = z.record(z.string(), z.union([z.string(), z.number()]))
+export const previewRowSchema = z.record(z.string(), z.union([z.string(), z.number()]))
 
 export const previewContainersOutputSchema = z.object({
   count: z.number(),
@@ -55,7 +55,7 @@ export const previewContainersOutputSchema = z.object({
  * Strip unset (`undefined` / `null`) properties from preview rows so `/api/mcp` wire JSON
  * matches `structuredContent` and `outputSchema` without `omitOnWireMiddleware` drift (ADR 0005).
  */
-function toWirePreviewRow(
+export function toWirePreviewRow(
   row: ContainerExportData,
   columns: readonly string[],
 ): Record<string, string | number> {

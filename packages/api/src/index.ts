@@ -40,8 +40,14 @@ import { createDataAuditRoutes } from './routes/data-audit'
 import { createQpcrExperimentsRoutes } from './routes/qpcr-experiments'
 import { createMcpRoutes } from './routes/mcp'
 import { createOAuthRoutes, createOAuthWellKnownRoutes } from './routes/oauth'
+import { createTransferRoutes } from './routes/transfers'
 import { getAllowedOrigins, isMcpEndpointPath } from './lib/mcp/origin'
 import { pruneOAuthArtifacts } from './lib/oauth/oauth-service'
+import {
+  TRANSFER_CLEANUP_INTERVAL_MS,
+  pruneExpiredTransfers,
+  resolveTransferStagingDir,
+} from './lib/transfers/transfer-service'
 import { isConnectedAppsEnabled } from './lib/settings'
 import { logWarn } from './lib/observability'
 import { handleRouteError } from './lib/error-handler'
@@ -206,7 +212,9 @@ app.route('/api/units', createUnitsRoutes(db))
 app.route('/api/error-logs', createErrorLogsRoutes(db))
 app.route('/api/admin/data-audit', createDataAuditRoutes(db))
 app.route('/api/qpcr-experiments', createQpcrExperimentsRoutes(db))
-app.route('/api/mcp', createMcpRoutes(db))
+const transferStagingDir = resolveTransferStagingDir()
+app.route('/api/mcp', createMcpRoutes(db, { stagingDir: transferStagingDir }))
+app.route('/api/transfers', createTransferRoutes(db, { stagingDir: transferStagingDir }))
 app.route('/api/oauth', createOAuthRoutes(db))
 app.route('/.well-known', createOAuthWellKnownRoutes(db))
 
@@ -292,6 +300,22 @@ const runOAuthPrune = () => {
 runOAuthPrune()
 const oauthPruneTimer = setInterval(runOAuthPrune, 60 * 60 * 1000)
 oauthPruneTimer.unref()
+
+// Remove expired transfer links and staged files on startup (including crash orphans) and periodically
+const runTransferPrune = (isStartup: boolean) => {
+  pruneExpiredTransfers(db, transferStagingDir, {
+    minOrphanAgeMs: isStartup ? 0 : undefined,
+  }).catch((err: unknown) => {
+    logWarn(
+      'Failed to prune expired transfer files',
+      { component: 'transfer-prune' },
+      err instanceof Error ? err : new Error(String(err)),
+    )
+  })
+}
+runTransferPrune(true)
+const transferPruneTimer = setInterval(() => runTransferPrune(false), TRANSFER_CLEANUP_INTERVAL_MS)
+transferPruneTimer.unref()
 
 // @ts-expect-error - Bun global is available at runtime
 Bun.serve({

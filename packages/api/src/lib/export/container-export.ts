@@ -1,6 +1,7 @@
 import {
   addSubjectDates,
   DEFAULT_EXPORT_COLUMN_KEYS,
+  serializeCsv,
   subjectDateSelections,
   type ContainerExportData,
   type SubjectDateFilter,
@@ -613,6 +614,7 @@ async function executeContainerExportSelection(
 ): Promise<{
   containers: SelectedContainer[]
   summary: ContainerExportSelectionSummary
+  studyRecord?: StudyRecord
 }> {
   switch (selection.kind) {
     case 'study': {
@@ -623,6 +625,7 @@ async function executeContainerExportSelection(
       return {
         containers: selected.containers,
         summary: { kind: 'study', ...selected.summary },
+        studyRecord: selected.studyRecord,
       }
     }
     case 'subjects': {
@@ -698,6 +701,132 @@ export async function runContainerExportPreview(
     columns: columnKeys,
     rows,
     summary,
+  }
+}
+
+export interface ContainerExportFileResult {
+  format: ContainerExportFormat
+  rowCount: number
+  columns: string[]
+  previewRows: ContainerExportData[]
+  summary: ContainerExportSelectionSummary
+  fileName: string
+  contentType: string
+  content: Buffer
+}
+
+/**
+ * Run a full Container export for any of the three selection kinds, format it as CSV, XLSX,
+ * or JSON using the shared web/API formatters (including CSV UTF-8 BOM, CRLF, and formula
+ * neutralization), and return the file bytes alongside preview rows and Export summary.
+ */
+export async function runContainerExportFile(
+  database: Database,
+  params: {
+    selection: ContainerExportSelection
+    format: ContainerExportFormat
+    columns?: string[]
+    csvOptions?: CSVExportOptions
+    userId?: number | null
+    previewLimit?: number
+    now?: Date
+  },
+): Promise<ContainerExportFileResult> {
+  const {
+    selection,
+    format,
+    columns,
+    csvOptions,
+    userId,
+    previewLimit = 5,
+    now = new Date(),
+  } = params
+
+  const { containers, summary, studyRecord } = await executeContainerExportSelection(
+    database,
+    selection,
+  )
+  const enrichedData =
+    containers.length > 0 ? await enrichContainerData(database, containers) : []
+
+  const columnKeys =
+    enrichedData.length > 0
+      ? await resolveExportColumnKeys(database, enrichedData, columns, userId)
+      : columns && columns.length > 0
+        ? [...columns]
+        : (await getDefaultExportConfiguration(database, userId))?.columns ?? [
+            ...DEFAULT_EXPORT_COLUMN_KEYS,
+          ]
+
+  const previewRows =
+    previewLimit > 0
+      ? filterContainerExportColumns(enrichedData.slice(0, previewLimit), columnKeys)
+      : []
+
+  const timestamp = formatExportTimestamp(now)
+  const filenameBase =
+    selection.kind === 'study'
+      ? `study_${studyRecord?.shortCode ?? selection.studyCode}_export_${timestamp}`
+      : selection.kind === 'subjects'
+        ? `multi_study_export_${timestamp}`
+        : `barcode_export_${timestamp}`
+
+  const metadata: JsonExportMetadata =
+    selection.kind === 'study' && studyRecord
+      ? {
+          filters: { ...selection.filters, study: studyRecord.shortCode },
+          study: studyRecord,
+        }
+      : MULTI_STUDY_METADATA
+
+  if (format === 'csv') {
+    const csv =
+      enrichedData.length > 0
+        ? await formatAsCSV(database, enrichedData, columnKeys, csvOptions, userId)
+        : serializeCsv(columnKeys, [], { ...csvOptions, neutralizeFormulas: true })
+    return {
+      format: 'csv',
+      rowCount: enrichedData.length,
+      columns: columnKeys,
+      previewRows,
+      summary,
+      fileName: `${filenameBase}.csv`,
+      contentType: 'text/csv; charset=utf-8',
+      content: Buffer.from(csv, 'utf8'),
+    }
+  }
+
+  if (format === 'xlsx') {
+    const xlsx = await formatAsExcel(database, enrichedData, columnKeys, userId)
+    return {
+      format: 'xlsx',
+      rowCount: enrichedData.length,
+      columns: columnKeys,
+      previewRows,
+      summary,
+      fileName: `${filenameBase}.xlsx`,
+      contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      content: xlsx,
+    }
+  }
+
+  const jsonPayload = await formatAsJSON(
+    database,
+    enrichedData,
+    metadata.filters,
+    metadata.study,
+    columnKeys,
+    userId,
+  )
+  return {
+    format: 'json',
+    rowCount: enrichedData.length,
+    columns: columnKeys,
+    previewRows,
+    summary,
+    fileName: `${filenameBase}.json`,
+    contentType: 'application/json; charset=utf-8',
+    content: Buffer.from(JSON.stringify(jsonPayload, null, 2), 'utf8'),
   }
 }
 
