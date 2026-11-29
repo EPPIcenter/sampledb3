@@ -44,6 +44,7 @@ imports.post('/derivations-csv', memberMiddleware, async (c) => {
       csv: z.string().min(1),
       dryRun: z.boolean().optional(),
       settings: bulkDerivationSettingsSchema.optional(),
+      fileName: z.string().min(1).optional(),
     })
     const data = schema.parse(body)
 
@@ -51,6 +52,7 @@ imports.post('/derivations-csv', memberMiddleware, async (c) => {
       dryRun: data.dryRun,
       settings: data.settings,
       userId: c.get('user')?.id,
+      fileName: data.fileName,
     })
     return c.json(result)
   } catch (error) {

@@ -14,6 +14,12 @@ import { handleRouteError, ValidationError } from '../lib/error-handler'
 import { enrichContainersForApi, toEnrichedContainerApi } from '../lib/container-api-enrichment'
 import { loadContainerReadViews, loadContainerReadViewsByIds } from '../lib/container-read-view'
 import { mapEnrichedContainerToWire } from '../lib/container-wire-mapper'
+import { withWriteTransaction } from '../db/write-transaction'
+import {
+  buildFieldChanges,
+  exemptCurrentRequestFromActivityGuard,
+  recordActivity,
+} from '../lib/activity'
 
 /**
  * Create derivations routes with database injection
@@ -251,18 +257,54 @@ derivations.patch('/derivations/:id', adminMiddleware, async (c) => {
       throw new ValidationError('Nothing to update: send derivationDate, protocol, notes or properties.')
     }
 
-    const [updated] = await database
-      .update(containerDerivation)
-      .set({
-        derivationDate: data.derivationDate,
-        protocol: data.protocol,
-        notes: data.notes,
-        properties: data.properties as any,
-      })
-      .where(eq(containerDerivation.id, id))
-      .returning()
+    const updated = await withWriteTransaction(database, async (tx) => {
+      const existing = await tx
+        .select()
+        .from(containerDerivation)
+        .where(eq(containerDerivation.id, id))
+        .get()
 
-    // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- runtime invariant per avoid-masking-bugs: update must return row
+      if (!existing) {
+        return null
+      }
+
+      const [row] = await tx
+        .update(containerDerivation)
+        .set({
+          derivationDate: data.derivationDate,
+          protocol: data.protocol,
+          notes: data.notes,
+          properties: data.properties as any,
+        })
+        .where(eq(containerDerivation.id, id))
+        .returning()
+
+      const changes = buildFieldChanges(
+        existing as Record<string, unknown>,
+        row as Record<string, unknown>,
+        ['derivationDate', 'protocol', 'notes', 'properties'],
+        { freeTextFields: new Set(['protocol', 'notes']) },
+      )
+      if (Object.keys(changes).length > 0) {
+        await recordActivity(tx, {
+          action: 'derivation.updated',
+          targetType: 'derivation',
+          targetId: id,
+          targetLabel: row.derivationType,
+          summary: { changes },
+          targets: [
+            { entityType: 'derivation', entityId: id, relation: 'updated' },
+            { entityType: 'container', entityId: row.parentContainerId, relation: 'parent' },
+            { entityType: 'container', entityId: row.childContainerId, relation: 'child' },
+          ],
+        })
+      } else {
+        exemptCurrentRequestFromActivityGuard('No derivation fields changed')
+      }
+
+      return row
+    })
+
     if (!updated) {
       return c.json({ error: 'Derivation not found' }, 404)
     }
@@ -290,12 +332,38 @@ derivations.delete('/derivations/:id', adminMiddleware, async (c) => {
       return c.json({ error: 'Derivation not found' }, 404)
     }
 
-    const deleted = await database
-      .delete(containerDerivation)
-      .where(eq(containerDerivation.id, id))
-      .returning()
+    const deletedCount = await withWriteTransaction(database, async (tx) => {
+      const deleted = await tx
+        .delete(containerDerivation)
+        .where(eq(containerDerivation.id, id))
+        .returning()
 
-    if (deleted.length === 0) {
+      if (deleted.length === 0) {
+        return 0
+      }
+
+      await recordActivity(tx, {
+        action: 'derivation.deleted',
+        targetType: 'derivation',
+        targetId: id,
+        targetLabel: existing.derivationType,
+        summary: {
+          derivationType: existing.derivationType,
+          parentContainerId: existing.parentContainerId,
+          childContainerId: existing.childContainerId,
+          destructive: true,
+        },
+        targets: [
+          { entityType: 'derivation', entityId: id, relation: 'deleted' },
+          { entityType: 'container', entityId: existing.parentContainerId, relation: 'parent' },
+          { entityType: 'container', entityId: existing.childContainerId, relation: 'child' },
+        ],
+      })
+
+      return deleted.length
+    })
+
+    if (deletedCount === 0) {
       return c.json({ error: 'Derivation not found' }, 404)
     }
     return c.json({ message: 'Derivation deleted' })
