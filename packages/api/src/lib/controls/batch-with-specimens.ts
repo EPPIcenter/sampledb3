@@ -197,7 +197,8 @@ async function prepareSpecimensForBatch(
  */
 export async function createBatchWithSpecimens(
   database: Database,
-  data: CreateBatchWithSpecimensRequest
+  data: CreateBatchWithSpecimensRequest,
+  userId?: number,
 ): Promise<{
   batch: {
     id: number
@@ -243,6 +244,8 @@ export async function createBatchWithSpecimens(
         name: batchName,
         productionDate: data.batch.productionDate || null,
         properties: data.batch.properties ?? null,
+        createdBy: userId ?? null,
+        updatedBy: userId ?? null,
       })
       .returning()
 
@@ -258,6 +261,8 @@ export async function createBatchWithSpecimens(
           controlBatchId: batchId,
           specimenTypeId: specType.id,
           collectionDate: specData.collectionDate || null,
+          createdBy: userId ?? null,
+          updatedBy: userId ?? null,
         })
         .returning()
 
@@ -267,6 +272,7 @@ export async function createBatchWithSpecimens(
       const containerIds: number[] = []
       for (const prepared of preparedContainers) {
         const containerResult = await createContainerForSpecimen(specimenId, prepared.writeInput, tx, {
+          userId,
           quantity: prepared.quantity,
         })
         if (!containerResult.success || containerResult.containerId == null) {
@@ -305,7 +311,8 @@ export async function createBatchWithSpecimens(
 export async function addSpecimensToBatch(
   database: Database,
   batchId: number,
-  data: Omit<CreateBatchWithSpecimensRequest, 'batch'>
+  data: Omit<CreateBatchWithSpecimensRequest, 'batch'>,
+  userId?: number,
 ): Promise<{
   specimens: CreatedSpecimen[]
   createdCollections: CreatedCollection[]
@@ -343,6 +350,8 @@ export async function addSpecimensToBatch(
             controlBatchId: batchId,
             specimenTypeId: specType.id,
             collectionDate: specData.collectionDate || null,
+            createdBy: userId ?? null,
+            updatedBy: userId ?? null,
           })
           .returning()
 
@@ -353,6 +362,7 @@ export async function addSpecimensToBatch(
       const containerIds: number[] = []
       for (const prepared of preparedContainers) {
         const containerResult = await createContainerForSpecimen(specimenId, prepared.writeInput, tx, {
+          userId,
           quantity: prepared.quantity,
         })
         if (!containerResult.success || containerResult.containerId == null) {
@@ -383,12 +393,13 @@ export async function addSpecimensToBatch(
 export async function createBatchesWithSpecimens(
   database: Database,
   batches: CreateBatchWithSpecimensRequest[],
+  userId?: number,
 ): Promise<Array<Awaited<ReturnType<typeof createBatchWithSpecimens>>>> {
   return withWriteTransaction(database, async (tx) => {
     const results: Array<Awaited<ReturnType<typeof createBatchWithSpecimens>>> = []
     for (const [index, data] of batches.entries()) {
       try {
-        results.push(await createBatchWithSpecimens(tx, data))
+        results.push(await createBatchWithSpecimens(tx, data, userId))
       } catch (error: unknown) {
         // Keep conflicts 409 and validation errors 400; let unexpected failures propagate as 500.
         if (!(error instanceof Error)) throw error

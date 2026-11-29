@@ -36,6 +36,7 @@ export interface CreateDerivationInput {
   notes?: string
   properties?: Record<string, unknown>
   operatorId?: number
+  userId?: number
 }
 
 export interface DerivationWarning {
@@ -60,6 +61,7 @@ async function findOrCreateDerivedSpecimen(
   database: DatabaseOrTransaction,
   parentSpecimenId: number,
   specimenTypeName: string,
+  userId?: number,
 ): Promise<number> {
   const parentSpecimen = await database
     .select()
@@ -122,6 +124,7 @@ async function findOrCreateDerivedSpecimen(
     return existing.id
   }
 
+  const now = utcNow()
   const inserted = await database
     .insert(specimen)
     .values({
@@ -129,8 +132,10 @@ async function findOrCreateDerivedSpecimen(
       controlBatchId: parentSpecimen.controlBatchId,
       specimenTypeId: type.id,
       collectionDate: parentSpecimen.collectionDate || null,
-      created: utcNow(),
-      lastUpdated: utcNow(),
+      created: now,
+      lastUpdated: now,
+      createdBy: userId ?? null,
+      updatedBy: userId ?? null,
     })
     .returning()
   const created = insertedRow(inserted, 'specimen')
@@ -181,6 +186,7 @@ async function reduceParentQuantity(
   parent: typeof storageContainer.$inferSelect,
   quantityUsed: number | undefined,
   reduce: boolean,
+  userId?: number,
 ): Promise<typeof storageContainer.$inferSelect> {
   if (!reduce || quantityUsed == null || parent.remainingQuantity == null) {
     return parent
@@ -191,6 +197,7 @@ async function reduceParentQuantity(
     .set({
       remainingQuantity: parent.remainingQuantity - quantityUsed,
       lastUpdated: utcNow(),
+      ...(userId !== undefined ? { updatedBy: userId } : {}),
     })
     .where(eq(storageContainer.id, parent.id))
     .returning()
@@ -231,7 +238,12 @@ async function createDerivationInTx(
     throw new ValidationError(quantityError)
   }
 
-  const derivedSpecimenId = await findOrCreateDerivedSpecimen(database, parent.specimenId, input.specimenTypeName)
+  const derivedSpecimenId = await findOrCreateDerivedSpecimen(
+    database,
+    parent.specimenId,
+    input.specimenTypeName,
+    input.userId,
+  )
 
   const specType = await database
     .select()
@@ -257,6 +269,7 @@ async function createDerivationInTx(
   const quantity = input.quantity ?? 1.0
 
   const containerResult = await createContainerForSpecimen(derivedSpecimenId, input.container, database, {
+    userId: input.userId,
     quantity: pickContainerQuantity({ unitId, totalQuantity: quantity, remainingQuantity: quantity }),
   })
 
@@ -280,6 +293,7 @@ async function createDerivationInTx(
     parent,
     input.quantityUsed,
     input.reduceParentQuantity ?? true,
+    input.userId,
   )
 
   const now = utcNow()

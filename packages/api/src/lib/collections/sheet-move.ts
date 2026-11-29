@@ -1,7 +1,8 @@
-import { eq, inArray, sql } from 'drizzle-orm'
+import { eq, inArray } from 'drizzle-orm'
 import type { Database } from '../../db/client'
 import { box, bag, sheet } from '../../db/schema'
 import { withWriteTransaction } from '../../db/write-transaction'
+import { utcNow } from '../datetime'
 import { ConflictError } from '../error-handler'
 
 export class SheetMoveTargetNotFoundError extends Error {
@@ -30,6 +31,7 @@ export async function moveSheetsToCollection(
   sheetIds: number[],
   targetCollectionId: number,
   targetCollectionType: 'box' | 'bag',
+  userId?: number,
 ): Promise<{ moved: number }> {
   // A Sheet listed twice moves once and counts once.
   const uniqueSheetIds = [...new Set(sheetIds)]
@@ -63,13 +65,15 @@ export async function moveSheetsToCollection(
       }
     }
 
+    const now = utcNow()
     for (const sheetId of uniqueSheetIds) {
       const updated = tx
         .update(sheet)
         .set({
           boxId: targetCollectionType === 'box' ? targetCollectionId : null,
           bagId: targetCollectionType === 'bag' ? targetCollectionId : null,
-          lastUpdated: sql`current_timestamp`,
+          lastUpdated: now,
+          ...(userId !== undefined ? { updatedBy: userId } : {}),
         })
         .where(eq(sheet.id, sheetId))
         .returning({ id: sheet.id })

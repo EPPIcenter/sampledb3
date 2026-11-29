@@ -371,18 +371,28 @@ containers.post('/:id/tags', memberMiddleware, async (c) => {
       return c.json({ error: 'Tag not found' }, 404)
     }
 
-    // Add tag (ignore if already exists due to primary key constraint)
-    try {
-      await database.insert(storageContainerTag).values({
-        storageContainerId: id,
-        tagId,
-      })
-    } catch (error: unknown) {
-      // Ignore duplicate key errors
-      if (error instanceof Error && !error.message.includes('UNIQUE constraint')) {
-        throw error
+    const userId = c.get('user')?.id
+    // Add tag (ignore if already exists due to primary key constraint) and bump container authorship.
+    await withWriteTransaction(database, async (tx) => {
+      const inserted = await tx
+        .insert(storageContainerTag)
+        .values({
+          storageContainerId: id,
+          tagId,
+        })
+        .onConflictDoNothing()
+        .returning()
+
+      if (inserted.length > 0) {
+        await tx
+          .update(storageContainer)
+          .set({
+            lastUpdated: utcNow(),
+            updatedBy: userId,
+          })
+          .where(eq(storageContainer.id, id))
       }
-    }
+    })
 
     return c.json({ success: true })
   } catch (error) {
@@ -403,14 +413,30 @@ containers.delete('/:id/tags/:tagId', memberMiddleware, async (c) => {
       return c.json({ error: 'Invalid container ID or tag ID' }, 400)
     }
 
-    const deleted = await database.delete(storageContainerTag)
-      .where(
-        and(
-          eq(storageContainerTag.storageContainerId, id),
-          eq(storageContainerTag.tagId, tagId)
+    const userId = c.get('user')?.id
+    const deleted = await withWriteTransaction(database, async (tx) => {
+      const rows = await tx
+        .delete(storageContainerTag)
+        .where(
+          and(
+            eq(storageContainerTag.storageContainerId, id),
+            eq(storageContainerTag.tagId, tagId)
+          )
         )
-      )
-      .returning()
+        .returning()
+
+      if (rows.length > 0) {
+        await tx
+          .update(storageContainer)
+          .set({
+            lastUpdated: utcNow(),
+            updatedBy: userId,
+          })
+          .where(eq(storageContainer.id, id))
+      }
+
+      return rows
+    })
 
     if (deleted.length === 0) {
       return c.json({ error: 'Tag association not found' }, 404)

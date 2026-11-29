@@ -746,7 +746,7 @@ controls.post('/batches/create-many-with-specimens', memberMiddleware, async (c)
   try {
     const body = await c.req.json()
     const data = createBatchesWithSpecimensSchema.parse(body)
-    const results = await createBatchesWithSpecimens(dbInstance, data.batches)
+    const results = await createBatchesWithSpecimens(dbInstance, data.batches, c.get('user')?.id)
     return c.json({ batches: results }, 201)
   } catch (error) {
     return handleRouteError(error, c)
@@ -758,7 +758,7 @@ controls.post('/batches/create-with-specimens', memberMiddleware, async (c) => {
   try {
     const body = await c.req.json()
     const data = createBatchWithSpecimensSchema.parse(body)
-    const result = await createBatchWithSpecimens(dbInstance, data)
+    const result = await createBatchWithSpecimens(dbInstance, data, c.get('user')?.id)
     return c.json(result, 201)
   } catch (error) {
     return handleRouteError(error, c)
@@ -773,7 +773,7 @@ controls.post('/batches/:id/specimens/bulk', memberMiddleware, async (c) => {
 
     const body = await c.req.json()
     const data = addSpecimensToBatchSchema.parse(body)
-    const result = await addSpecimensToBatch(dbInstance, batchId, data)
+    const result = await addSpecimensToBatch(dbInstance, batchId, data, c.get('user')?.id)
     return c.json(result, 201)
   } catch (error) {
     return handleRouteError(error, c)

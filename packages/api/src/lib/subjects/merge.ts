@@ -95,7 +95,7 @@ export async function mergeSubjects(
 
         if (containerCount > 0) {
           tx.update(storageContainer)
-            .set({ specimenId: matchingSpecimen.id, lastUpdated: now })
+            .set({ specimenId: matchingSpecimen.id, lastUpdated: now, updatedBy: userId })
             .where(eq(storageContainer.specimenId, sourceSpecimen.id))
             .run()
         }

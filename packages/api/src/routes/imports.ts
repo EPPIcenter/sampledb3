@@ -50,6 +50,7 @@ imports.post('/derivations-csv', memberMiddleware, async (c) => {
     const result = await importDerivationsFromCsv(database, data.csv, {
       dryRun: data.dryRun,
       settings: data.settings,
+      userId: c.get('user')?.id,
     })
     return c.json(result)
   } catch (error) {
