@@ -10,7 +10,7 @@ import {
   ValidationError,
 } from '../../error-handler'
 import { logBackendError } from '../../error-logger'
-import { logError as logObservabilityError } from '../../observability'
+import { logError as logObservabilityError, logInfo } from '../../observability'
 import { UnknownNameError } from '../name-resolvers'
 import type { McpConnectionContext, McpToolDefinition } from '../types'
 import { countContainersTool } from './count-containers'
@@ -71,24 +71,112 @@ function isClientFacingToolError(error: unknown): error is Error {
   )
 }
 
+type McpToolOutcome = 'ok' | 'rejected' | 'unknown_name' | 'forbidden' | 'failed'
+
+const SAFE_TOP_LEVEL_COUNT_KEYS = [
+  'rowCount',
+  'count',
+  'total',
+  'totalProblems',
+  'skippedSubjectsCount',
+  'failedSubjectsCount',
+  'createdCount',
+] as const
+
+const SAFE_SUMMARY_COUNT_KEYS = [
+  'subjectsCreated',
+  'subjectsUpdated',
+  'specimensCreated',
+  'specimensReused',
+  'containersCreated',
+  'returned',
+] as const
+
+function extractToolResultCounts(result: CallToolResult): Record<string, number> {
+  const counts: Record<string, number> = {}
+  const structured = result.structuredContent
+  if (!structured || typeof structured !== 'object' || Array.isArray(structured)) {
+    return counts
+  }
+  const record = structured as Record<string, unknown>
+  for (const key of SAFE_TOP_LEVEL_COUNT_KEYS) {
+    const value = record[key]
+    if (typeof value === 'number' && Number.isFinite(value)) {
+      counts[key] = value
+    }
+  }
+  const summary = record.summary
+  if (summary && typeof summary === 'object' && !Array.isArray(summary)) {
+    const summaryRecord = summary as Record<string, unknown>
+    for (const key of SAFE_SUMMARY_COUNT_KEYS) {
+      const value = summaryRecord[key]
+      if (typeof value === 'number' && Number.isFinite(value)) {
+        counts[key] = value
+      }
+    }
+    if (
+      !('total' in counts) &&
+      typeof summaryRecord.total === 'number' &&
+      Number.isFinite(summaryRecord.total)
+    ) {
+      counts.total = summaryRecord.total
+    }
+    if (Array.isArray(summaryRecord.collectionsCreated)) {
+      counts.collectionsCreated = summaryRecord.collectionsCreated.length
+    }
+  }
+  return counts
+}
+
+function logToolCall(
+  toolName: string,
+  outcome: McpToolOutcome,
+  startedAt: number,
+  ctx: McpConnectionContext,
+  counts: Record<string, number> = {},
+): void {
+  logInfo('MCP tool call', {
+    tool: toolName,
+    outcome,
+    durationMs: Date.now() - startedAt,
+    userId: ctx.user.id,
+    connectedAppId: ctx.connection.id,
+    requestId: ctx.requestId,
+    ...counts,
+  })
+}
+
 async function runToolHandler(
   tool: McpToolDefinition,
   args: unknown,
   ctx: McpConnectionContext,
 ): Promise<CallToolResult> {
+  const startedAt = Date.now()
   if (tool.access === 'write' && !ctx.canWrite) {
+    logToolCall(tool.name, 'forbidden', startedAt, ctx)
     return {
       content: [{ type: 'text', text: 'Forbidden: writing tools require member access.' }],
       isError: true,
     }
   }
   try {
-    return await tool.handler(args as never, ctx)
+    const result = await tool.handler(args as never, ctx)
+    const outcome: McpToolOutcome = result.isError ? 'rejected' : 'ok'
+    logToolCall(
+      tool.name,
+      outcome,
+      startedAt,
+      ctx,
+      outcome === 'ok' ? extractToolResultCounts(result) : {},
+    )
+    return result
   } catch (error) {
     if (error instanceof UnknownNameError) {
+      logToolCall(tool.name, 'unknown_name', startedAt, ctx)
       return error.toToolResult()
     }
     if (isClientFacingToolError(error)) {
+      logToolCall(tool.name, 'rejected', startedAt, ctx)
       return {
         isError: true,
         content: [{ type: 'text', text: error.message }],
@@ -113,6 +201,7 @@ async function runToolHandler(
         connectedAppId: ctx.connection.id,
       },
     })
+    logToolCall(tool.name, 'failed', startedAt, ctx)
     return {
       isError: true,
       content: [

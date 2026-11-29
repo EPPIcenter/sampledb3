@@ -8,6 +8,7 @@ import type { Database } from '../db/client'
 import { getPasswordRequirements, getSessionSettings } from '../lib/settings'
 import { createAuthMiddleware, createAdminMiddleware } from '../middleware/auth'
 import { rateLimit } from '../middleware/rate-limit'
+import { getRequestId } from '../middleware/request-context'
 import { ConflictError, handleRouteError, NotFoundError, ValidationError } from '../lib/error-handler'
 import {
   toPublicUser,
@@ -366,7 +367,10 @@ auth.delete('/me/connected-apps/:id', authMiddleware, async (c) => {
   try {
     const currentUser = c.get('user')!
     const connectionId = requireParam(c, 'id')
-    const revoked = await revokeConnectedApp(database, connectionId, { userId: currentUser.id })
+    const revoked = await revokeConnectedApp(database, connectionId, {
+      userId: currentUser.id,
+      requestId: getRequestId(c),
+    })
     if (!revoked) {
       throw new NotFoundError('Connected app')
     }
@@ -881,7 +885,9 @@ auth.get('/users/:id/connected-apps', adminMiddleware, async (c) => {
 auth.delete('/connected-apps/:id', adminMiddleware, async (c) => {
   try {
     const connectionId = requireParam(c, 'id')
-    const revoked = await revokeConnectedApp(database, connectionId)
+    const revoked = await revokeConnectedApp(database, connectionId, {
+      requestId: getRequestId(c),
+    })
     if (!revoked) {
       throw new NotFoundError('Connected app')
     }

@@ -42,6 +42,7 @@ export const uploadFilterFileTool = defineMcpTool({
       fileName: args.fileName ?? 'export-filter.csv',
       contentType: 'text/csv; charset=utf-8',
       now: ctx.now(),
+      requestId: ctx.requestId,
     })
 
     const payload: z.infer<typeof uploadFilterFileOutputSchema> = {

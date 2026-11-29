@@ -81,6 +81,14 @@ When **Connected Apps** is enabled, bulk files (exported CSV, XLSX, and JSON fil
 - **Upload size limit.** Single uploaded files are capped by `TRANSFER_MAX_UPLOAD_BYTES`, which defaults to **10 MiB** (`10485760` bytes). Uploads larger than this limit are refused with HTTP `413`. If you raise `TRANSFER_MAX_UPLOAD_BYTES` for larger lab files, also ensure your reverse proxy allows request bodies at least that large, for example `client_max_body_size` in nginx.
 - **Permissions and backups.** The SampleDB process must be able to create and write to the staging directory, which is created automatically on first transfer. Because `ops/backup/backup-db-restic.sh` backs up only `sampledb.sqlite`, staged transfer files are excluded automatically. If you back up the entire `$HOST_DATA_DIR` directory, exclude `transfers/`.
 
+### What SampleDB logs
+
+SampleDB writes structured JSON logs to stdout (or pretty output on an interactive terminal) and persists backend errors in the `error_logs` table, which administrators can review on the **Error Logs** page.
+
+- **Admin Error Logs page.** For Connected apps, unexpected MCP tool failures are recorded at level `error` with the tool name, user ID, connection ID, and request ID (matching the reference ID returned to the client). Security and transfer anomalies—reused rotated refresh tokens (which automatically revoke the connection) and refused transfers (oversized, expired, invalid/consumed token, or wrong user)—are recorded at level `warning` (set `ERROR_LOG_LEVEL=warning` to persist warnings alongside errors in **Error Logs**; they are always emitted to stdout).
+- **Stdout operational logs.** Every HTTP request logs its method, path (with transfer tokens redacted), status, duration, request ID, and `connectedAppId` when authenticated as a Connected app. MCP tool calls emit one `info` line per call with tool name, outcome, duration, user ID, connection ID, request ID, and numeric result counts. OAuth client registrations (redirect `host:port` only), authorization allow/deny decisions, token issuance/refresh, connection revocations, `connected_apps` setting changes, transfer issuance/upload/download events, and background prune counts are also logged at `info`.
+- **Never logged.** Tool inputs and arguments, result contents (Subject names, barcodes, row data), access and refresh tokens, authorization codes, PKCE verifiers and challenges, OAuth `state` values, transfer tokens, and uploaded or exported file contents are never written to stdout or `error_logs`.
+
 ### Seeding a demo database (Docker)
 
 To populate the database with demo data before starting the app, run the seed script as a one-off command in the app image (there is no separate seed service in `docker-compose.yml`):

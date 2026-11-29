@@ -91,6 +91,7 @@ export const previewContainersTool = defineMcpTool({
         connectedAppId: ctx.connection.id,
         stagingDir: ctx.stagingDir,
         now: ctx.now(),
+        requestId: ctx.requestId,
       }),
       resolveMcpExportColumns(ctx.db, ctx.user.id, {
         configurationName: args.configurationName,

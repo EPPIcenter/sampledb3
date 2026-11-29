@@ -4,7 +4,9 @@ import type { Database } from '../db/client'
 import { unit, containerTypeUnit } from '../db/schema'
 import { eq, inArray, and } from 'drizzle-orm'
 import { createAdminMiddleware, createAuthMiddleware, createMemberMiddleware } from '../middleware/auth'
+import { getRequestId } from '../middleware/request-context'
 import { UnauthorizedError, ValidationError, handleRouteError } from '../lib/error-handler'
+import { logInfo } from '../lib/observability'
 import { clearDefaultsCache } from '../lib/defaults'
 import {
   getConfiguredPublicOrigin,
@@ -369,6 +371,11 @@ const tableViewConfigurationsSchema = z.object({
         }
         await setConnectedAppsSettings(database, validated as ConnectedAppsSettings)
         clearSettingsCache(database, 'connected_apps')
+        logInfo('Connected apps setting updated', {
+          userId,
+          enabled: validated.enabled,
+          requestId: getRequestId(c),
+        })
         return c.json({ key, value: formatConnectedAppsSetting(validated) })
       }
       case 'export_configurations': {

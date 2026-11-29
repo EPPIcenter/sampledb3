@@ -342,6 +342,7 @@ export interface ResolveMcpSelectionTransferContext {
   connectedAppId: string
   stagingDir: string
   now?: Date
+  requestId?: string
 }
 
 function decodeUtf8Csv(content: Buffer): string {
@@ -367,6 +368,7 @@ async function readExportFilterCsvText(
     purpose: 'export_filter',
     stagingDir: transferCtx.stagingDir,
     now: transferCtx.now,
+    requestId: transferCtx.requestId,
   })
   return decodeUtf8Csv(content)
 }

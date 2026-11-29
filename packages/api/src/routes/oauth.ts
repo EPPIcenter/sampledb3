@@ -21,9 +21,11 @@ import {
   requireApprovedOAuthUser,
   validateAuthorizationRequest,
 } from '../lib/oauth/oauth-service'
+import { logInfo } from '../lib/observability'
 import { isConnectedAppsEnabled } from '../lib/settings'
 import { createAuthMiddleware } from '../middleware/auth'
 import { rateLimit } from '../middleware/rate-limit'
+import { getRequestId } from '../middleware/request-context'
 
 export { OAUTH_SCOPE }
 
@@ -158,7 +160,9 @@ export function createOAuthRoutes(
         const now = getNow()
         await pruneOAuthArtifacts(database, now, orphanRetentionMs)
         const body = await c.req.json()
-        const client = await registerOAuthClient(database, body, now)
+        const client = await registerOAuthClient(database, body, now, {
+          requestId: getRequestId(c),
+        })
         c.header('Cache-Control', 'no-store')
         return c.json(client, 201)
       } catch (error) {
@@ -252,10 +256,22 @@ export function createOAuthRoutes(
         origin,
       )
 
-      const redirectUrl =
-        decision === 'allow'
-          ? await issueAuthorizationCode(database, validated, user.id, getNow())
-          : buildDenyRedirectUrl(validated.redirectUri, validated.state)
+      const requestId = getRequestId(c)
+      let redirectUrl: string
+      if (decision === 'allow') {
+        redirectUrl = await issueAuthorizationCode(database, validated, user.id, getNow(), {
+          requestId,
+        })
+      } else {
+        logInfo('OAuth authorization denied', {
+          userId: user.id,
+          clientId: validated.client.id,
+          clientName: validated.client.name,
+          decision: 'deny',
+          ...(requestId ? { requestId } : {}),
+        })
+        redirectUrl = buildDenyRedirectUrl(validated.redirectUri, validated.state)
+      }
 
       c.header('Cache-Control', 'no-store')
       return c.json({ redirectUrl })
@@ -286,6 +302,8 @@ export function createOAuthRoutes(
       const grantType = params.get('grant_type')
       const now = getNow()
 
+      const requestId = getRequestId(c)
+
       if (grantType === 'authorization_code') {
         const result = await exchangeAuthorizationCode(
           database,
@@ -298,6 +316,7 @@ export function createOAuthRoutes(
           },
           origin,
           now,
+          { requestId },
         )
         return c.json(result, 200)
       }
@@ -313,6 +332,7 @@ export function createOAuthRoutes(
           },
           origin,
           now,
+          { requestId },
         )
         return c.json(result, 200)
       }

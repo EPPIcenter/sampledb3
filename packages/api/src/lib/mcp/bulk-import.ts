@@ -610,6 +610,7 @@ export async function startStagedImport(
         : {}),
     }),
     now: ctx.now(),
+    requestId: ctx.requestId,
   })
 
   return {
@@ -677,6 +678,7 @@ export async function validateStagedImport(
     purpose: 'bulk_import',
     stagingDir: ctx.stagingDir,
     now,
+    requestId: ctx.requestId,
   })
 
   const actualSha256 = computeSha256Hex(content)
@@ -946,6 +948,7 @@ export async function executeStagedImport(
     purpose: 'bulk_import',
     stagingDir: ctx.stagingDir,
     now,
+    requestId: ctx.requestId,
   })
 
   const actualSha256 = computeSha256Hex(content)
@@ -1060,6 +1063,7 @@ export async function executeStagedImport(
       contentType: 'text/csv; charset=utf-8',
       content: csv,
       now,
+      requestId: ctx.requestId,
     })
     failedSubjectsReportUrl = reportTransfer.url
     failedSubjectsReportFileName = reportTransfer.fileName

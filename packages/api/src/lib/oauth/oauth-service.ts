@@ -12,8 +12,10 @@ import {
 import { withWriteTransaction } from '../../db/write-transaction'
 import { toStoredTimestamp } from '../datetime'
 import { RouteError } from '../error-handler'
+import { logError } from '../error-logger'
 import { hashConnectedAppToken, resolveMcpEffectiveRole } from '../mcp/auth'
 import { getMcpResourceUrl } from '../mcp/origin'
+import { logInfo, logWarn } from '../observability'
 
 export const OAUTH_SCOPE = 'mcp'
 export const AUTHORIZATION_CODE_TTL_SECONDS = 300 // 5 minutes
@@ -96,6 +98,7 @@ export async function registerOAuthClient(
   database: Database,
   body: unknown,
   now: Date = new Date(),
+  options?: { requestId?: string },
 ): Promise<RegisterClientResult> {
   if (!body || typeof body !== 'object' || Array.isArray(body)) {
     throw new RouteError(400, {
@@ -221,6 +224,13 @@ export async function registerOAuthClient(
     createdAt: toStoredTimestamp(now),
   })
 
+  logInfo('OAuth client registered', {
+    clientId,
+    clientName,
+    redirectHosts: redirectUris.map((uri) => new URL(uri).host),
+    ...(options?.requestId ? { requestId: options.requestId } : {}),
+  })
+
   return {
     client_id: clientId,
     client_id_issued_at: issuedAt,
@@ -245,7 +255,7 @@ export async function pruneOAuthArtifacts(
   const nowSeconds = Math.floor(now.getTime() / 1000)
   const cutoffStamp = toStoredTimestamp(new Date(now.getTime() - retentionMs))
 
-  return withWriteTransaction(database, async () => {
+  const result = await withWriteTransaction(database, async () => {
     const deletedCodes = await database
       .delete(oauthAuthorizationCodes)
       .where(lte(oauthAuthorizationCodes.expiresAt, nowSeconds))
@@ -291,6 +301,12 @@ export async function pruneOAuthArtifacts(
       prunedConnections: deletedConnections.length,
     }
   })
+
+  if (result.prunedClients > 0 || result.prunedCodes > 0 || result.prunedConnections > 0) {
+    logInfo('OAuth artifacts pruned', result)
+  }
+
+  return result
 }
 
 /**
@@ -507,6 +523,7 @@ export async function issueAuthorizationCode(
   request: ValidatedAuthorizationRequest,
   userId: number,
   now: Date = new Date(),
+  options?: { requestId?: string },
 ): Promise<string> {
   const rawCode = randomBytes(32).toString('base64url')
   const codeHash = hashConnectedAppToken(rawCode)
@@ -525,6 +542,14 @@ export async function issueAuthorizationCode(
     scope: request.scope,
     expiresAt,
     createdAt: toStoredTimestamp(now),
+  })
+
+  logInfo('OAuth authorization allowed', {
+    userId,
+    clientId: request.client.id,
+    clientName: request.client.name,
+    decision: 'allow',
+    ...(options?.requestId ? { requestId: options.requestId } : {}),
   })
 
   const redirect = new URL(request.redirectUri)
@@ -591,6 +616,7 @@ export async function exchangeAuthorizationCode(
   input: AuthorizationCodeTokenInput,
   publicOrigin: string,
   now: Date = new Date(),
+  options?: { requestId?: string },
 ): Promise<OAuthTokenResponse> {
   if (!input.code || !input.redirect_uri || !input.client_id || !input.code_verifier) {
     throw new RouteError(400, {
@@ -709,6 +735,13 @@ export async function exchangeAuthorizationCode(
     })
   })
 
+  logInfo('OAuth tokens issued', {
+    grantType: 'authorization_code',
+    userId: codeRow.userId,
+    connectedAppId: connectionId,
+    ...(options?.requestId ? { requestId: options.requestId } : {}),
+  })
+
   return {
     access_token: accessToken,
     token_type: 'Bearer',
@@ -716,6 +749,45 @@ export async function exchangeAuthorizationCode(
     refresh_token: refreshToken,
     scope,
   }
+}
+
+async function logRefreshTokenReuse(
+  database: Database,
+  connectedAppId: string,
+  requestId?: string,
+): Promise<void> {
+  const info = await database
+    .select({
+      userId: connectedApps.userId,
+      clientName: oauthClients.name,
+    })
+    .from(connectedApps)
+    .innerJoin(oauthClients, eq(connectedApps.clientId, oauthClients.id))
+    .where(eq(connectedApps.id, connectedAppId))
+    .get()
+
+  logWarn('OAuth refresh token reuse detected', {
+    ...(info ? { userId: info.userId, clientName: info.clientName } : {}),
+    connectedAppId,
+    ...(requestId ? { requestId } : {}),
+  })
+  await logError(
+    database,
+    'backend',
+    'warning',
+    'Refresh token reuse detected; connection revoked',
+    null,
+    {
+      userId: info?.userId,
+      requestId,
+      url: '/api/oauth/token',
+      additionalContext: {
+        event: 'oauth_refresh_token_reuse',
+        connectedAppId,
+        clientName: info?.clientName,
+      },
+    },
+  )
 }
 
 export interface RefreshTokenInput {
@@ -735,6 +807,7 @@ export async function refreshConnectedAppToken(
   input: RefreshTokenInput,
   publicOrigin: string,
   now: Date = new Date(),
+  options?: { requestId?: string },
 ): Promise<OAuthTokenResponse> {
   if (!input.refresh_token || !input.client_id) {
     throw new RouteError(400, {
@@ -771,6 +844,7 @@ export async function refreshConnectedAppToken(
         .update(connectedApps)
         .set({ revokedAt: nowStamp })
         .where(and(eq(connectedApps.id, rotatedRecord.connectedAppId), isNull(connectedApps.revokedAt)))
+      await logRefreshTokenReuse(database, rotatedRecord.connectedAppId, options?.requestId)
       throw new RouteError(400, {
         error: 'invalid_grant',
         error_description: 'Refresh token reuse detected; connection revoked',
@@ -854,11 +928,19 @@ export async function refreshConnectedAppToken(
   })
 
   if (!rotated) {
+    await logRefreshTokenReuse(database, row.id, options?.requestId)
     throw new RouteError(400, {
       error: 'invalid_grant',
       error_description: 'Refresh token reuse detected; connection revoked',
     })
   }
+
+  logInfo('OAuth tokens refreshed', {
+    grantType: 'refresh_token',
+    userId: row.userId,
+    connectedAppId: row.id,
+    ...(options?.requestId ? { requestId: options.requestId } : {}),
+  })
 
   return {
     access_token: newAccessToken,

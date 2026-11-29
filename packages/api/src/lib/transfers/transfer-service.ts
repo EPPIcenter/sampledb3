@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from 'node:crypto'
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { renameSync } from 'node:fs'
 import { mkdir, readdir, readFile, stat, unlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -10,6 +10,8 @@ import { connectedApps, transfers, users } from '../../db/schema'
 import { withWriteTransaction } from '../../db/write-transaction'
 import { toStoredTimestamp } from '../datetime'
 import { ConflictError, ValidationError } from '../error-handler'
+import { logError } from '../error-logger'
+import { logInfo, logWarn } from '../observability'
 
 /** Download transfer links live 10 minutes. */
 export const DOWNLOAD_TRANSFER_TTL_SECONDS = 10 * 60
@@ -69,6 +71,7 @@ export interface CreateDownloadTransferInput {
   metadata?: Record<string, unknown>
   ttlSeconds?: number
   now?: Date
+  requestId?: string
 }
 
 export interface IssuedDownloadTransfer {
@@ -93,6 +96,7 @@ export interface CreateUploadTransferInput {
   metadata?: Record<string, unknown>
   ttlSeconds?: number
   now?: Date
+  requestId?: string
 }
 
 export interface IssuedUploadTransfer {
@@ -111,6 +115,60 @@ export interface SaveUploadedTransferFileInput {
   stagingDir: string
   content: Buffer | Uint8Array
   now?: Date
+  requestId?: string
+}
+
+export type TransferRefusalReason =
+  | 'bad_token'
+  | 'expired'
+  | 'consumed'
+  | 'wrong_direction'
+  | 'revoked_connection'
+  | 'inactive_user'
+  | 'too_large'
+  | 'expired_or_consumed'
+  | 'file_missing'
+  | 'wrong_user'
+  | 'not_found'
+  | 'invalid_transfer'
+
+/**
+ * Record a refused transfer on stdout (`warn`) and in `error_logs` (`warning`) without ever
+ * logging the raw transfer token or file contents.
+ */
+export async function recordTransferRefusal(
+  database: Database,
+  params: {
+    transferId: string
+    reason: TransferRefusalReason
+    userId?: number
+    requestId?: string
+    url?: string
+  },
+): Promise<void> {
+  logWarn('Transfer refused', {
+    transferId: params.transferId,
+    reason: params.reason,
+    ...(params.userId !== undefined ? { userId: params.userId } : {}),
+    ...(params.requestId ? { requestId: params.requestId } : {}),
+  })
+  await logError(
+    database,
+    'backend',
+    'warning',
+    `Transfer refused: ${params.reason}`,
+    null,
+    {
+      userId: params.userId,
+      requestId: params.requestId,
+      url: params.url ?? `/api/transfers/${params.transferId}/[redacted]`,
+      additionalContext: {
+        event: 'transfer_refused',
+        transferId: params.transferId,
+        reason: params.reason,
+      },
+    },
+  )
 }
 
 export interface SavedUploadedTransferFile {
@@ -270,6 +328,15 @@ export async function createDownloadTransfer(
     throw error
   }
 
+  logInfo('Transfer link issued', {
+    kind: 'download',
+    purpose: input.purpose,
+    transferId: id,
+    userId: input.userId,
+    sizeBytes: buffer.byteLength,
+    ...(input.requestId ? { requestId: input.requestId } : {}),
+  })
+
   return {
     id,
     token,
@@ -323,6 +390,14 @@ export async function createUploadTransfer(
     createdAt: toStoredTimestamp(now),
   })
 
+  logInfo('Transfer link issued', {
+    kind: 'upload',
+    purpose: input.purpose,
+    transferId: id,
+    userId: input.userId,
+    ...(input.requestId ? { requestId: input.requestId } : {}),
+  })
+
   return {
     id,
     token,
@@ -363,7 +438,7 @@ export async function saveUploadedTransferFile(
   await writeFile(tmpPath, buffer, { mode: 0o600 })
 
   try {
-    return await withWriteTransaction(database, (tx) => {
+    const saved = await withWriteTransaction(database, (tx) => {
       const updated = tx
         .update(transfers)
         .set({
@@ -400,6 +475,19 @@ export async function saveUploadedTransferFile(
         expiresAt: new Date(updated[0].expiresAt * 1000).toISOString(),
       })
     })
+
+    if (saved) {
+      logInfo('Transfer file uploaded', {
+        kind: 'upload',
+        purpose: input.transfer.purpose,
+        transferId: input.transfer.id,
+        userId: input.transfer.userId,
+        sizeBytes: buffer.byteLength,
+        ...(input.requestId ? { requestId: input.requestId } : {}),
+      })
+    }
+
+    return saved
   } finally {
     await unlinkIfPresent(tmpPath).catch(() => {})
   }
@@ -412,6 +500,7 @@ export interface LookupTransferParams {
   /** When provided, an expired transfer's staged file and row are immediately deleted on lookup. */
   stagingDir?: string
   now?: Date
+  requestId?: string
 }
 
 /**
@@ -423,7 +512,16 @@ export async function lookupTransferByIdAndToken(
   database: Database,
   params: LookupTransferParams,
 ): Promise<TransferRecord | null> {
-  if (!params.id || !params.token) return null
+  if (!params.id || !params.token) {
+    if (params.id) {
+      await recordTransferRefusal(database, {
+        transferId: params.id,
+        reason: 'bad_token',
+        requestId: params.requestId,
+      })
+    }
+    return null
+  }
 
   const tokenHash = hashTransferToken(params.token)
   const now = params.now ?? new Date()
@@ -432,6 +530,7 @@ export async function lookupTransferByIdAndToken(
   const row = await database
     .select({
       id: transfers.id,
+      tokenHash: transfers.tokenHash,
       direction: transfers.direction,
       purpose: transfers.purpose,
       userId: transfers.userId,
@@ -454,22 +553,81 @@ export async function lookupTransferByIdAndToken(
     .from(transfers)
     .innerJoin(connectedApps, eq(transfers.connectedAppId, connectedApps.id))
     .innerJoin(users, eq(transfers.userId, users.id))
-    .where(and(eq(transfers.id, params.id), eq(transfers.tokenHash, tokenHash)))
+    .where(eq(transfers.id, params.id))
     .get()
 
-  if (!row) return null
+  if (!row) {
+    await recordTransferRefusal(database, {
+      transferId: params.id,
+      reason: 'bad_token',
+      requestId: params.requestId,
+    })
+    return null
+  }
+
+  const expectedHashBuf = Buffer.from(row.tokenHash, 'utf8')
+  const actualHashBuf = Buffer.from(tokenHash, 'utf8')
+  if (
+    expectedHashBuf.length !== actualHashBuf.length ||
+    !timingSafeEqual(expectedHashBuf, actualHashBuf)
+  ) {
+    await recordTransferRefusal(database, {
+      transferId: params.id,
+      reason: 'bad_token',
+      requestId: params.requestId,
+    })
+    return null
+  }
 
   if (row.expiresAt <= nowSeconds) {
     if (params.stagingDir) {
       await expireTransfer(database, row.id, params.stagingDir)
     }
+    await recordTransferRefusal(database, {
+      transferId: row.id,
+      reason: 'expired',
+      userId: row.userId,
+      requestId: params.requestId,
+    })
     return null
   }
 
-  if (row.consumedAt !== null) return null
-  if (params.direction && row.direction !== params.direction) return null
-  if (row.connectionRevokedAt !== null) return null
-  if (row.userDeletedAt !== null || row.userApprovedAt === null) return null
+  if (row.consumedAt !== null) {
+    await recordTransferRefusal(database, {
+      transferId: row.id,
+      reason: 'consumed',
+      userId: row.userId,
+      requestId: params.requestId,
+    })
+    return null
+  }
+  if (params.direction && row.direction !== params.direction) {
+    await recordTransferRefusal(database, {
+      transferId: row.id,
+      reason: 'wrong_direction',
+      userId: row.userId,
+      requestId: params.requestId,
+    })
+    return null
+  }
+  if (row.connectionRevokedAt !== null) {
+    await recordTransferRefusal(database, {
+      transferId: row.id,
+      reason: 'revoked_connection',
+      userId: row.userId,
+      requestId: params.requestId,
+    })
+    return null
+  }
+  if (row.userDeletedAt !== null || row.userApprovedAt === null) {
+    await recordTransferRefusal(database, {
+      transferId: row.id,
+      reason: 'inactive_user',
+      userId: row.userId,
+      requestId: params.requestId,
+    })
+    return null
+  }
 
   return {
     id: row.id,
@@ -499,6 +657,7 @@ export interface LookupOwnedUploadTransferParams {
   /** When provided, an expired transfer owned by this caller is immediately deleted on lookup. */
   stagingDir?: string
   now?: Date
+  requestId?: string
 }
 
 export type OwnedUploadTransferLookupResult =
@@ -551,22 +710,54 @@ export async function lookupOwnedUploadTransfer(
     .where(eq(transfers.id, params.id))
     .get()
 
-  if (!row) return { status: 'invalid' }
+  if (!row) {
+    await recordTransferRefusal(database, {
+      transferId: params.id,
+      reason: 'not_found',
+      userId: params.userId,
+      requestId: params.requestId,
+      url: '/api/mcp',
+    })
+    return { status: 'invalid' }
+  }
 
   // Verify ownership, direction, purpose, and active account/connection before expiry.
+  if (row.userId !== params.userId || row.connectedAppId !== params.connectedAppId) {
+    await recordTransferRefusal(database, {
+      transferId: row.id,
+      reason: 'wrong_user',
+      userId: params.userId,
+      requestId: params.requestId,
+      url: '/api/mcp',
+    })
+    return { status: 'invalid' }
+  }
+
   if (
-    row.userId !== params.userId ||
-    row.connectedAppId !== params.connectedAppId ||
     row.direction !== 'upload' ||
     (params.purpose !== undefined && row.purpose !== params.purpose) ||
     row.connectionRevokedAt !== null ||
     row.userDeletedAt !== null ||
     row.userApprovedAt === null
   ) {
+    await recordTransferRefusal(database, {
+      transferId: row.id,
+      reason: 'invalid_transfer',
+      userId: params.userId,
+      requestId: params.requestId,
+      url: '/api/mcp',
+    })
     return { status: 'invalid' }
   }
 
   if (row.consumedAt !== null) {
+    await recordTransferRefusal(database, {
+      transferId: row.id,
+      reason: 'consumed',
+      userId: params.userId,
+      requestId: params.requestId,
+      url: '/api/mcp',
+    })
     return { status: 'consumed' }
   }
 
@@ -574,6 +765,13 @@ export async function lookupOwnedUploadTransfer(
     if (params.stagingDir) {
       await expireTransfer(database, row.id, params.stagingDir)
     }
+    await recordTransferRefusal(database, {
+      transferId: row.id,
+      reason: 'expired',
+      userId: params.userId,
+      requestId: params.requestId,
+      url: '/api/mcp',
+    })
     return { status: 'expired' }
   }
 
@@ -911,9 +1109,13 @@ export async function pruneExpiredTransfers(
     }
   }
 
-  return {
+  const result: PruneTransfersResult = {
     prunedRows: expiredRows.length,
     deletedFiles,
     deletedOrphans,
   }
+  if (result.prunedRows > 0 || result.deletedFiles > 0 || result.deletedOrphans > 0) {
+    logInfo('Expired transfers pruned', { ...result })
+  }
+  return result
 }

@@ -88,6 +88,7 @@ export const exportContainersTool = defineMcpTool({
         connectedAppId: ctx.connection.id,
         stagingDir: ctx.stagingDir,
         now,
+        requestId: ctx.requestId,
       }),
       resolveMcpExportColumns(ctx.db, ctx.user.id, {
         configurationName: args.configurationName,
@@ -114,6 +115,7 @@ export const exportContainersTool = defineMcpTool({
       contentType: exported.contentType,
       content: exported.content,
       now,
+      requestId: ctx.requestId,
     })
 
     const preview = exported.previewRows.map((row) => toWirePreviewRow(row, exported.columns))

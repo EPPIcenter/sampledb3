@@ -2,6 +2,7 @@ import { and, desc, eq, gt, isNull, or } from 'drizzle-orm'
 import type { Database } from '../../db/client'
 import { connectedApps, oauthClients } from '../../db/schema'
 import { utcNow } from '../datetime'
+import { logInfo } from '../observability'
 
 export interface ConnectedAppSummary {
   id: string
@@ -53,7 +54,7 @@ export async function listUserConnectedApps(
 export async function revokeConnectedApp(
   database: Database,
   connectionId: string,
-  options?: { userId?: number },
+  options?: { userId?: number; requestId?: string },
 ): Promise<boolean> {
   const conditions = [
     eq(connectedApps.id, connectionId),
@@ -67,7 +68,15 @@ export async function revokeConnectedApp(
     .update(connectedApps)
     .set({ revokedAt: utcNow() })
     .where(and(...conditions))
-    .returning({ id: connectedApps.id })
+    .returning({ id: connectedApps.id, userId: connectedApps.userId })
+
+  if (revoked.length > 0) {
+    logInfo('Connected app revoked', {
+      userId: revoked[0].userId,
+      connectedAppId: revoked[0].id,
+      ...(options?.requestId ? { requestId: options.requestId } : {}),
+    })
+  }
 
   return revoked.length > 0
 }
@@ -79,12 +88,21 @@ export async function revokeConnectedApp(
 export async function revokeAllUserConnectedApps(
   database: Database,
   userId: number,
+  options?: { requestId?: string },
 ): Promise<number> {
   const revoked = await database
     .update(connectedApps)
     .set({ revokedAt: utcNow() })
     .where(and(eq(connectedApps.userId, userId), isNull(connectedApps.revokedAt)))
     .returning({ id: connectedApps.id })
+
+  if (revoked.length > 0) {
+    logInfo('Connected apps revoked for user', {
+      userId,
+      count: revoked.length,
+      ...(options?.requestId ? { requestId: options.requestId } : {}),
+    })
+  }
 
   return revoked.length
 }

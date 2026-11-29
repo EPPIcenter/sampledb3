@@ -37,6 +37,7 @@ export const countContainersTool = defineMcpTool({
       connectedAppId: ctx.connection.id,
       stagingDir: ctx.stagingDir,
       now: ctx.now(),
+      requestId: ctx.requestId,
     })
     const result = await runContainerExportCount(ctx.db, resolvedSelection)
 

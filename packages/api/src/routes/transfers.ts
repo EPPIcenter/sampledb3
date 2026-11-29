@@ -1,17 +1,20 @@
 import { Hono } from 'hono'
 import type { Database } from '../db/client'
 import { ExpectedNotFoundError, PayloadTooLargeError, handleRouteError } from '../lib/error-handler'
+import { logInfo } from '../lib/observability'
 import { isConnectedAppsEnabled } from '../lib/settings'
 import {
   createMaxUploadBytesResolver,
   lookupTransferByIdAndToken,
   readStagedTransferFile,
+  recordTransferRefusal,
   resolveTransferStagingDir,
   sanitizeDownloadFileName,
   saveUploadedTransferFile,
 } from '../lib/transfers/transfer-service'
 import { keepNullsOnWire } from '../middleware/omit-on-wire'
 import { rateLimit } from '../middleware/rate-limit'
+import { getRequestId } from '../middleware/request-context'
 
 const DEFAULT_TRANSFER_RATE_LIMIT = { maxRequests: 60, windowMs: 60 * 1000 }
 
@@ -90,6 +93,7 @@ export function createTransferRoutes(
 
       const id = c.req.param('id')
       const token = c.req.param('token')
+      const requestId = getRequestId(c)
 
       const transfer = await lookupTransferByIdAndToken(database, {
         id,
@@ -97,6 +101,7 @@ export function createTransferRoutes(
         direction: 'download',
         stagingDir,
         now: getNow(),
+        requestId,
       })
 
       if (!transfer) {
@@ -105,6 +110,12 @@ export function createTransferRoutes(
 
       const bytes = await readStagedTransferFile(stagingDir, transfer.storageKey)
       if (!bytes) {
+        await recordTransferRefusal(database, {
+          transferId: transfer.id,
+          reason: 'file_missing',
+          userId: transfer.userId,
+          requestId,
+        })
         throw new ExpectedNotFoundError('Transfer file is no longer available')
       }
 
@@ -112,6 +123,15 @@ export function createTransferRoutes(
       // Preserve exact staged file bytes (including null columns in JSON Container exports)
       // and keep Content-Disposition / Cache-Control headers intact past omitOnWireMiddleware.
       keepNullsOnWire(c)
+
+      logInfo('Transfer file downloaded', {
+        kind: 'download',
+        purpose: transfer.purpose,
+        transferId: transfer.id,
+        userId: transfer.userId,
+        sizeBytes: bytes.byteLength,
+        ...(requestId ? { requestId } : {}),
+      })
 
       const safeFileName = sanitizeDownloadFileName(transfer.fileName)
       return c.body(new Uint8Array(bytes), 200, {
@@ -134,6 +154,7 @@ export function createTransferRoutes(
 
       const id = c.req.param('id')
       const token = c.req.param('token')
+      const requestId = getRequestId(c)
       const now = getNow()
 
       const transfer = await lookupTransferByIdAndToken(database, {
@@ -142,6 +163,7 @@ export function createTransferRoutes(
         direction: 'upload',
         stagingDir,
         now,
+        requestId,
       })
 
       if (!transfer) {
@@ -151,16 +173,36 @@ export function createTransferRoutes(
       c.set('connectedAppId', transfer.connectedAppId)
 
       const maxUploadBytes = getMaxUploadBytes()
-      const bytes = await readRequestBodyWithLimit(c.req.raw, maxUploadBytes)
+      let bytes: Buffer
+      try {
+        bytes = await readRequestBodyWithLimit(c.req.raw, maxUploadBytes)
+      } catch (error) {
+        if (error instanceof PayloadTooLargeError) {
+          await recordTransferRefusal(database, {
+            transferId: transfer.id,
+            reason: 'too_large',
+            userId: transfer.userId,
+            requestId,
+          })
+        }
+        throw error
+      }
 
       const saved = await saveUploadedTransferFile(database, {
         transfer,
         stagingDir,
         content: bytes,
         now: getNow(),
+        requestId,
       })
 
       if (!saved) {
+        await recordTransferRefusal(database, {
+          transferId: transfer.id,
+          reason: 'expired_or_consumed',
+          userId: transfer.userId,
+          requestId,
+        })
         throw new ExpectedNotFoundError('Transfer link is invalid or has expired')
       }
 

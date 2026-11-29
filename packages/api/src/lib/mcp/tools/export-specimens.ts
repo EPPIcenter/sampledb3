@@ -69,6 +69,7 @@ export const exportSpecimensTool = defineMcpTool({
       contentType: 'text/csv; charset=utf-8',
       content: exported.csv,
       now,
+      requestId: ctx.requestId,
     })
 
     const payload: z.infer<typeof exportSpecimensOutputSchema> = {
