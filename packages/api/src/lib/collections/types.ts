@@ -28,6 +28,11 @@ export type CollectionListEntry = {
   name: string
   barcode?: string | null
   locationId: number | null
+  /**
+   * Direct child item count returned by `listAllCollections` / `listCollectionsByType`:
+   * Containers (tubes/wells) for micronix plates and cryovial boxes, Sheets for boxes and bags,
+   * and paper Containers for sheets.
+   */
   itemCount: number
   location: CollectionLocationSummary
 }

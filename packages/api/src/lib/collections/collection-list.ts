@@ -266,8 +266,14 @@ export interface FoundCollectionEntry {
     id: number
     name: string
   }
+  /**
+   * Total Containers held by this Collection: tubes and static wells on a micronix plate,
+   * tubes in a cryovial box, paper Containers across all Sheets in a box or bag, or papers on a Sheet.
+   */
   containerCount: number
+  /** Number of Sheets in a box or bag (omitted for plates, cryovial boxes, and sheets). */
   sheetCount?: number
+  /** Grid capacity (96 for micronix plates, 100 for cryovial boxes; omitted for boxes, bags, and sheets). */
   capacity?: number
 }
 

@@ -46,9 +46,21 @@ const findCollectionsOutputSchema = z.object({
           name: z.string(),
         })
         .optional(),
-      containerCount: z.number(),
-      sheetCount: z.number().optional(),
-      capacity: z.number().optional(),
+      containerCount: z
+        .number()
+        .describe(
+          'Total Containers held by this Collection: tubes and static wells on a micronix plate, tubes in a cryovial box, paper Containers across all Sheets in a box or bag, or papers on a Sheet.',
+        ),
+      sheetCount: z
+        .number()
+        .optional()
+        .describe('Number of Sheets in a box or bag (omitted for plates, cryovial boxes, and sheets).'),
+      capacity: z
+        .number()
+        .optional()
+        .describe(
+          'Grid capacity (96 for micronix plates, 100 for cryovial boxes; omitted for boxes, bags, and sheets).',
+        ),
     }),
   ),
   pagination: z.object({
@@ -64,7 +76,7 @@ export const findCollectionsTool = defineMcpTool({
   name: 'find_collections',
   title: 'Find Collections',
   description:
-    'Find SampleDB Collections (micronix plates, cryovial boxes, paper boxes, bags, and sheets) by name or barcode, optionally filtered by type or Location path. Returns type, Location path, Container count, and plate/box capacity.',
+    'Find SampleDB Collections (micronix plates, cryovial boxes, paper boxes, bags, and sheets) by name or barcode, optionally filtered by type or Location path. Returns type, Location path, containerCount (papers across all Sheets for boxes/bags), sheetCount (for boxes/bags), and plate/box capacity.',
   access: 'read',
   inputSchema: findCollectionsInputSchema,
   outputSchema: findCollectionsOutputSchema,
