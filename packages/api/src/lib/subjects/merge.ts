@@ -1,4 +1,5 @@
 import type { Database } from '../../db/client'
+import { withWriteTransaction } from '../../db/write-transaction'
 import { studySubject, specimen, storageContainer } from '../../db/schema'
 import { eq, and, isNull, sql } from 'drizzle-orm'
 import { utcNow } from '../datetime'
@@ -60,7 +61,7 @@ export async function mergeSubjects(
     .from(specimen)
     .where(eq(specimen.studySubjectId, sourceId))
 
-  const stats = await database.transaction((tx) => {
+  const stats = await withWriteTransaction(database, async (tx) => {
     const now = utcNow()
     let specimensTransferred = 0
     let specimensMerged = 0

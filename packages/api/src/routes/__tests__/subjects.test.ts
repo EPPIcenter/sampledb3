@@ -297,6 +297,33 @@ describe('Subjects API', () => {
       const created = after.find((s) => s.name === 'ShouldNotBeCreated')
       expect(created).toBeUndefined()
     })
+
+    it('rolls back earlier subject inserts when a later insert fails partway', async () => {
+      await createTestStudy(ctx.db, { title: 'Bulk Rollback Study', shortCode: 'BULKRB' })
+
+      // Fail on the second subject insert after the first subject row was already inserted.
+      ctx.sqlite.exec(`
+        CREATE TRIGGER fail_second_subject_insert BEFORE INSERT ON study_subject
+        WHEN NEW.name = 'SubjB'
+        BEGIN SELECT RAISE(ABORT, 'simulated bulk insert failure'); END
+      `)
+
+      const res = await ctx.request('/api/subjects/bulk', {
+        method: 'POST',
+        json: {
+          subjects: [
+            { studyShortCode: 'BULKRB', name: 'SubjA' },
+            { studyShortCode: 'BULKRB', name: 'SubjB' },
+          ],
+        },
+      })
+
+      expect(res.status).toBe(500)
+      expect(ctx.sqlite.inTransaction).toBe(false)
+      const rows = await ctx.db.select().from(studySubject)
+      expect(rows.find((s) => s.name === 'SubjA')).toBeUndefined()
+      expect(rows.find((s) => s.name === 'SubjB')).toBeUndefined()
+    })
   })
 
   describe('POST /api/subjects/bulk/validate', () => {
