@@ -16,7 +16,7 @@ Migration 016 adds two tables, `activity_events` and `activity_event_targets` ([
 
 - `id` and `occurred_at` (UTC, stored the way `utcNow()` stores timestamps).
 - `category` from the closed set `data`, `import`, `move`, `delete`, `reference`, `security`, `settings`, and `connected_app`.
-- `action` from a closed dot-namespaced set, such as `import.bulk_combined`, `scan_move.executed`, `container.updated`, `collection.deleted_with_contents`, and `auth.login_failed`.
+- `action` from a closed dot-namespaced set, such as `import.bulk_combined`, `scan_move.executed`, `paper.moved`, `container.updated`, `collection.deleted_with_contents`, and `auth.login_failed`. Interactive Paper moves between Sheets use `paper.moved` rather than `scan_move.executed` (which covers Micronix plates and Cryovial boxes).
 - `outcome` from `succeeded`, `partial`, `failed`, and `denied`.
 - `actor_type` (`user`, `system`, `anonymous`), `actor_user_id`, `actor_name` (snapshot at event time), and `actor_role` (effective role at event time, member-capped for MCP).
 - `channel` from `web`, `mcp`, `transfer`, and `system`.
@@ -27,14 +27,14 @@ Migration 016 adds two tables, `activity_events` and `activity_event_targets` ([
 - `redacted_at` and `redacted_by`, left null unless an admin redacts the event's free text.
 - `count`, defaulting to 1 and incremented for grouped failed sign-ins.
 
-`activity_event_targets` links an event to every record it touched so per-record **Record history** runs against an index without scanning `activity_events`.
+`activity_event_targets` links an event to every record it touched (including its primary target) so per-record **Record history** and target-filtered Activity queries run through the targets primary key index without scanning `activity_events`.
 
 - Columns are `event_id` (with `ON DELETE CASCADE`), `entity_type`, `entity_id`, and `relation` (`created`, `updated`, `moved`, `deleted`, `source_collection`, `target_collection`, `study`, and similar roles).
-- The primary key is `(entity_type, entity_id, event_id, relation)`. A secondary index on `(event_id)` keeps cascade deletes off full table scans.
+- The primary key is `(entity_type, entity_id, event_id, relation)`. Target-filtered queries drive from a distinct subquery/union over `activity_event_targets` joined to `activity_events` by primary key, with no unindexed `OR` fallback on `activity_events.target_type`/`target_id`. A secondary index on `(event_id)` keeps cascade deletes off full table scans.
 
-One bulk import, **Scan move**, or cascade delete writes one `activity_events` row plus chunked link rows in `activity_event_targets`. Large delete cascades link at most 500 descendants, always store exact deleted counts in `summary`, and set `targetsTruncated`. At current lab scale, both tables are expected to grow by about 12 to 16 MB per year.
+One bulk import, **Scan move**, or cascade delete writes one `activity_events` row plus chunked link rows in `activity_event_targets`. Lists inside `summary` (`collectionsCreated`, `sourceCollections`, `targetCollections`, `collections`, `studyShortCodes`, `collectionNames`, setting configuration names) are capped by item count and UTF-8 byte budget with exact totals and `*Truncated` flags so real summaries stay under the 4 KB limit. Large delete cascades link at most 500 descendants, always store exact deleted counts in `summary`, and set `targetsTruncated`. At current lab scale, both tables are expected to grow by about 12 to 16 MB per year.
 
-Edits store old and new values for each changed field. Free-text fields (`comment`, `description`, `notes`, `protocol`) are cut to about 200 characters each. Failed sign-ins are grouped into one event per attempted account per minute with `count` incremented as attempts arrive. Attempts on accounts that do not exist share one unknown-account event per minute, and the HTTP response stays unchanged so it never reveals whether an account exists. IP addresses and user agents are not stored on events.
+Edits store old and new values for each changed field. Free-text fields (`comment`, `description`, `notes`, `protocol`, and free-text JSON `properties` on **Derivation**, **Control batch**, and reagent edits) are cut to about 200 characters each. Failed sign-ins are grouped into one event per attempted account per minute with `count` incremented as attempts arrive. Attempts on accounts that do not exist share one unknown-account event per minute, and the HTTP response stays unchanged so it never reveals whether an account exists. IP addresses and user agents are not stored on events.
 
 Page loads, searches, statistics, MCP reads, exports, and personal preferences (theme, personal table views, personal **Export configurations**) are never recorded.
 
@@ -96,7 +96,7 @@ Routine sign-in events (`auth.login_succeeded`, `auth.login_failed`, `auth.logou
 
 Because edit events keep truncated free-text values, an **Admin** must be able to remove accidental sensitive text from an event after cleaning up the underlying record.
 
-Redaction is **Admin**-only. Redacting an event replaces its stored free-text values with `"[redacted]"` and sets `redacted_at` and `redacted_by` on the row. It also records an admin-only `activity.redacted` event naming the redacted event, never the removed text. Only redaction and incrementing `count` on a grouped failed sign-in ever modify an existing event.
+Redaction is **Admin**-only and driven by the action registry: every action in `ACTIVITY_ACTION_REGISTRY` declares its `freeTextFields` dot-paths (empty when an action carries no free text, or nested paths such as `changes.comment` and `changes.properties`), so new actions cannot miss redaction. Redacting an event walks the action's declared paths, replaces stored free-text values with `"[redacted]"`, sets `redacted_at` and `redacted_by` on the row, and returns a resolved `redactedByUser` attribution on the wire. It also records an admin-only `activity.redacted` event naming the redacted event, never the removed text. Only redaction and incrementing `count` on a grouped failed sign-in ever modify an existing event.
 
 ## Privacy and the label rule
 
