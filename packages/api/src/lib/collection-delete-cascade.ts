@@ -21,6 +21,7 @@ import {
 import { and, eq, inArray, or, sql, isNotNull } from 'drizzle-orm'
 import { NotFoundError, CollectionDeleteBlockedError, type CollectionDeleteBlocker } from './error-handler'
 import { withWriteTransaction } from '../db/write-transaction'
+import { capDeleteCascadeTargets, recordActivity, type ActivityTarget } from './activity'
 
 const SQLITE_BATCH = 500
 
@@ -49,14 +50,19 @@ export interface DeleteCollectionWithContentsResult {
   subjectsDeleted: number
 }
 
+interface CollectionSnapshot {
+  name: string
+  locationId: number | null
+}
+
 /** Per-kind table access. A Record, so adding a CollectionEntityType fails to compile until it has an entry. */
 interface CollectionKind {
   label: string
   /** All storage_container ids in the collection (tubes, wells, papers). */
   containerIds(database: Database, id: number): number[]
-  exists(database: Database, id: number): boolean
-  /** Deletes the collection row (and a box's or bag's sheets); returns the number of sheets deleted. */
-  deleteRow(database: Database, id: number): number
+  getSnapshot(database: Database, id: number): CollectionSnapshot | null
+  /** Deletes the collection row (and a box's or bag's sheets); returns the deleted sheet IDs. */
+  deleteRow(database: Database, id: number): number[]
 }
 
 function paperIdsOnSheets(database: Database, sheetColumn: typeof sheet.boxId | typeof sheet.bagId, id: number): number[] {
@@ -69,8 +75,8 @@ function paperIdsOnSheets(database: Database, sheetColumn: typeof sheet.boxId | 
     .map((x) => x.id)
 }
 
-function deleteSheets(database: Database, sheetColumn: typeof sheet.boxId | typeof sheet.bagId, id: number): number {
-  return database.delete(sheet).where(eq(sheetColumn, id)).returning({ id: sheet.id }).all().length
+function deleteSheets(database: Database, sheetColumn: typeof sheet.boxId | typeof sheet.bagId, id: number): number[] {
+  return database.delete(sheet).where(eq(sheetColumn, id)).returning({ id: sheet.id }).all().map((r) => r.id)
 }
 
 const COLLECTION_KINDS: Record<CollectionEntityType, CollectionKind> = {
@@ -80,11 +86,15 @@ const COLLECTION_KINDS: Record<CollectionEntityType, CollectionKind> = {
       ...database.select({ id: micronixTube.id }).from(micronixTube).where(eq(micronixTube.collectionId, id)).all(),
       ...database.select({ id: staticWell.id }).from(staticWell).where(eq(staticWell.collectionId, id)).all(),
     ].map((x) => x.id),
-    exists: (database, id) =>
-      database.select({ id: micronixPlate.id }).from(micronixPlate).where(eq(micronixPlate.id, id)).get() != null,
+    getSnapshot: (database, id) =>
+      database
+        .select({ name: micronixPlate.name, locationId: micronixPlate.locationId })
+        .from(micronixPlate)
+        .where(eq(micronixPlate.id, id))
+        .get() ?? null,
     deleteRow: (database, id) => {
       requireDeleted(database.delete(micronixPlate).where(eq(micronixPlate.id, id)).returning().all(), 'Micronix plate', id)
-      return 0
+      return []
     },
   },
   cryovial_box: {
@@ -96,31 +106,45 @@ const COLLECTION_KINDS: Record<CollectionEntityType, CollectionKind> = {
         .where(eq(cryovialTube.collectionId, id))
         .all()
         .map((x) => x.id),
-    exists: (database, id) =>
-      database.select({ id: cryovialBox.id }).from(cryovialBox).where(eq(cryovialBox.id, id)).get() != null,
+    getSnapshot: (database, id) =>
+      database
+        .select({ name: cryovialBox.name, locationId: cryovialBox.locationId })
+        .from(cryovialBox)
+        .where(eq(cryovialBox.id, id))
+        .get() ?? null,
     deleteRow: (database, id) => {
       requireDeleted(database.delete(cryovialBox).where(eq(cryovialBox.id, id)).returning().all(), 'Cryovial box', id)
-      return 0
+      return []
     },
   },
   box: {
     label: 'Box',
     containerIds: (database, id) => paperIdsOnSheets(database, sheet.boxId, id),
-    exists: (database, id) => database.select({ id: box.id }).from(box).where(eq(box.id, id)).get() != null,
+    getSnapshot: (database, id) =>
+      database
+        .select({ name: box.name, locationId: box.locationId })
+        .from(box)
+        .where(eq(box.id, id))
+        .get() ?? null,
     deleteRow: (database, id) => {
-      const sheetsDeleted = deleteSheets(database, sheet.boxId, id)
+      const deletedSheetIds = deleteSheets(database, sheet.boxId, id)
       requireDeleted(database.delete(box).where(eq(box.id, id)).returning().all(), 'Box', id)
-      return sheetsDeleted
+      return deletedSheetIds
     },
   },
   bag: {
     label: 'Bag',
     containerIds: (database, id) => paperIdsOnSheets(database, sheet.bagId, id),
-    exists: (database, id) => database.select({ id: bag.id }).from(bag).where(eq(bag.id, id)).get() != null,
+    getSnapshot: (database, id) =>
+      database
+        .select({ name: bag.name, locationId: bag.locationId })
+        .from(bag)
+        .where(eq(bag.id, id))
+        .get() ?? null,
     deleteRow: (database, id) => {
-      const sheetsDeleted = deleteSheets(database, sheet.bagId, id)
+      const deletedSheetIds = deleteSheets(database, sheet.bagId, id)
       requireDeleted(database.delete(bag).where(eq(bag.id, id)).returning().all(), 'Bag', id)
-      return sheetsDeleted
+      return deletedSheetIds
     },
   },
 }
@@ -138,9 +162,11 @@ export async function collectContainerIdsInCollection(
   return COLLECTION_KINDS[type].containerIds(database, id)
 }
 
-function ensureCollectionRowExists(database: Database, type: CollectionEntityType, id: number): void {
+function ensureCollectionRowExists(database: Database, type: CollectionEntityType, id: number): CollectionSnapshot {
   const kind = COLLECTION_KINDS[type]
-  if (!kind.exists(database, id)) throw new NotFoundError(kind.label, id)
+  const snapshot = kind.getSnapshot(database, id)
+  if (!snapshot) throw new NotFoundError(kind.label, id)
+  return snapshot
 }
 
 /**
@@ -377,7 +403,7 @@ export async function deleteCollectionWithContents(
 ): Promise<DeleteCollectionWithContentsResult> {
   const { type, id, removeEmptySubjects } = request
 
-  ensureCollectionRowExists(database, type, id)
+  const snapshot = ensureCollectionRowExists(database, type, id)
 
   const containerIdList = await collectContainerIdsInCollection(database, type, id)
   const containerIdSet = new Set(containerIdList)
@@ -439,6 +465,7 @@ export async function deleteCollectionWithContents(
       })
     }
 
+    const deletedSubjectIds: number[] = []
     if (removeEmptySubjects && subjectCandidates.length > 0) {
       for (const subId of subjectCandidates) {
         const r = await tx
@@ -449,12 +476,45 @@ export async function deleteCollectionWithContents(
         const n = r?.n ?? 0
         if (n === 0) {
           tx.delete(studySubject).where(eq(studySubject.id, subId)).run()
+          deletedSubjectIds.push(subId)
           subjectsDeleted++
         }
       }
     }
 
-    sheetsDeleted = COLLECTION_KINDS[type].deleteRow(tx, id)
+    const deletedSheetIds = COLLECTION_KINDS[type].deleteRow(tx, id)
+    sheetsDeleted = deletedSheetIds.length
+
+    const descendants: ActivityTarget[] = [
+      ...deletedSheetIds.map((sheetId): ActivityTarget => ({ entityType: 'sheet', entityId: sheetId, relation: 'deleted' })),
+      ...deletedSubjectIds.map((subjectId): ActivityTarget => ({ entityType: 'subject', entityId: subjectId, relation: 'deleted' })),
+      ...fullyRemovedSpecimenIds.map((specimenId): ActivityTarget => ({ entityType: 'specimen', entityId: specimenId, relation: 'deleted' })),
+      ...containerIdList.map((containerId): ActivityTarget => ({ entityType: 'container', entityId: containerId, relation: 'deleted' })),
+    ]
+    const { targets: cappedDescendants, targetsTruncated } = capDeleteCascadeTargets(descendants)
+
+    await recordActivity(tx, {
+      action: 'collection.deleted_with_contents',
+      targetType: type,
+      targetId: id,
+      targetLabel: snapshot.name,
+      summary: {
+        collectionType: type,
+        containersDeleted: containerIdList.length,
+        specimensDeleted: fullyRemovedSpecimenIds.length,
+        ...(subjectsDeleted > 0 ? { subjectsDeleted } : {}),
+        ...(sheetsDeleted > 0 ? { sheetsDeleted } : {}),
+        ...(targetsTruncated ? { targetsTruncated: true } : {}),
+        destructive: true,
+      },
+      targets: [
+        { entityType: type, entityId: id, relation: 'deleted' },
+        ...(snapshot.locationId != null
+          ? [{ entityType: 'location' as const, entityId: snapshot.locationId, relation: 'source_location' as const }]
+          : []),
+        ...cappedDescendants,
+      ],
+    })
   })
 
   return {

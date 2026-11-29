@@ -5,6 +5,8 @@ import { validateControlBatchName, generateUniqueBatchName } from '../validation
 import { ConflictError, NotFoundError, ValidationError } from '../error-handler'
 import type { CreateBloodControlBatchInput } from './batch-schemas'
 import { insertedRow } from '../inserted-row'
+import { withWriteTransaction } from '../../db/write-transaction'
+import { recordActivity } from '../activity'
 
 function isUniqueConstraintError(error: unknown): boolean {
   if (!(error instanceof Error)) return false
@@ -46,19 +48,37 @@ export async function createBloodControlBatch(
   }
 
   try {
-    const inserted = await database
-      .insert(controlBatch)
-      .values({
-        controlDefinitionId: definitionId,
-        name: batchName,
-        productionDate: input.productionDate || null,
-        properties: input.properties ?? null,
-        createdBy: userId,
-        updatedBy: userId,
+    return await withWriteTransaction(database, async (tx) => {
+      const inserted = await tx
+        .insert(controlBatch)
+        .values({
+          controlDefinitionId: definitionId,
+          name: batchName,
+          productionDate: input.productionDate || null,
+          properties: input.properties ?? null,
+          createdBy: userId,
+          updatedBy: userId,
+        })
+        .returning()
+      const newBatch = insertedRow(inserted, 'control batch')
+
+      await recordActivity(tx, {
+        action: 'control_batch.created',
+        targetType: 'control_batch',
+        targetId: newBatch.id,
+        targetLabel: newBatch.name,
+        summary: {
+          controlDefinitionName: definition.name,
+          productionDate: newBatch.productionDate ?? null,
+        },
+        targets: [
+          { entityType: 'control_batch', entityId: newBatch.id, relation: 'created' },
+          { entityType: 'control_definition', entityId: definitionId, relation: 'parent' },
+        ],
       })
-      .returning()
-    const newBatch = insertedRow(inserted, 'control batch')
-    return newBatch
+
+      return newBatch
+    })
   } catch (error) {
     if (isUniqueConstraintError(error)) {
       const suggestion = await generateUniqueBatchName(database, definition.name, input.productionDate).catch(

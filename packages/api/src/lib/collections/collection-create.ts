@@ -16,6 +16,8 @@ export {
 } from './collection-lifecycle'
 import { insertedRow } from '../inserted-row'
 import { collectAuditUserIds, loadUserAttributions, withUserAttribution } from '../user-attribution'
+import { withWriteTransaction } from '../../db/write-transaction'
+import { recordActivity } from '../activity'
 
 export class CollectionNameExistsError extends Error {
   constructor(message: string) {
@@ -30,21 +32,39 @@ export async function createMicronixPlate(database: Database, input: CreateColle
   if (existing) throw new CollectionNameExistsError('Plate with this name already exists')
 
   const now = utcNow()
-  const inserted = await database
-    .insert(micronixPlate)
-    .values({
-      name: input.name,
-      locationId: input.locationId,
-      barcode: input.barcode || null,
-      created: now,
-      lastUpdated: now,
-      createdBy: input.userId,
-      updatedBy: input.userId,
+  const locationPath = formatLocationPath(loc)
+  const newPlate = await withWriteTransaction(database, async (tx) => {
+    const inserted = await tx
+      .insert(micronixPlate)
+      .values({
+        name: input.name,
+        locationId: input.locationId,
+        barcode: input.barcode || null,
+        created: now,
+        lastUpdated: now,
+        createdBy: input.userId,
+        updatedBy: input.userId,
+      })
+      .returning()
+    const created = insertedRow(inserted, 'plate')
+    await recordActivity(tx, {
+      action: 'collection.created',
+      targetType: 'micronix_plate',
+      targetId: created.id,
+      targetLabel: created.name,
+      summary: {
+        collectionType: 'micronix_plate',
+        locationPath,
+      },
+      targets: [
+        { entityType: 'micronix_plate', entityId: created.id, relation: 'created' },
+        { entityType: 'location', entityId: input.locationId, relation: 'target_location' },
+      ],
     })
-    .returning()
-  const newPlate = insertedRow(inserted, 'plate')
+    return created
+  })
   const userMap = await loadUserAttributions(database, collectAuditUserIds([newPlate]))
-  return { plate: { ...withUserAttribution(newPlate, userMap), locationPath: formatLocationPath(loc) } }
+  return { plate: { ...withUserAttribution(newPlate, userMap), locationPath } }
 }
 
 export async function createCryovialBox(database: Database, input: CreateCollectionInput) {
@@ -53,21 +73,39 @@ export async function createCryovialBox(database: Database, input: CreateCollect
   if (existing) throw new CollectionNameExistsError('Cryovial box with this name already exists')
 
   const now = utcNow()
-  const inserted = await database
-    .insert(cryovialBox)
-    .values({
-      name: input.name,
-      locationId: input.locationId,
-      barcode: input.barcode || null,
-      created: now,
-      lastUpdated: now,
-      createdBy: input.userId,
-      updatedBy: input.userId,
+  const locationPath = formatLocationPath(loc)
+  const newBox = await withWriteTransaction(database, async (tx) => {
+    const inserted = await tx
+      .insert(cryovialBox)
+      .values({
+        name: input.name,
+        locationId: input.locationId,
+        barcode: input.barcode || null,
+        created: now,
+        lastUpdated: now,
+        createdBy: input.userId,
+        updatedBy: input.userId,
+      })
+      .returning()
+    const created = insertedRow(inserted, 'cryovial box')
+    await recordActivity(tx, {
+      action: 'collection.created',
+      targetType: 'cryovial_box',
+      targetId: created.id,
+      targetLabel: created.name,
+      summary: {
+        collectionType: 'cryovial_box',
+        locationPath,
+      },
+      targets: [
+        { entityType: 'cryovial_box', entityId: created.id, relation: 'created' },
+        { entityType: 'location', entityId: input.locationId, relation: 'target_location' },
+      ],
     })
-    .returning()
-  const newBox = insertedRow(inserted, 'cryovial box')
+    return created
+  })
   const userMap = await loadUserAttributions(database, collectAuditUserIds([newBox]))
-  return { box: { ...withUserAttribution(newBox, userMap), locationPath: formatLocationPath(loc) } }
+  return { box: { ...withUserAttribution(newBox, userMap), locationPath } }
 }
 
 export async function createGenericBox(database: Database, input: CreateCollectionInput) {
@@ -76,20 +114,38 @@ export async function createGenericBox(database: Database, input: CreateCollecti
   if (existing) throw new CollectionNameExistsError('Box with this name already exists')
 
   const now = utcNow()
-  const inserted = await database
-    .insert(box)
-    .values({
-      name: input.name,
-      locationId: input.locationId,
-      created: now,
-      lastUpdated: now,
-      createdBy: input.userId,
-      updatedBy: input.userId,
+  const locationPath = formatLocationPath(loc)
+  const newBox = await withWriteTransaction(database, async (tx) => {
+    const inserted = await tx
+      .insert(box)
+      .values({
+        name: input.name,
+        locationId: input.locationId,
+        created: now,
+        lastUpdated: now,
+        createdBy: input.userId,
+        updatedBy: input.userId,
+      })
+      .returning()
+    const created = insertedRow(inserted, 'box')
+    await recordActivity(tx, {
+      action: 'collection.created',
+      targetType: 'box',
+      targetId: created.id,
+      targetLabel: created.name,
+      summary: {
+        collectionType: 'box',
+        locationPath,
+      },
+      targets: [
+        { entityType: 'box', entityId: created.id, relation: 'created' },
+        { entityType: 'location', entityId: input.locationId, relation: 'target_location' },
+      ],
     })
-    .returning()
-  const newBox = insertedRow(inserted, 'box')
+    return created
+  })
   const userMap = await loadUserAttributions(database, collectAuditUserIds([newBox]))
-  return { box: { ...withUserAttribution(newBox, userMap), locationPath: formatLocationPath(loc) } }
+  return { box: { ...withUserAttribution(newBox, userMap), locationPath } }
 }
 
 export async function createBag(database: Database, input: CreateCollectionInput) {
@@ -98,18 +154,36 @@ export async function createBag(database: Database, input: CreateCollectionInput
   if (existing) throw new CollectionNameExistsError('Bag with this name already exists')
 
   const now = utcNow()
-  const inserted = await database
-    .insert(bag)
-    .values({
-      name: input.name,
-      locationId: input.locationId,
-      created: now,
-      lastUpdated: now,
-      createdBy: input.userId,
-      updatedBy: input.userId,
+  const locationPath = formatLocationPath(loc)
+  const newBag = await withWriteTransaction(database, async (tx) => {
+    const inserted = await tx
+      .insert(bag)
+      .values({
+        name: input.name,
+        locationId: input.locationId,
+        created: now,
+        lastUpdated: now,
+        createdBy: input.userId,
+        updatedBy: input.userId,
+      })
+      .returning()
+    const created = insertedRow(inserted, 'bag')
+    await recordActivity(tx, {
+      action: 'collection.created',
+      targetType: 'bag',
+      targetId: created.id,
+      targetLabel: created.name,
+      summary: {
+        collectionType: 'bag',
+        locationPath,
+      },
+      targets: [
+        { entityType: 'bag', entityId: created.id, relation: 'created' },
+        { entityType: 'location', entityId: input.locationId, relation: 'target_location' },
+      ],
     })
-    .returning()
-  const newBag = insertedRow(inserted, 'bag')
+    return created
+  })
   const userMap = await loadUserAttributions(database, collectAuditUserIds([newBag]))
-  return { bag: { ...withUserAttribution(newBag, userMap), locationPath: formatLocationPath(loc) } }
+  return { bag: { ...withUserAttribution(newBag, userMap), locationPath } }
 }

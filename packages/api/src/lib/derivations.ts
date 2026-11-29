@@ -5,8 +5,12 @@ import type { SQLiteTransaction } from 'drizzle-orm/sqlite-core'
 import type * as schema from '../db/schema'
 import {
   containerDerivation,
+  cryovialTube,
+  micronixTube,
+  paper,
   specimen,
   specimenType,
+  staticWell,
   storageContainer,
   unit,
 } from '../db/schema'
@@ -19,6 +23,7 @@ import { createContainerForSpecimen, pickContainerQuantity } from './container-c
 import { withWriteTransaction } from '../db/write-transaction'
 import { insertedRow } from './inserted-row'
 import { ConflictError, ValidationError } from './error-handler'
+import { truncateFreeText, withActivityScope } from './activity'
 
 export type DerivationType = string
 
@@ -50,7 +55,43 @@ export interface CreateDerivationResult {
   parentContainer: typeof storageContainer.$inferSelect
   childContainer: typeof storageContainer.$inferSelect
   specimen: typeof specimen.$inferSelect | undefined
+  specimenCreated?: boolean
   warnings: DerivationWarning[]
+}
+
+async function resolveDerivationContainerLabel(
+  database: DatabaseOrTransaction,
+  containerId: number,
+): Promise<string | undefined> {
+  const m = await database
+    .select({ barcode: micronixTube.barcode })
+    .from(micronixTube)
+    .where(eq(micronixTube.id, containerId))
+    .get()
+  if (m?.barcode) return m.barcode
+
+  const c = await database
+    .select({ barcode: cryovialTube.barcode, position: cryovialTube.position })
+    .from(cryovialTube)
+    .where(eq(cryovialTube.id, containerId))
+    .get()
+  if (c) return c.barcode || c.position || undefined
+
+  const p = await database
+    .select({ sublabel: paper.sublabel })
+    .from(paper)
+    .where(eq(paper.id, containerId))
+    .get()
+  if (p?.sublabel) return p.sublabel
+
+  const w = await database
+    .select({ position: staticWell.position })
+    .from(staticWell)
+    .where(eq(staticWell.id, containerId))
+    .get()
+  if (w?.position) return w.position
+
+  return undefined
 }
 
 type DatabaseOrTransaction =
@@ -62,7 +103,7 @@ async function findOrCreateDerivedSpecimen(
   parentSpecimenId: number,
   specimenTypeName: string,
   userId?: number,
-): Promise<number> {
+): Promise<{ id: number; created: boolean }> {
   const parentSpecimen = await database
     .select()
     .from(specimen)
@@ -121,7 +162,7 @@ async function findOrCreateDerivedSpecimen(
     .get()
 
   if (existing) {
-    return existing.id
+    return { id: existing.id, created: false }
   }
 
   const now = utcNow()
@@ -139,7 +180,7 @@ async function findOrCreateDerivedSpecimen(
     })
     .returning()
   const created = insertedRow(inserted, 'specimen')
-  return created.id
+  return { id: created.id, created: true }
 }
 
 async function resolveUnitIdForChild(
@@ -219,110 +260,147 @@ async function createDerivationInTx(
   database: DatabaseOrTransaction,
   input: CreateDerivationInput,
 ): Promise<CreateDerivationResult> {
-  const parent = await database
-    .select()
-    .from(storageContainer)
-    .where(eq(storageContainer.id, input.parentContainerId))
-    .get()
-
-  if (!parent) {
-    throw new ValidationError('Parent container not found')
-  }
-
-  if (input.derivationDate !== undefined && !isDateOrTimestamp(input.derivationDate)) {
-    throw new ValidationError(`Derivation date '${input.derivationDate}' is not a date (use YYYY-MM-DD)`)
-  }
-
-  const quantityError = derivationQuantityError(parent, input)
-  if (quantityError) {
-    throw new ValidationError(quantityError)
-  }
-
-  const derivedSpecimenId = await findOrCreateDerivedSpecimen(
-    database,
-    parent.specimenId,
-    input.specimenTypeName,
-    input.userId,
-  )
-
-  const specType = await database
-    .select()
-    .from(specimenType)
-    .where(eq(specimenType.name, input.specimenTypeName))
-    .get()
-
-  if (!specType) {
-    throw new ValidationError(`Specimen type '${input.specimenTypeName}' not found`)
-  }
-
-  const containerTypeValidation = await validateContainerTypeForSpecimenType(
+  return withActivityScope(
     database as Database,
-    specType.id,
-    input.container.containerType
+    { action: 'derivation.created' },
+    async (scope) => {
+      const parent = await database
+        .select()
+        .from(storageContainer)
+        .where(eq(storageContainer.id, input.parentContainerId))
+        .get()
+
+      if (!parent) {
+        throw new ValidationError('Parent container not found')
+      }
+
+      if (input.derivationDate !== undefined && !isDateOrTimestamp(input.derivationDate)) {
+        throw new ValidationError(`Derivation date '${input.derivationDate}' is not a date (use YYYY-MM-DD)`)
+      }
+
+      const quantityError = derivationQuantityError(parent, input)
+      if (quantityError) {
+        throw new ValidationError(quantityError)
+      }
+
+      const derivedSpecimenInfo = await findOrCreateDerivedSpecimen(
+        database,
+        parent.specimenId,
+        input.specimenTypeName,
+        input.userId,
+      )
+      const derivedSpecimenId = derivedSpecimenInfo.id
+
+      const specType = await database
+        .select()
+        .from(specimenType)
+        .where(eq(specimenType.name, input.specimenTypeName))
+        .get()
+
+      if (!specType) {
+        throw new ValidationError(`Specimen type '${input.specimenTypeName}' not found`)
+      }
+
+      const containerTypeValidation = await validateContainerTypeForSpecimenType(
+        database as Database,
+        specType.id,
+        input.container.containerType
+      )
+
+      if (!containerTypeValidation.valid) {
+        throw new ValidationError(containerTypeValidation.error || 'Container type not allowed for this specimen type')
+      }
+
+      const unitId = await resolveUnitIdForChild(database, input.container.containerType, input.unitSymbol)
+      const quantity = input.quantity ?? 1.0
+
+      const containerResult = await createContainerForSpecimen(derivedSpecimenId, input.container, database, {
+        userId: input.userId,
+        quantity: pickContainerQuantity({ unitId, totalQuantity: quantity, remainingQuantity: quantity }),
+      })
+
+      if (!containerResult.success || containerResult.containerId == null) {
+        const message = containerResult.error || 'Failed to create child container'
+        throw containerResult.conflict ? new ConflictError(message) : new ValidationError(message)
+      }
+
+      const child = await database
+        .select()
+        .from(storageContainer)
+        .where(eq(storageContainer.id, containerResult.containerId))
+        .get()
+
+      if (!child) {
+        throw new Error('Child container not found after creation')
+      }
+
+      const updatedParent = await reduceParentQuantity(
+        database,
+        parent,
+        input.quantityUsed,
+        input.reduceParentQuantity ?? true,
+        input.userId,
+      )
+
+      const now = utcNow()
+      const [derivation] = await database
+        .insert(containerDerivation)
+        .values({
+          parentContainerId: parent.id,
+          childContainerId: child.id,
+          derivationType: input.derivationType,
+          derivationDate: input.derivationDate ?? now,
+          operatorId: input.operatorId ?? null,
+          protocol: input.protocol ?? null,
+          notes: input.notes ?? null,
+          properties: input.properties ?? null,
+          created: now,
+        })
+        .returning()
+
+      const derivedSpec = await database
+        .select()
+        .from(specimen)
+        .where(eq(specimen.id, derivedSpecimenId))
+        .get()
+
+      const [parentLabel, childLabel] = await Promise.all([
+        resolveDerivationContainerLabel(database, parent.id),
+        resolveDerivationContainerLabel(database, child.id),
+      ])
+
+      scope.setTarget({
+        targetType: 'derivation',
+        targetId: derivation.id,
+        targetLabel: input.derivationType,
+      })
+      scope.setSummary({
+        derivationType: input.derivationType,
+        ...(parentLabel ? { parentContainerLabel: parentLabel } : {}),
+        ...(childLabel ? { childContainerLabel: childLabel } : {}),
+        specimenType: input.specimenTypeName,
+        ...(input.protocol !== undefined ? { protocol: truncateFreeText(input.protocol) } : {}),
+        ...(input.notes !== undefined ? { notes: truncateFreeText(input.notes) } : {}),
+      })
+      scope.addTargets([
+        { entityType: 'derivation', entityId: derivation.id, relation: 'created' },
+        { entityType: 'container', entityId: parent.id, relation: 'parent' },
+        { entityType: 'container', entityId: child.id, relation: 'child' },
+        {
+          entityType: 'specimen',
+          entityId: derivedSpecimenId,
+          relation: derivedSpecimenInfo.created ? 'created' : 'updated',
+        },
+      ])
+
+      return {
+        derivation,
+        parentContainer: updatedParent,
+        childContainer: child,
+        specimen: derivedSpec,
+        specimenCreated: derivedSpecimenInfo.created,
+        warnings: [],
+      }
+    },
   )
-
-  if (!containerTypeValidation.valid) {
-    throw new ValidationError(containerTypeValidation.error || 'Container type not allowed for this specimen type')
-  }
-
-  const unitId = await resolveUnitIdForChild(database, input.container.containerType, input.unitSymbol)
-  const quantity = input.quantity ?? 1.0
-
-  const containerResult = await createContainerForSpecimen(derivedSpecimenId, input.container, database, {
-    userId: input.userId,
-    quantity: pickContainerQuantity({ unitId, totalQuantity: quantity, remainingQuantity: quantity }),
-  })
-
-  if (!containerResult.success || containerResult.containerId == null) {
-    const message = containerResult.error || 'Failed to create child container'
-    throw containerResult.conflict ? new ConflictError(message) : new ValidationError(message)
-  }
-
-  const child = await database
-    .select()
-    .from(storageContainer)
-    .where(eq(storageContainer.id, containerResult.containerId))
-    .get()
-
-  if (!child) {
-    throw new Error('Child container not found after creation')
-  }
-
-  const updatedParent = await reduceParentQuantity(
-    database,
-    parent,
-    input.quantityUsed,
-    input.reduceParentQuantity ?? true,
-    input.userId,
-  )
-
-  const now = utcNow()
-  const [derivation] = await database
-    .insert(containerDerivation)
-    .values({
-      parentContainerId: parent.id,
-      childContainerId: child.id,
-      derivationType: input.derivationType,
-      derivationDate: input.derivationDate ?? now,
-      operatorId: input.operatorId ?? null,
-      protocol: input.protocol ?? null,
-      notes: input.notes ?? null,
-      properties: input.properties ?? null,
-      created: now,
-    })
-    .returning()
-
-  const derivedSpec = await database
-    .select()
-    .from(specimen)
-    .where(eq(specimen.id, derivedSpecimenId))
-    .get()
-
-  return {
-    derivation,
-    parentContainer: updatedParent,
-    childContainer: child,
-    specimen: derivedSpec,
-    warnings: [],
-  }
 }
