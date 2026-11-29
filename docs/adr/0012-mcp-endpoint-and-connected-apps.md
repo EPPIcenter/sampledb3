@@ -32,3 +32,11 @@ These five decisions are costly to reverse and govern the feature across all tic
 - **Wire serialization**: `/api/mcp` JSON responses pass through `omitOnWireMiddleware` ([ADR 0005](./0005-wire-dto-omit-on-wire.md)), so MCP tools leave unset optional fields out rather than emitting `null` values, keeping `structuredContent` consistent with text responses.
 - **Domain alignment**: Amends [ADR 0005](./0005-wire-dto-omit-on-wire.md) to allow Transfer link downloads (`GET /api/transfers/:id/:token`) as a second `keepNullsOnWire` caller alongside JSON Container export, so staged files preserve exact bytes (including null columns in JSON Container exports) and download headers (`Content-Disposition`, `Cache-Control`, `Content-Length`, `X-Content-Type-Options`). No other existing ADR is contradicted: imports go through [ADR 0006](./0006-unified-container-inbound-write.md) and [ADR 0010](./0010-specimen-registration.md); exports use [ADR 0009](./0009-container-read-view.md) and [ADR 0011](./0011-container-selection.md); errors and request logging follow [ADR 0004](./0004-structured-logging-and-error-persistence.md).
 - **Observability**: Structured request logs record `connectedAppId` (the connection's public id) on MCP requests, and `last_used_at` is updated at most once per minute per connection.
+
+## Amendment (ADR 0013)
+
+[ADR 0013](./0013-activity-events.md) records **Connected app** lifecycle and security events as admin-only **Activity events** instead of `error_logs` warnings.
+
+- Approved, denied, and disconnected connections, bulk disconnects when a user's sessions end, revocations after refresh token reuse, and refused **Transfer links** write to `activity_events`.
+- Write actions taken through `/api/mcp` or `/api/transfers` attribute the **Activity event** to the user and record `channel`, `connected_app_id`, and `connected_app_name` snapshots.
+- The read-only MCP `list_activity` tool returns only data, import, move, delete, and reference events. Security, settings, and **Connected app** events never cross `/api/mcp`, matching the **Member** cap.

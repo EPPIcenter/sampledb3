@@ -280,6 +280,14 @@ _Avoid_: Signed URL, temp link, presigned link
 The users who created and last updated a record (`created_by` and `updated_by` in the database). Detail pages show `"Created <date> by <name> · Updated <date> by <name>"`. Opt-in **Export columns** (`created_by`, `updated_by`) and MCP lookups (`find_collections`, `list_studies`) return user names when recorded. Raw `createdBy` and `updatedBy` integers stay off the wire; API responses carry optional `{ id, name, deactivated? }` objects (`createdByUser`, `updatedByUser`) loaded in one batched query per response and omitted when unset. Older records created before SampleDB recorded creators have no stored user and show `"Not recorded"` (never `"Unknown user"`). Deactivated accounts show `"<name> (deactivated)"`.
 _Avoid_: Labeling blank legacy creators `"Unknown user"` or guessing a creator; exposing raw `createdBy`/`updatedBy` integers on the wire; adding `created_by`/`updated_by` to default export or table views
 
+**Activity event**:
+A recorded change in SampleDB. Each event captures who acted, when it happened, which channel was used (the web app, a **Connected app**, a **Transfer link**, or system), the action and outcome, the affected records, and a compact summary. One logical action, such as a bulk import, **Scan move**, edit, or **Destructive action**, writes one event in the same database transaction as the change so the two always agree. Unlike Error Logs (operational failures for debugging, ADR 0004), Activity events answer who did what and when across data, sign-in, user, settings, and Connected app changes. Routine reads, exports, and personal preferences are not recorded. Activity events are for day-to-day tracing and are not a formal, tamper-proof compliance trail.
+_Avoid_: Audit log (implies formal compliance that SampleDB does not claim), provenance (reserved for biological origin in **Provenance hierarchy**), error log (separate sink for operational failures)
+
+**Record history**:
+The chronological list of **Activity events** that created, changed, moved, or derived one specific record (such as a **Container**, **Specimen**, **Subject**, **Study**, **Collection**, **Location**, or **Control batch**). Shown newest first in the History panel on detail pages alongside **Record authorship**, and queryable through MCP `list_activity`. For records created before tracking began, the History panel notes that earlier history is not recorded.
+_Avoid_: Provenance (reserved for biological origin), audit log (implies formal compliance), version history or changelog (events keep compact summaries, not restorable row snapshots)
+
 ## Scope
 
 What SampleDB is and is not — for product descriptions and documentation.

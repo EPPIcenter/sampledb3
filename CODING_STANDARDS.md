@@ -48,6 +48,14 @@ Paths are relative to `packages/api/`, unless they start with `packages/`.
 - In a new or changed route handler, map a response that has a schema in `@sampledb/contract/wire` to that wire DTO before `c.json` (ADR 0005). Today those schemas cover a Container (`enrichedContainerWireSchema`) and the Specimen summary returned beside it (`specimenSummaryWireSchema`, ADR 0007).
 - Leave null omission to `omitOnWireMiddleware`: do not call `toWireJson()` in a route handler (ADR 0005). Only two file-download responses opt out by calling `keepNullsOnWire` from `src/middleware/omit-on-wire.ts`: a JSON Container export in `src/routes/export.ts` (so every row keeps its null columns) and a Transfer link download in `src/routes/transfers.ts` (so staged files keep their exact bytes and download headers, ADR 0012). No other response calls `keepNullsOnWire`.
 
+### Activity events
+
+- Record every data change inside its `withWriteTransaction` through `recordActivity` or `withActivityScope` from `src/lib/activity/` (ADR 0013). Wrap nested domain writes in `withActivityScope` so one logical action produces one event and rolls back automatically on failure or inside `withRolledBackTransaction`. Record failed sign-ins in their own small write before returning 401.
+- Follow the label rule (ADR 0013). An event may carry one record's own name or barcode as `target_label`, or inside a single-record edit's `summary`, with free-text diffs (`comment`, `description`, `notes`, `protocol`) cut to about 200 characters each. Never store a list of Subject names or barcodes, at any length.
+- Never store Subject lists, barcode lists, uploaded file contents, filter bodies, passwords, password hashes, session cookies, OAuth codes or tokens, Transfer link URLs, IP addresses, or user agents in `activity_events` or `activity_event_targets` (ADR 0013). Validate every `summary` with a strict per-action Zod schema and keep it under 4 KB.
+- Keep `security`, `settings`, and `connected_app` events restricted to admins in the web API, and never expose them on `/api/mcp` (ADR 0012, ADR 0013). Never record reads, exports, or personal preference writes.
+- When adding a non-mutating `POST` route or a staging-only MCP `write` tool that intentionally records no event, add it to the named test-guard exception list with a reason instead of bypassing the guard (ADR 0013). Do not add new routes to `DEFERRED_ACTIVITY_ROUTES`.
+
 ### API tests
 
 - Give each test its own database from `setupTestDatabase()`, and close it with `cleanupTestDatabase()` in `afterEach`.
