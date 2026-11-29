@@ -24,7 +24,7 @@ import {
   resolveTagsByName,
   UnknownNameError,
 } from './name-resolvers'
-import { listEffectiveExportConfigurations } from './tools/list-export-columns'
+import { listEffectiveExportConfigurations } from '../settings'
 
 export const MAX_INLINE_SELECTION_ENTRIES = 500
 
