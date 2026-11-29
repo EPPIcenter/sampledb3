@@ -20,7 +20,7 @@ import {
   parseStagedBulkImportMetadata,
   resolveCollectionLocationInputs,
 } from '../bulk-import'
-import { defineMcpTool, REQUIRE_USER_INTERACTION_META } from '../types'
+import { defineMcpTool, jsonToolResult, REQUIRE_USER_INTERACTION_META } from '../types'
 
 export { failedSubjectSchema }
 
@@ -160,9 +160,6 @@ export const importTool = defineMcpTool({
       fileDeleted,
     }
 
-    return {
-      content: [{ type: 'text', text: JSON.stringify(payload, null, 2) }],
-      structuredContent: payload,
-    }
+    return jsonToolResult(payload)
   },
 })

@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { defineMcpTool } from '../types'
+import { defineMcpTool, jsonToolResult } from '../types'
 
 const whoamiOutputSchema = z.object({
   user: z.object({
@@ -52,14 +52,6 @@ export const whoamiTool = defineMcpTool({
           }),
     }
 
-    return {
-      content: [
-        {
-          type: 'text',
-          text: JSON.stringify(payload, null, 2),
-        },
-      ],
-      structuredContent: payload,
-    }
+    return jsonToolResult(payload)
   },
 })

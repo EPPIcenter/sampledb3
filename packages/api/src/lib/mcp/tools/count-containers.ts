@@ -6,7 +6,7 @@ import {
   mcpExportSummarySchema,
   resolveMcpContainerSelection,
 } from '../container-selection-input'
-import { defineMcpTool } from '../types'
+import { defineMcpTool, jsonToolResult } from '../types'
 
 export const countContainersInputSchema = z.object({
   selection: containerSelectionInputSchema.describe(
@@ -45,9 +45,6 @@ export const countContainersTool = defineMcpTool({
       summary: formatMcpExportSummary(result.summary),
     }
 
-    return {
-      content: [{ type: 'text', text: JSON.stringify(payload, null, 2) }],
-      structuredContent: payload,
-    }
+    return jsonToolResult(payload)
   },
 })

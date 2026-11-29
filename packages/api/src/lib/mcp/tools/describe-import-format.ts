@@ -4,7 +4,7 @@ import {
   describeBulkImportFormat,
   type BulkImportFormatDescription,
 } from '@sampledb/contract'
-import { defineMcpTool } from '../types'
+import { defineMcpTool, jsonToolResult } from '../types'
 
 const containerTypeSchema = z.enum(BULK_IMPORT_CONTAINER_TYPES)
 
@@ -73,14 +73,6 @@ export const describeImportFormatTool = defineMcpTool({
       args.containerType ? { containerType: args.containerType } : undefined,
     )
 
-    return {
-      content: [
-        {
-          type: 'text',
-          text: JSON.stringify(payload, null, 2),
-        },
-      ],
-      structuredContent: payload as unknown as Record<string, unknown>,
-    }
+    return jsonToolResult(payload)
   },
 })

@@ -7,7 +7,7 @@ import {
   serializeStagedBulkImportMetadata,
 } from '../bulk-import'
 import { resolveStudyByShortCode } from '../name-resolvers'
-import { defineMcpTool } from '../types'
+import { defineMcpTool, jsonToolResult } from '../types'
 
 export const startImportInputSchema = z.object({
   containerType: bulkImportContainerTypeSchema.describe(
@@ -98,9 +98,6 @@ export const startImportTool = defineMcpTool({
       expiresInSeconds: transfer.expiresInSeconds,
     }
 
-    return {
-      content: [{ type: 'text', text: JSON.stringify(payload, null, 2) }],
-      structuredContent: payload,
-    }
+    return jsonToolResult(payload)
   },
 })

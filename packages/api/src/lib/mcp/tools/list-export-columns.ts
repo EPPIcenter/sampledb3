@@ -5,7 +5,7 @@ import {
   getPersonalExportConfigurations,
   getSharedExportConfigurations,
 } from '../../settings'
-import { defineMcpTool } from '../types'
+import { defineMcpTool, jsonToolResult } from '../types'
 
 export interface EffectiveExportConfiguration {
   name: string
@@ -99,9 +99,6 @@ export const listExportColumnsTool = defineMcpTool({
       ...(defaultConfiguration !== undefined ? { defaultConfiguration } : {}),
     }
 
-    return {
-      content: [{ type: 'text', text: JSON.stringify(payload, null, 2) }],
-      structuredContent: payload,
-    }
+    return jsonToolResult(payload)
   },
 })

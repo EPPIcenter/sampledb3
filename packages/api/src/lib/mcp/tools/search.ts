@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { searchUnified } from '../../search/unified-search'
-import { defineMcpTool } from '../types'
+import { defineMcpTool, jsonToolResult } from '../types'
 
 const DEFAULT_SEARCH_LIMIT = 25
 const MAX_SEARCH_LIMIT = 50
@@ -91,9 +91,6 @@ export const searchTool = defineMcpTool({
       truncated: sliced.length < response.count,
     }
 
-    return {
-      content: [{ type: 'text', text: JSON.stringify(payload, null, 2) }],
-      structuredContent: payload,
-    }
+    return jsonToolResult(payload)
   },
 })

@@ -36,7 +36,7 @@ import {
   type FailedSubjectEntry,
   type RawValidationProblem,
 } from '../bulk-import'
-import { defineMcpTool } from '../types'
+import { defineMcpTool, jsonToolResult } from '../types'
 
 export const validateImportInputSchema = z.object({
   importId: z
@@ -293,9 +293,6 @@ export const validateImportTool = defineMcpTool({
       summary,
     }
 
-    return {
-      content: [{ type: 'text', text: JSON.stringify(payload, null, 2) }],
-      structuredContent: payload,
-    }
+    return jsonToolResult(payload)
   },
 })

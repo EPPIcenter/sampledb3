@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { findCollections } from '../../collections/collection-list'
 import { resolveLocationByPath } from '../name-resolvers'
-import { defineMcpTool } from '../types'
+import { defineMcpTool, jsonToolResult } from '../types'
 
 const DEFAULT_PAGE_LIMIT = 25
 const MAX_PAGE_LIMIT = 50
@@ -98,9 +98,6 @@ export const findCollectionsTool = defineMcpTool({
       limit: Math.min(Math.max(1, args.limit), MAX_PAGE_LIMIT),
     })
 
-    return {
-      content: [{ type: 'text', text: JSON.stringify(payload, null, 2) }],
-      structuredContent: payload,
-    }
+    return jsonToolResult(payload)
   },
 })

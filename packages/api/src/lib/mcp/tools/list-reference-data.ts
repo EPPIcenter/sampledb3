@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { getReferenceDataCatalog } from '../../reference-data'
 import { resolveSpecimenTypeByName, resolveTagByName } from '../name-resolvers'
-import { defineMcpTool } from '../types'
+import { defineMcpTool, jsonToolResult } from '../types'
 
 const DEFAULT_SECTION_LIMIT = 100
 const MAX_SECTION_LIMIT = 200
@@ -148,9 +148,6 @@ export const listReferenceDataTool = defineMcpTool({
       },
     }
 
-    return {
-      content: [{ type: 'text', text: JSON.stringify(payload, null, 2) }],
-      structuredContent: payload,
-    }
+    return jsonToolResult(payload)
   },
 })

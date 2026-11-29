@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { getStudyById, listStudies } from '../../studies/study-read'
 import { resolveStudyByShortCode } from '../name-resolvers'
-import { defineMcpTool } from '../types'
+import { defineMcpTool, jsonToolResult } from '../types'
 
 const DEFAULT_PAGE_LIMIT = 25
 const MAX_PAGE_LIMIT = 50
@@ -94,10 +94,7 @@ export const listStudiesTool = defineMcpTool({
           hasMore: false,
         },
       }
-      return {
-        content: [{ type: 'text', text: JSON.stringify(payload, null, 2) }],
-        structuredContent: payload,
-      }
+      return jsonToolResult(payload)
     }
 
     const search = args.search?.trim() || undefined
@@ -113,9 +110,6 @@ export const listStudiesTool = defineMcpTool({
       },
     }
 
-    return {
-      content: [{ type: 'text', text: JSON.stringify(payload, null, 2) }],
-      structuredContent: payload,
-    }
+    return jsonToolResult(payload)
   },
 })

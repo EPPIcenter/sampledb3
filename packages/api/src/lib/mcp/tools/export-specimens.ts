@@ -4,7 +4,7 @@ import { formatExportTimestamp } from '../../export/container-export'
 import { runSpecimensCsvExport } from '../../export/specimens-csv'
 import { createDownloadTransfer } from '../../transfers/transfer-service'
 import { resolveStudyByShortCode } from '../name-resolvers'
-import { defineMcpTool } from '../types'
+import { defineMcpTool, jsonToolResult } from '../types'
 
 export const exportSpecimensInputSchema = z.object({
   studyShortCode: z
@@ -83,9 +83,6 @@ export const exportSpecimensTool = defineMcpTool({
       expiresInSeconds: transfer.expiresInSeconds,
     }
 
-    return {
-      content: [{ type: 'text', text: JSON.stringify(payload, null, 2) }],
-      structuredContent: payload,
-    }
+    return jsonToolResult(payload)
   },
 })

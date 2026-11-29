@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { requireTransferPublicOrigin } from '../origin'
 import { createUploadTransfer } from '../../transfers/transfer-service'
-import { defineMcpTool } from '../types'
+import { defineMcpTool, jsonToolResult } from '../types'
 
 export const uploadFilterFileInputSchema = z.object({
   fileName: z
@@ -53,9 +53,6 @@ export const uploadFilterFileTool = defineMcpTool({
       expiresInSeconds: transfer.expiresInSeconds,
     }
 
-    return {
-      content: [{ type: 'text', text: JSON.stringify(payload, null, 2) }],
-      structuredContent: payload,
-    }
+    return jsonToolResult(payload)
   },
 })

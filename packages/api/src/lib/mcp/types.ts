@@ -71,3 +71,13 @@ export function defineMcpTool<
 >(definition: McpToolDefinition<TInput>): McpToolDefinition<TInput> {
   return definition
 }
+
+/**
+ * Format a structured JSON payload as an MCP tool result with matching text and structuredContent.
+ */
+export function jsonToolResult(payload: object): CallToolResult {
+  return {
+    content: [{ type: 'text', text: JSON.stringify(payload, null, 2) }],
+    structuredContent: payload as Record<string, unknown>,
+  }
+}

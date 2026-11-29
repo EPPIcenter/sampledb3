@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { listLocationTree, type LocationTreeNode } from '../../locations/location-read'
 import { resolveLocationByPath } from '../name-resolvers'
-import { defineMcpTool } from '../types'
+import { defineMcpTool, jsonToolResult } from '../types'
 
 const DEFAULT_LOCATION_LIMIT = 100
 const MAX_LOCATION_LIMIT = 200
@@ -77,9 +77,6 @@ export const listLocationsTool = defineMcpTool({
       limit,
     })
 
-    return {
-      content: [{ type: 'text', text: JSON.stringify(payload, null, 2) }],
-      structuredContent: payload,
-    }
+    return jsonToolResult(payload)
   },
 })

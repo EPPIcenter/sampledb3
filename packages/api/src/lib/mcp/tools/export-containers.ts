@@ -9,7 +9,7 @@ import {
   resolveMcpContainerSelection,
   resolveMcpExportColumns,
 } from '../container-selection-input'
-import { defineMcpTool } from '../types'
+import { defineMcpTool, jsonToolResult } from '../types'
 import {
   DEFAULT_PREVIEW_ROWS,
   MAX_PREVIEW_ROWS,
@@ -135,9 +135,6 @@ export const exportContainersTool = defineMcpTool({
       expiresInSeconds: transfer.expiresInSeconds,
     }
 
-    return {
-      content: [{ type: 'text', text: JSON.stringify(payload, null, 2) }],
-      structuredContent: payload,
-    }
+    return jsonToolResult(payload)
   },
 })

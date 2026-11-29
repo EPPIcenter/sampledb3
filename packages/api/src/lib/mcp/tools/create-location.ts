@@ -6,7 +6,7 @@ import { findClosestMatches } from '../../closest-matches'
 import { ValidationError } from '../../error-handler'
 import { createLocationPath } from '../../location-creation'
 import { splitLocationPath } from '../../locations/location-path'
-import { defineMcpTool, REQUIRE_USER_INTERACTION_META } from '../types'
+import { defineMcpTool, jsonToolResult, REQUIRE_USER_INTERACTION_META } from '../types'
 
 export { REQUIRE_USER_INTERACTION_META, splitLocationPath }
 
@@ -170,15 +170,7 @@ export const createLocationTool = defineMcpTool({
         existing,
       }
 
-      return {
-        content: [
-          {
-            type: 'text',
-            text: JSON.stringify(payload, null, 2),
-          },
-        ],
-        structuredContent: payload,
-      }
+      return jsonToolResult(payload)
     } catch (error) {
       if (error instanceof ValidationError) {
         return {
