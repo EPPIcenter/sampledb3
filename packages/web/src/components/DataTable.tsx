@@ -45,6 +45,8 @@ interface DataTableProps<T> {
   }
   /** Optional class for the root wrapper (e.g. dashboard-card for themed pages). */
   className?: string
+  /** Accessible name of the table, such as "Studies". */
+  label?: string
 }
 
 /**
@@ -64,6 +66,7 @@ export default function DataTable<T extends { id: number }>({
   pagination,
   sort,
   className,
+  label = 'Results',
 }: DataTableProps<T>) {
   const [localSortColumn, setLocalSortColumn] = useState<string | null>(
     initialSortColumn != null ? String(initialSortColumn) : null
@@ -117,7 +120,7 @@ export default function DataTable<T extends { id: number }>({
   return (
     <div className={className ?? 'bg-app-card rounded-lg shadow overflow-hidden'}>
       <AppTable
-        label="Results"
+        label={label}
         columns={tableColumns}
         rows={pageRows}
         getRowKey={getRowKey ?? ((row) => row.id)}
