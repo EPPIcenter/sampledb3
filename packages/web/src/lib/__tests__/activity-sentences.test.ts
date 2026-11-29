@@ -247,4 +247,95 @@ describe('activity-sentences', () => {
       getActivityTargetUrl(makeEvent({ target: { type: 'setting', id: 'connected_apps' } })),
     ).toBeNull()
   })
+
+  it('formats paper.moved, multi-study bulk imports, subjects_with_specimens, and qpcr_experiment.plate_saved (S6, S9, Spec 4)', () => {
+    expect(
+      formatActivitySentence(
+        makeEvent({
+          category: 'move',
+          action: 'paper.moved',
+          summary: {
+            collectionType: 'sheet',
+            movedCount: 3,
+            sourceCollections: [{ type: 'sheet', name: 'Sheet-A' }],
+            targetCollections: [{ type: 'sheet', name: 'Sheet-B' }],
+          },
+        }),
+      ),
+    ).toBe('Moved 3 papers from Sheet-A to Sheet-B')
+
+    expect(
+      formatActivitySentence(
+        makeEvent({
+          category: 'move',
+          action: 'paper.moved',
+          summary: {
+            collectionType: 'sheet',
+            movedCount: 1,
+            sourceCollections: [{ type: 'sheet', name: 'Sheet-A' }],
+            targetCollections: [{ type: 'sheet', name: 'Sheet-B' }],
+          },
+        }),
+        { contextEntityType: 'container' },
+      ),
+    ).toBe('Moved from Sheet-A to Sheet-B (1 paper)')
+
+    expect(
+      formatActivitySentence(
+        makeEvent({
+          category: 'import',
+          action: 'import.specimens_bulk',
+          target: { label: 'batch.csv' },
+          summary: {
+            studyShortCodes: ['MAL-01', 'MAL-02'],
+            specimensCreated: 10,
+            containersCreated: 12,
+            fileName: 'batch.csv',
+          },
+        }),
+      ),
+    ).toBe('Imported 10 Specimens and 12 Containers into MAL-01, MAL-02 from batch.csv')
+
+    expect(
+      formatActivitySentence(
+        makeEvent({
+          category: 'import',
+          action: 'import.subjects_bulk',
+          target: { label: 'subjects.csv' },
+          summary: {
+            studyShortCodes: ['MAL-01', 'MAL-02'],
+            subjectsCreated: 5,
+            fileName: 'subjects.csv',
+          },
+        }),
+      ),
+    ).toBe('Imported 5 Subjects into MAL-01, MAL-02 from subjects.csv')
+
+    expect(
+      formatActivitySentence(
+        makeEvent({
+          category: 'import',
+          action: 'import.subjects_with_specimens',
+          target: { type: 'subject', id: '7', label: 'SUBJ-01' },
+          summary: {
+            studyShortCode: 'MAL-01',
+            subjectsCreated: 1,
+            specimensCreated: 2,
+            containersCreated: 3,
+          },
+        }),
+      ),
+    ).toBe('Registered Subject SUBJ-01 in MAL-01 (1 Subject, 2 Specimens, 3 Containers)')
+
+    expect(
+      formatActivitySentence(
+        makeEvent({
+          category: 'data',
+          action: 'qpcr_experiment.plate_saved',
+          target: { type: 'qpcr_experiment', id: '4', label: 'EXP-4' },
+          summary: { wellCount: 96 },
+        }),
+      ),
+    ).toBe('Saved plate layout for qPCR experiment EXP-4 (96 wells)')
+  })
 })

@@ -166,7 +166,7 @@ export function formatActivitySentence(
       let sentence = `Imported ${countText}`
       if (studyCodes.length > 0) {
         sentence += ` into ${joinList(studyCodes)}`
-      } else if (targetLabel) {
+      } else if (targetLabel && targetLabel !== fileName) {
         sentence += ` into ${targetLabel}`
       }
       if (fileName) sentence += ` from ${fileName}`
@@ -179,22 +179,32 @@ export function formatActivitySentence(
     case 'import.specimens_bulk': {
       const specimens = asNumber(summary.specimensCreated) ?? 0
       const containers = asNumber(summary.containersCreated) ?? 0
-      const studyCode = asString(summary.studyShortCode) ?? targetLabel
+      const studyCodes = asStringArray(summary.studyShortCodes)
       const fileName = asString(summary.fileName)
+      const studyText =
+        studyCodes.length > 0
+          ? joinList(studyCodes)
+          : asString(summary.studyShortCode) ??
+            (targetLabel && targetLabel !== fileName ? targetLabel : undefined)
       const counts = [plural(specimens, 'Specimen')]
       if (containers > 0) counts.push(plural(containers, 'Container'))
       let sentence = `Imported ${counts.join(' and ')}`
-      if (studyCode) sentence += ` into ${studyCode}`
+      if (studyText) sentence += ` into ${studyText}`
       if (fileName) sentence += ` from ${fileName}`
       return sentence
     }
 
     case 'import.subjects_bulk': {
       const subjects = asNumber(summary.subjectsCreated) ?? 0
-      const studyCode = asString(summary.studyShortCode) ?? targetLabel
+      const studyCodes = asStringArray(summary.studyShortCodes)
       const fileName = asString(summary.fileName)
+      const studyText =
+        studyCodes.length > 0
+          ? joinList(studyCodes)
+          : asString(summary.studyShortCode) ??
+            (targetLabel && targetLabel !== fileName ? targetLabel : undefined)
       let sentence = `Imported ${plural(subjects, 'Subject')}`
-      if (studyCode) sentence += ` into ${studyCode}`
+      if (studyText) sentence += ` into ${studyText}`
       if (fileName) sentence += ` from ${fileName}`
       return sentence
     }
@@ -230,14 +240,34 @@ export function formatActivitySentence(
       const movedCount = asNumber(summary.movedCount) ?? 0
       const sources = asCollectionRefs(summary.sourceCollections).map((c) => c.name)
       const targets = asCollectionRefs(summary.targetCollections).map((c) => c.name)
-      const unitLabel = summary.collectionType === 'cryovial_box' ? 'cryovial' : 'tube'
       const fromText = sources.length > 0 ? ` from ${joinList(sources)}` : ''
       const toText = targets.length > 0 ? ` to ${joinList(targets)}` : targetLabel ? ` to ${targetLabel}` : ''
 
+      if (summary.collectionType === 'sheet') {
+        if (contextType === 'container') {
+          return `Moved${fromText}${toText} (${plural(movedCount, 'paper')})`
+        }
+        return `Moved ${plural(movedCount, 'paper')}${fromText}${toText}`
+      }
+
+      const unitLabel = summary.collectionType === 'cryovial_box' ? 'cryovial' : 'tube'
       if (contextType === 'container') {
         return `Moved${fromText}${toText} in a Scan move of ${plural(movedCount, unitLabel)}`
       }
       return `Moved ${plural(movedCount, unitLabel)}${fromText}${toText} in a Scan move`
+    }
+
+    case 'paper.moved': {
+      const movedCount = asNumber(summary.movedCount) ?? 0
+      const sources = asCollectionRefs(summary.sourceCollections).map((c) => c.name)
+      const targets = asCollectionRefs(summary.targetCollections).map((c) => c.name)
+      const fromText = sources.length > 0 ? ` from ${joinList(sources)}` : ''
+      const toText = targets.length > 0 ? ` to ${joinList(targets)}` : targetLabel ? ` to ${targetLabel}` : ''
+
+      if (contextType === 'container') {
+        return `Moved${fromText}${toText} (${plural(movedCount, 'paper')})`
+      }
+      return `Moved ${plural(movedCount, 'paper')}${fromText}${toText}`
     }
 
     case 'collection.moved': {

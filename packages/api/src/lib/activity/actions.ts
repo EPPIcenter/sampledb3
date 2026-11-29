@@ -166,7 +166,25 @@ export const ACTIVITY_ACTION_REGISTRY = {
     freeTextFields: [],
     summarySchema: z
       .object({
-        collectionType: z.enum(['micronix_plate', 'cryovial_box', 'sheet']),
+        collectionType: z.enum(['micronix_plate', 'cryovial_box']),
+        atomicMode: z.enum(['all_or_nothing', 'best_effort']).optional(),
+        movedCount: nonNegInt,
+        errorCount: nonNegInt.optional(),
+        sourceCollections: z.array(collectionRefSchema).optional(),
+        sourceCollectionsTotal: nonNegInt.optional(),
+        sourceCollectionsTruncated: z.boolean().optional(),
+        targetCollections: z.array(collectionRefSchema).optional(),
+        targetCollectionsTotal: nonNegInt.optional(),
+        targetCollectionsTruncated: z.boolean().optional(),
+      })
+      .strict(),
+  },
+  'paper.moved': {
+    category: 'move',
+    freeTextFields: [],
+    summarySchema: z
+      .object({
+        collectionType: z.literal('sheet'),
         atomicMode: z.enum(['all_or_nothing', 'best_effort']).optional(),
         movedCount: nonNegInt,
         errorCount: nonNegInt.optional(),

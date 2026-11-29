@@ -644,7 +644,7 @@ export async function executeMoves(
           targetMap.size === 1 ? [...targetMap.entries()][0] : undefined
 
         await recordActivity(tx, {
-          action: 'scan_move.executed',
+          action: collectionType === 'sheet' ? 'paper.moved' : 'scan_move.executed',
           outcome: errors.length === 0 ? 'succeeded' : 'partial',
           targetType: singleTarget ? collectionType : null,
           targetId: singleTarget ? singleTarget[0] : null,

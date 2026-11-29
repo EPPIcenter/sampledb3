@@ -516,6 +516,7 @@ describe('activity recorder and action registry', () => {
         'import.derivations_csv',
         'control_batch.created_with_specimens',
         'scan_move.executed',
+        'paper.moved',
         'collection.moved',
         'sheet.moved',
         'location.created',

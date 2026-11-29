@@ -1104,7 +1104,7 @@ describe('Activity events for imports, moves, single Specimen registration, and 
       expect(await getEvents(ctx.db)).toHaveLength(1)
     })
 
-    it('records scan_move.executed for moving paper containers across sheets', async () => {
+    it('records paper.moved for moving paper containers across sheets (S6)', async () => {
       const now = utcNow()
       const [srcSheet] = await ctx.db
         .insert(sheet)
@@ -1143,7 +1143,7 @@ describe('Activity events for imports, moves, single Specimen registration, and 
 
       const events = await getEvents(ctx.db)
       expect(events).toHaveLength(1)
-      expect(events[0]!.action).toBe('scan_move.executed')
+      expect(events[0]!.action).toBe('paper.moved')
       expect(events[0]!.summary).toMatchObject({
         collectionType: 'sheet',
         movedCount: 1,

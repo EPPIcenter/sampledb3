@@ -146,4 +146,47 @@ describe('RecordHistoryPanel', () => {
     ).toBeInTheDocument()
     await waitFor(() => expect(activityLogApi.recordHistory).toHaveBeenCalledTimes(2))
   })
+
+  it('resets pagination to page 1 when switching to another record (S9)', async () => {
+    const user = userEvent.setup()
+    vi.mocked(activityLogApi.recordHistory).mockImplementation(async (entityType, entityId, params) => ({
+      record: { type: entityType, id: String(entityId) },
+      events: [
+        {
+          id: Number(entityId) * 100 + (params?.page ?? 1),
+          occurredAt: '2026-11-20 12:00:00',
+          category: 'data',
+          action: 'container.updated',
+          outcome: 'succeeded',
+          actor: { type: 'user', id: 1, name: 'Maya Chen' },
+          channel: 'web',
+          summary: { changes: { comment: { from: 'a', to: 'b' } } },
+          count: 1,
+        },
+      ],
+      pagination: {
+        page: params?.page ?? 1,
+        limit: 20,
+        total: 40,
+        totalPages: 2,
+        hasMore: (params?.page ?? 1) < 2,
+      },
+      createdBeforeTracking: false,
+    }))
+
+    const { rerender } = await render(<RecordHistoryPanel entityType="container" entityId={42} />)
+    expect(await screen.findByText('Page 1 of 2')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Next' }))
+    expect(await screen.findByText('Page 2 of 2')).toBeInTheDocument()
+
+    rerender(<RecordHistoryPanel entityType="container" entityId={99} />)
+    expect(await screen.findByText('Page 1 of 2')).toBeInTheDocument()
+
+    const callsFor99 = vi
+      .mocked(activityLogApi.recordHistory)
+      .mock.calls.filter(([, id]) => id === 99)
+    expect(callsFor99.length).toBeGreaterThan(0)
+    expect(callsFor99.every(([, , params]) => params?.page === 1)).toBe(true)
+  })
 })

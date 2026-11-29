@@ -19,7 +19,18 @@ export default function RecordHistoryPanel({
   className = '',
   variant = 'dashboard',
 }: RecordHistoryPanelProps) {
-  const [page, setPage] = useState(1)
+  const recordKey = `${entityType}:${String(entityId)}`
+  const [pageState, setPageState] = useState<{ recordKey: string; page: number }>({
+    recordKey,
+    page: 1,
+  })
+  const page = pageState.recordKey === recordKey ? pageState.page : 1
+  const setPage = (updater: (prev: number) => number) => {
+    setPageState((prev) => ({
+      recordKey,
+      page: updater(prev.recordKey === recordKey ? prev.page : 1),
+    }))
+  }
   const query = useRecordHistory(entityType, entityId, { page, limit: DEFAULT_PAGE_SIZE })
   const data = query.data
   const events = data?.events ?? []
