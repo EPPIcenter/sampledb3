@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'bun:test'
+import { afterAll, beforeAll, describe, expect, it } from 'bun:test'
 import { formatExportCellValue, getExportColumnKind } from '../export-columns'
 
 describe('export column catalog', () => {
@@ -40,5 +40,88 @@ describe('formatExportCellValue', () => {
   it('formats created as ISO timestamp', () => {
     const result = formatExportCellValue('created', new Date('2024-01-15T10:30:00Z'))
     expect(result).toContain('2024-01-15T10:30:00')
+  })
+})
+
+describe('formatExportCellValue in a non-UTC process time zone', () => {
+  const originalTz = process.env.TZ
+  beforeAll(() => {
+    process.env.TZ = 'America/Los_Angeles'
+  })
+  afterAll(() => {
+    if (originalTz === undefined) delete process.env.TZ
+    else process.env.TZ = originalTz
+  })
+
+  it('reads a zoneless stored timestamp as UTC', () => {
+    expect(formatExportCellValue('created', '2026-11-29 16:46:31')).toBe('2026-11-29T16:46:31.000Z')
+    expect(formatExportCellValue('last_updated', '2026-11-29T16:46:31')).toBe('2026-11-29T16:46:31.000Z')
+  })
+
+  it('keeps the zone of a timestamp that names one', () => {
+    expect(formatExportCellValue('created', '2026-11-29T16:46:31Z')).toBe('2026-11-29T16:46:31.000Z')
+    expect(formatExportCellValue('created', '2026-11-29T16:46:31+02:00')).toBe('2026-11-29T14:46:31.000Z')
+  })
+
+  it('keeps the calendar day of a stored collection date', () => {
+    expect(formatExportCellValue('collection_date', '2026-11-29')).toBe('2026-11-29')
+    expect(formatExportCellValue('collection_date', '2026-11-29 23:30:00')).toBe('2026-11-29')
+  })
+
+  it('reads a zoneless timestamp with a lowercase t as UTC', () => {
+    expect(formatExportCellValue('created', '2026-11-29t16:46:31')).toBe('2026-11-29T16:46:31.000Z')
+  })
+
+  it('keeps a timestamp in a local DST gap on its UTC instant', () => {
+    expect(formatExportCellValue('created', '2026-03-08 02:30:00')).toBe('2026-03-08T02:30:00.000Z')
+  })
+
+  it('leaves text that is not a timestamp as it is', () => {
+    expect(formatExportCellValue('created', 'not a date')).toBe('not a date')
+  })
+
+  it('reads a padded collection date', () => {
+    expect(formatExportCellValue('collection_date', ' 2026-11-29T00:00:00Z ')).toBe('2026-11-29')
+  })
+
+  // [process time zone, stored text, the day it names]
+  const dateForms: Array<[string, string, string]> = [
+    // JavaScript reads these as local time.
+    ['America/Los_Angeles', '11/29/2026', '2026-11-29'],
+    ['Pacific/Auckland', '11/29/2026', '2026-11-29'],
+    ['Pacific/Auckland', 'Nov 29 2026', '2026-11-29'],
+    ['America/Los_Angeles', '11/29/2026 23:30:00', '2026-11-29'],
+    ['Asia/Tokyo', '11/29/2026 01:00:00', '2026-11-29'],
+    // Days on which DST skips local midnight, east and west of UTC.
+    ['Asia/Beirut', '03/29/2026', '2026-03-29'],
+    ['Asia/Beirut', 'Mar 29 2026', '2026-03-29'],
+    ['Africa/Cairo', '4/24/2026', '2026-04-24'],
+    ['America/Havana', '03/08/2026', '2026-03-08'],
+    // Partial ISO dates, which JavaScript reads as UTC.
+    ['America/Los_Angeles', '2026-11', '2026-11-01'],
+    ['America/Los_Angeles', '2026', '2026-01-01'],
+    ['Pacific/Auckland', '2026-11', '2026-11-01'],
+    // Text that names a zone keeps its UTC day.
+    ['America/Los_Angeles', 'Sun, 29 Nov 2026 00:00:00 GMT', '2026-11-29'],
+    ['Asia/Tokyo', 'Sat, 28 Nov 2026 15:00:00 GMT', '2026-11-28'],
+    ['Asia/Kolkata', 'Sat, 28 Nov 2026 18:30:00 GMT', '2026-11-28'],
+    ['Pacific/Auckland', 'Sat, 28 Nov 2026 11:00:00 GMT', '2026-11-28'],
+    ['America/Los_Angeles', '11/29/2026 10:00:00 +09:00', '2026-11-29'],
+    ['Asia/Tokyo', '11/29/2026 20:00 -0800', '2026-11-30'],
+  ]
+
+  for (const [tz, text, day] of dateForms) {
+    it(`reads collection date ${JSON.stringify(text)} as ${day} in ${tz}`, () => {
+      process.env.TZ = tz
+      try {
+        expect(formatExportCellValue('collection_date', text)).toBe(day)
+      } finally {
+        process.env.TZ = 'America/Los_Angeles'
+      }
+    })
+  }
+
+  it('leaves a partial ISO date with no such month as it is', () => {
+    expect(formatExportCellValue('collection_date', '2026-13')).toBe('2026-13')
   })
 })

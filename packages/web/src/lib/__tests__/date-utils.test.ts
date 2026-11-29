@@ -126,6 +126,20 @@ describe('server timestamps (UTC with no zone marker)', () => {
     expect(parseDisplayDate('2026-11-01T01:10:02.000Z').toISOString()).toBe(expected)
     expect(parseDisplayDate('2026-10-31T18:10:02-07:00').toISOString()).toBe(expected)
     expect(parseDisplayDate('2026-11-01 01:10').toISOString()).toBe('2026-11-01T01:10:00.000Z')
+    expect(parseDisplayDate('2026-11-01t01:10:02').toISOString()).toBe(expected)
+  })
+
+  it('parseDisplayDate keeps a padded YYYY-MM-DD on its calendar day', async () => {
+    const { parseDisplayDate } = await import('../date-utils')
+    const d = parseDisplayDate(' 2024-01-15 ')
+    expect([d.getFullYear(), d.getMonth(), d.getDate()]).toEqual([2024, 0, 15])
+  })
+
+  it('parseDisplayDate gives an invalid date for text that is not a date', async () => {
+    const { parseDisplayDate } = await import('../date-utils')
+    expect(Number.isNaN(parseDisplayDate('not a date').getTime())).toBe(true)
+    // An omitted field arrives undefined whatever its type says.
+    expect(Number.isNaN(parseDisplayDate(undefined as unknown as string).getTime())).toBe(true)
   })
 
   it('formatDate shows the local day for a timestamp just after midnight UTC', async () => {

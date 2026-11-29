@@ -1,4 +1,5 @@
 import type { CsvCellValue } from './csv'
+import { parseStoredTimestamp } from './stored-timestamp'
 
 export type ExportColumnKind = 'identifier' | 'numeric' | 'date' | 'timestamp' | 'text'
 
@@ -80,18 +81,26 @@ export function getExportColumnKind(key: string): ExportColumnKind {
   return COLUMN_KIND_BY_KEY.get(key) ?? 'text'
 }
 
+/** Text that names a time zone: GMT, UTC or a US zone abbreviation, or an offset after a time. */
+const NAMES_ZONE = /\b(?:GMT|UTC|UT|[ECMP][SD]T)\b|\dZ$|\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?\s*[+-]\d{2}:?\d{2}\b/i
+
 function formatDateOnly(value: unknown): string {
   if (typeof value === 'string') {
-    if (/^\d{4}-\d{2}-\d{2}$/.test(value)) {
-      return value
-    }
-    const isoDateMatch = value.match(/^(\d{4}-\d{2}-\d{2})(T|\s|$)/)
+    const text = value.trim()
+    const isoDateMatch = text.match(/^(\d{4}-\d{2}-\d{2})([Tt\s]|$)/)
     if (isoDateMatch) {
       return isoDateMatch[1]
     }
-    const date = new Date(value)
+    const isoPartial = /^(\d{4})(?:-(0[1-9]|1[0-2]))?$/.exec(text)
+    if (isoPartial) {
+      return `${isoPartial[1]}-${isoPartial[2] ?? '01'}-01`
+    }
+    // JavaScript reads text in other forms (`11/29/2026`, `Nov 29 2026 10:00`) as local time, so
+    // its local day is the day it names, even on a day DST skips local midnight. Text that names
+    // a zone keeps its UTC day.
+    const date = new Date(text)
     if (!isNaN(date.getTime())) {
-      return date.toISOString().split('T')[0]
+      return NAMES_ZONE.test(text) ? date.toISOString().split('T')[0] : localCalendarDay(date)
     }
   } else if (value instanceof Date) {
     return value.toISOString().split('T')[0]
@@ -99,10 +108,16 @@ function formatDateOnly(value: unknown): string {
   return String(value)
 }
 
+function localCalendarDay(date: Date): string {
+  const month = String(date.getMonth() + 1).padStart(2, '0')
+  const day = String(date.getDate()).padStart(2, '0')
+  return `${date.getFullYear()}-${month}-${day}`
+}
+
 function formatTimestamp(value: unknown): string {
   if (typeof value === 'string') {
-    const date = new Date(value)
-    if (!isNaN(date.getTime())) {
+    const date = parseStoredTimestamp(value)
+    if (date) {
       return date.toISOString()
     }
   } else if (value instanceof Date) {

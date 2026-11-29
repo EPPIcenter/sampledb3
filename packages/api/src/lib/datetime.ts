@@ -1,3 +1,7 @@
+import { parseStoredTimestamp } from '@sampledb/contract'
+
+export { parseStoredTimestamp }
+
 const DAY_MS = 24 * 60 * 60 * 1000
 
 /**
@@ -17,22 +21,6 @@ export function utcNow(): string {
 /** The instant exactly `days` × 24 hours before `now`, independent of the local time zone. */
 export function daysBefore(now: Date, days: number): Date {
   return new Date(now.getTime() - days * DAY_MS)
-}
-
-/**
- * The instant a stored timestamp names. A value without a zone (`YYYY-MM-DD HH:MM:SS`,
- * `YYYY-MM-DDTHH:MM:SS`, or a bare `YYYY-MM-DD`) is UTC, whatever the process time zone;
- * `new Date(text)` would read the first two as local time. Null when the text isn't a date.
- */
-export function parseStoredTimestamp(value: string): Date | null {
-  const text = value.trim()
-  const zoneless = /^(\d{4}-\d{2}-\d{2})(?:[T ](\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?))?$/.exec(text)
-  let date = new Date(text)
-  if (zoneless) {
-    const [, day, time = '00:00:00'] = zoneless
-    date = new Date(`${day}T${time}Z`)
-  }
-  return Number.isNaN(date.getTime()) ? null : date
 }
 
 /** The UTC month (`YYYY-MM`) of a stored timestamp or date, or null when it isn't a date. */
