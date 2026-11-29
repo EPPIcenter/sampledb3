@@ -39,7 +39,11 @@ import { createErrorLogsRoutes } from './routes/error-logs'
 import { createDataAuditRoutes } from './routes/data-audit'
 import { createQpcrExperimentsRoutes } from './routes/qpcr-experiments'
 import { createMcpRoutes } from './routes/mcp'
+import { createOAuthRoutes, createOAuthWellKnownRoutes } from './routes/oauth'
 import { getAllowedOrigins, isMcpEndpointPath } from './lib/mcp/origin'
+import { pruneOAuthArtifacts } from './lib/oauth/oauth-service'
+import { isConnectedAppsEnabled } from './lib/settings'
+import { logWarn } from './lib/observability'
 import { handleRouteError } from './lib/error-handler'
 import { requestContextMiddleware } from './middleware/request-context'
 import { getAppBuildId } from './lib/app-build-id'
@@ -203,6 +207,8 @@ app.route('/api/error-logs', createErrorLogsRoutes(db))
 app.route('/api/admin/data-audit', createDataAuditRoutes(db))
 app.route('/api/qpcr-experiments', createQpcrExperimentsRoutes(db))
 app.route('/api/mcp', createMcpRoutes(db))
+app.route('/api/oauth', createOAuthRoutes(db))
+app.route('/.well-known', createOAuthWellKnownRoutes(db))
 
 // Serve static files from web build in production; SPA fallback for client routes
 if (process.env.NODE_ENV === 'production') {
@@ -245,6 +251,9 @@ if (process.env.NODE_ENV === 'production') {
     if (!shouldServeSpaFallback(pathOnly)) {
       return c.text('Not Found', 404)
     }
+    if (pathOnly === '/oauth/authorize' && !(await isConnectedAppsEnabled(db))) {
+      return c.text('Not Found', 404)
+    }
     const html = await readFile(join(webStaticPath, 'index.html'), 'utf-8')
     c.header('Cache-Control', 'no-cache, no-store, must-revalidate')
     return c.html(html)
@@ -269,6 +278,20 @@ console.log(`📁 Database: ${process.env.DATABASE_PATH || './sampledb_dev.sqlit
 if (process.env.ERROR_LOG_ENABLED === 'false' || process.env.ERROR_LOG_ENABLED === '0') {
   console.warn('⚠️  ERROR_LOG_ENABLED is off - errors will not be logged to the database')
 }
+
+// Prune unattached OAuth clients and expired authorization codes on startup and hourly
+const runOAuthPrune = () => {
+  pruneOAuthArtifacts(db).catch((err: unknown) => {
+    logWarn(
+      'Failed to prune OAuth artifacts',
+      { component: 'oauth-prune' },
+      err instanceof Error ? err : new Error(String(err)),
+    )
+  })
+}
+runOAuthPrune()
+const oauthPruneTimer = setInterval(runOAuthPrune, 60 * 60 * 1000)
+oauthPruneTimer.unref()
 
 // @ts-expect-error - Bun global is available at runtime
 Bun.serve({

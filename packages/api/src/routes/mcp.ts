@@ -9,7 +9,13 @@ import {
   touchConnectedAppLastUsed,
 } from '../lib/mcp/auth'
 import { MCP_SERVER_INSTRUCTIONS } from '../lib/mcp/instructions'
-import { getAllowedOrigins, isOriginAllowed } from '../lib/mcp/origin'
+import {
+  buildMcpWwwAuthenticateHeader,
+  getAllowedOrigins,
+  getPublicOrigin,
+  isOriginAllowed,
+  normalizePublicOrigin,
+} from '../lib/mcp/origin'
 import { getDefaultMcpTools, registerMcpToolsForConnection } from '../lib/mcp/tools'
 import type { McpConnectionContext, McpToolDefinition } from '../lib/mcp/types'
 import { isConnectedAppsEnabled } from '../lib/settings'
@@ -31,6 +37,8 @@ export interface CreateMcpRoutesOptions {
   now?: () => Date
   /** Display name of this SampleDB instance (defaults to INSTANCE_NAME env or 'SampleDB'). */
   instanceName?: string
+  /** Configured public origin for WWW-Authenticate resource_metadata (defaults to getPublicOrigin()). */
+  publicOrigin?: string | (() => string | null)
 }
 
 function resolveInstanceName(explicit?: string): string {
@@ -49,6 +57,13 @@ export function createMcpRoutes(database: Database, options: CreateMcpRoutesOpti
       : options.allowedOrigins
         ? () => options.allowedOrigins as readonly string[]
         : getAllowedOrigins
+  const explicitPublicOrigin = options.publicOrigin
+  const resolvePublicOrigin =
+    typeof explicitPublicOrigin === 'function'
+      ? explicitPublicOrigin
+      : explicitPublicOrigin !== undefined
+        ? () => normalizePublicOrigin(explicitPublicOrigin)
+        : getPublicOrigin
 
   const registeredTools: readonly McpToolDefinition[] = [
     ...(options.tools ?? getDefaultMcpTools()),
@@ -83,16 +98,17 @@ export function createMcpRoutes(database: Database, options: CreateMcpRoutesOpti
       }
 
       // 4. Authenticate Connected app bearer access token (accepted on /api/mcp only).
+      const wwwAuthenticate = buildMcpWwwAuthenticateHeader(resolvePublicOrigin())
       const token = extractBearerToken(c.req.header('authorization'))
       if (!token) {
-        c.header('WWW-Authenticate', 'Bearer')
+        c.header('WWW-Authenticate', wwwAuthenticate)
         throw new UnauthorizedError('Missing or invalid bearer token')
       }
 
       const now = getNow()
       const auth = await authenticateMcpToken(database, token, now)
       if (!auth) {
-        c.header('WWW-Authenticate', 'Bearer')
+        c.header('WWW-Authenticate', wwwAuthenticate)
         throw new UnauthorizedError('Invalid or expired access token')
       }
 

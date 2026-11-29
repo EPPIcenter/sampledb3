@@ -4,8 +4,9 @@ import type { Database } from '../db/client'
 import { unit, containerTypeUnit } from '../db/schema'
 import { eq, inArray, and } from 'drizzle-orm'
 import { createAdminMiddleware, createAuthMiddleware, createMemberMiddleware } from '../middleware/auth'
-import { UnauthorizedError, handleRouteError } from '../lib/error-handler'
+import { UnauthorizedError, ValidationError, handleRouteError } from '../lib/error-handler'
 import { clearDefaultsCache } from '../lib/defaults'
+import { getConfiguredPublicOrigin } from '../lib/mcp/origin'
 import { listAllowedUnitsForContainerType } from '../lib/reference-data'
 import {
   getContainerDefaults,
@@ -343,6 +344,15 @@ const tableViewConfigurationsSchema = z.object({
       }
       case 'connected_apps': {
         const validated = connectedAppsSettingsSchema.parse(actualBody)
+        if (
+          validated.enabled &&
+          process.env.NODE_ENV === 'production' &&
+          !getConfiguredPublicOrigin()
+        ) {
+          throw new ValidationError(
+            'PUBLIC_ORIGIN must be configured in production before enabling Connected apps',
+          )
+        }
         await setConnectedAppsSettings(database, validated as ConnectedAppsSettings)
         clearSettingsCache(database, 'connected_apps')
         return c.json({ key, value: validated })
