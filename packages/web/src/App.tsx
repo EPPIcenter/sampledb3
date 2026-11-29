@@ -4,6 +4,7 @@ import Dashboard from './pages/Dashboard'
 import Setup from './pages/Setup'
 import Login from './pages/Login'
 import Register from './pages/Register'
+import OAuthAuthorize from './pages/OAuthAuthorize'
 import Studies from './pages/Studies'
 import StudyDetail from './pages/StudyDetail'
 import StudyImport from './pages/StudyImport'
@@ -231,10 +232,18 @@ function AppContent() {
   const isLoginPage = location.pathname === '/login'
   const isSetupPage = location.pathname === '/setup'
   const isRegisterPage = location.pathname === '/register'
+  const isOAuthAuthorizePage = location.pathname === '/oauth/authorize'
+  const isStandalonePage = isLoginPage || isSetupPage || isRegisterPage || isOAuthAuthorizePage
 
   return (
     <SetupGuard>
-      {!isLoginPage && !isSetupPage && !isRegisterPage ? (
+      {isOAuthAuthorizePage ? (
+        <AuthGuard>
+          <Routes>
+            <Route path="/oauth/authorize" element={<OAuthAuthorize />} />
+          </Routes>
+        </AuthGuard>
+      ) : !isLoginPage && !isSetupPage && !isRegisterPage ? (
         <AuthGuard>
           <div className="min-h-screen bg-app-bg flex">
             {/* Sidebar */}
@@ -371,7 +380,7 @@ function AppContent() {
       )}
 
       {/* Floating action buttons - only show when authenticated */}
-      {!isLoginPage && !isSetupPage && !isRegisterPage && (
+      {!isStandalonePage && (
         <div 
           data-floating-buttons="true"
           className={`floating-actions group fixed right-6 bottom-6 z-50 p-2 -m-2 ${isButtonsExpanded ? 'is-open' : ''}`}
@@ -550,7 +559,7 @@ function AppContent() {
       )}
 
       {/* Modals - only show when authenticated */}
-      {!isLoginPage && !isSetupPage && !isRegisterPage && (
+      {!isStandalonePage && (
         <>
           <HotkeyHelpModal isOpen={isHelpModalOpen} onClose={toggleHelpModal} />
           <SearchModal isOpen={isSearchModalOpen} onClose={closeSearchModal} />

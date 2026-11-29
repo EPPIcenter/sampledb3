@@ -18,6 +18,7 @@ export type ApiModuleId =
   | 'statistics'
   | 'settings'
   | 'auth'
+  | 'oauth'
   | 'admin'
   | 'qpcr'
   | 'error-logs'
@@ -40,6 +41,7 @@ export const API_MODULE_IDS: ApiModuleId[] = [
   'statistics',
   'settings',
   'auth',
+  'oauth',
   'admin',
   'qpcr',
   'error-logs',
@@ -75,6 +77,7 @@ export const API_KEY_TO_MODULE: Record<string, ApiModuleId> = {
   scannerConfigurationsApi: 'settings',
   setupApi: 'settings',
   authApi: 'auth',
+  oauthApi: 'oauth',
   adminApi: 'admin',
   qpcrExperimentsApi: 'qpcr',
   errorLogsApi: 'error-logs',
@@ -113,6 +116,7 @@ const MODULE_API_KEYS: Record<ApiModuleId, string[]> = {
     'setupApi',
   ],
   auth: ['authApi'],
+  oauth: ['oauthApi'],
   admin: ['adminApi'],
   qpcr: ['qpcrExperimentsApi'],
   'error-logs': ['errorLogsApi'],
