@@ -11,7 +11,6 @@ import {
   type BulkImportColumnName,
   type BulkImportContainerType,
   type BulkImportProblemKind,
-  type BulkImportTemplateError,
 } from '@sampledb/contract'
 import type { Database } from '../../db/client'
 import { ValidationError } from '../error-handler'
@@ -348,20 +347,6 @@ export function isMissingCollectionAlreadyMissingLocation(
     return locationNotFoundKeys.has(collectionKey(colType, 'barcode', value))
   }
   return false
-}
-
-export function classifyTemplateError(err: BulkImportTemplateError): BulkImportProblemKind {
-  const msg = err.message.toLowerCase()
-  if (msg.startsWith('missing required value') || msg.includes('empty or has no data rows')) {
-    return 'missing_required_value'
-  }
-  if (msg.includes('conflicting collection_barcode') || msg.includes('not both')) {
-    return 'collection_conflict'
-  }
-  if (msg.includes('position')) {
-    return 'invalid_position'
-  }
-  return 'invalid_field_value'
 }
 
 export interface RawValidationProblem extends ValidationProblemItem {

@@ -6,6 +6,7 @@ import type {
   BulkCombinedContainer,
   BulkCombinedRequest,
   BulkCombinedValidateRequest,
+  BulkImportProblemKind,
 } from './bulk-combined'
 import { parseCsvFileRows } from './csv'
 import { PAPER_USE_SUBLABEL_NOT_BARCODE } from './paper-container-inbound'
@@ -229,6 +230,8 @@ export interface BulkImportCollectionOverride {
 }
 
 export interface BulkImportTemplateError {
+  /** Structured problem kind from the closed bulk import problem set. */
+  kind: BulkImportProblemKind
   /** 1-based spreadsheet row number (header is row 1), omitted for file-wide errors. */
   rowIndex?: number
   /** Canonical template column name when the problem belongs to a column. */
@@ -349,7 +352,12 @@ export function mapBulkImportTemplateCsv(
   } catch (error) {
     return {
       ok: false,
-      errors: [{ message: error instanceof Error ? error.message : 'Failed to parse CSV' }],
+      errors: [
+        {
+          kind: 'invalid_field_value',
+          message: error instanceof Error ? error.message : 'Failed to parse CSV',
+        },
+      ],
       collections: [],
       fileRows: [],
     }
@@ -358,7 +366,7 @@ export function mapBulkImportTemplateCsv(
   if (parsed.rows.length === 0) {
     return {
       ok: false,
-      errors: [{ message: 'CSV file is empty or has no data rows' }],
+      errors: [{ kind: 'missing_required_value', message: 'CSV file is empty or has no data rows' }],
       collections: [],
       fileRows: [],
     }
@@ -393,6 +401,7 @@ export function mapBulkImportTemplateCsv(
           fileBarcodesByNameKey.set(nameKey, { barcode: ref.barcode, fileRow })
         } else if (first.barcode !== ref.barcode) {
           errors.push({
+            kind: 'collection_conflict',
             rowIndex: fileRow,
             column: 'collection_barcode',
             value: ref.barcode,
@@ -429,12 +438,14 @@ export function mapBulkImportTemplateCsv(
   for (const { row, fileRow } of parsed.rows) {
     let rowHasError = false
     const addRowError = (
+      kind: BulkImportProblemKind,
       message: string,
       column?: BulkImportColumnName,
       value?: string,
     ) => {
       rowHasError = true
       errors.push({
+        kind,
         rowIndex: fileRow,
         ...(column ? { column } : {}),
         ...(value !== undefined ? { value } : {}),
@@ -448,13 +459,13 @@ export function mapBulkImportTemplateCsv(
     const collectionDate = trimCell(row.collection_date) || undefined
 
     if (!studyShortCode) {
-      addRowError('Missing required value: study_short_code', 'study_short_code')
+      addRowError('missing_required_value', 'Missing required value: study_short_code', 'study_short_code')
     }
     if (!subjectName) {
-      addRowError('Missing required value: subject_name', 'subject_name')
+      addRowError('missing_required_value', 'Missing required value: subject_name', 'subject_name')
     }
     if (!specimenTypeName) {
-      addRowError('Missing required value: specimen_type_name', 'specimen_type_name')
+      addRowError('missing_required_value', 'Missing required value: specimen_type_name', 'specimen_type_name')
     }
 
     let container: BulkCombinedContainer | undefined
@@ -462,27 +473,31 @@ export function mapBulkImportTemplateCsv(
       if (containerType === 'paper') {
         const parent = resolvePaperParent(row)
         if (!parent) {
-          addRowError('Missing required value: box_name or bag_name', 'box_name')
+          addRowError('missing_required_value', 'Missing required value: box_name or bag_name', 'box_name')
         } else if ('error' in parent) {
-          addRowError(parent.error, 'box_name')
+          addRowError('collection_conflict', parent.error, 'box_name')
         }
         if (!trimCell(row.sheet_name)) {
-          addRowError('Missing required value: sheet_name', 'sheet_name')
+          addRowError('missing_required_value', 'Missing required value: sheet_name', 'sheet_name')
         }
         const paperBarcode = trimCell(row.barcode)
         if (paperBarcode) {
-          addRowError(PAPER_USE_SUBLABEL_NOT_BARCODE, 'barcode', paperBarcode)
+          addRowError('invalid_field_value', PAPER_USE_SUBLABEL_NOT_BARCODE, 'barcode', paperBarcode)
         }
       } else {
         const nameCol = BULK_IMPORT_CONTAINER_TEMPLATES[containerType].collectionNameColumn ?? 'plate_name'
         if (!trimCell(row[nameCol]) && !trimCell(row.collection_barcode)) {
-          addRowError(`Missing required value: ${nameCol} (or collection_barcode)`, nameCol)
+          addRowError(
+            'missing_required_value',
+            `Missing required value: ${nameCol} (or collection_barcode)`,
+            nameCol,
+          )
         }
         if (containerType === 'micronix_tube' && !trimCell(row.barcode)) {
-          addRowError('Missing required value: barcode', 'barcode')
+          addRowError('missing_required_value', 'Missing required value: barcode', 'barcode')
         }
         if (!trimCell(row.position)) {
-          addRowError('Missing required value: position', 'position')
+          addRowError('missing_required_value', 'Missing required value: position', 'position')
         }
       }
 
@@ -521,7 +536,7 @@ export function mapBulkImportTemplateCsv(
           },
         )
         if (!mapped.success) {
-          addRowError(mapped.error)
+          addRowError('invalid_field_value', mapped.error)
         } else {
           container = mapped.data
         }

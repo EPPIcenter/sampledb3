@@ -1,5 +1,6 @@
 import {
   EXPORT_ENTRY_COLUMNS,
+  MissingExportFilterColumnError,
   parseBarcodeExportFilterCsv,
   parseMultiStudyExportFilterCsv,
   parseSingleStudyExportFilterCsv,
@@ -338,7 +339,9 @@ function parseSubjectFilterCsvToRawEntries(
     }))
   } catch (multiErr) {
     const message = multiErr instanceof Error ? multiErr.message : String(multiErr)
-    const missingStudyCol = message === 'CSV must contain a "study_short_code" column'
+    const missingStudyCol =
+      multiErr instanceof MissingExportFilterColumnError &&
+      multiErr.columnKey === 'study_short_code'
     if (missingStudyCol && hasDefaultStudyCode) {
       try {
         const singleRows = parseSingleStudyExportFilterCsv(csvText)

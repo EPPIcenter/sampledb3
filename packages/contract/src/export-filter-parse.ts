@@ -1,6 +1,18 @@
 import { parseCsv } from './csv'
 import type { SubjectDateFilter, SubjectDateSelection } from './export'
 
+export class MissingExportFilterColumnError extends Error {
+  readonly columnKey: string
+  readonly canonicalHeader: string
+
+  constructor(columnKey: string, canonicalHeader: string) {
+    super(`CSV must contain a "${canonicalHeader}" column`)
+    this.name = 'MissingExportFilterColumnError'
+    this.columnKey = columnKey
+    this.canonicalHeader = canonicalHeader
+  }
+}
+
 export interface ExportFilterColumnSpec {
   key: string
   canonicalHeader: string
@@ -97,7 +109,7 @@ function resolveColumnIndices(
 
   for (const spec of required) {
     if (!indices.has(spec.key)) {
-      throw new Error(`CSV must contain a "${spec.canonicalHeader}" column`)
+      throw new MissingExportFilterColumnError(spec.key, spec.canonicalHeader)
     }
   }
 

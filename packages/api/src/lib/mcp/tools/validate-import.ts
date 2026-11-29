@@ -17,7 +17,6 @@ import {
 import {
   bulkImportAtomicModeSchema,
   bulkImportContainerTypeSchema,
-  classifyTemplateError,
   collectionLocationInputSchema,
   computeSha256Hex,
   decodeUtf8ImportCsv,
@@ -146,7 +145,7 @@ export const validateImportTool = defineMcpTool({
     if (!mapped.ok) {
       for (const err of mapped.errors) {
         allProblems.push({
-          kind: classifyTemplateError(err),
+          kind: err.kind,
           ...(err.rowIndex !== undefined ? { row: err.rowIndex } : {}),
           ...(err.column !== undefined ? { column: err.column } : {}),
           ...(err.value !== undefined ? { value: err.value } : {}),

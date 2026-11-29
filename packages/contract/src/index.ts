@@ -24,6 +24,7 @@ export {
   type ExportColumnKind,
 } from './export-columns'
 export {
+  MissingExportFilterColumnError,
   addSubjectDates,
   parseBarcodeExportFilterCsv,
   parseMultiStudyExportFilterCsv,

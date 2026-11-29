@@ -269,7 +269,12 @@ describe('mapBulkImportTemplateCsv — blank rows, header aliases, and CSV edge 
     if (result.ok) return
 
     expect(result.errors).toEqual([
-      { rowIndex: 4, column: 'barcode', message: 'Missing required value: barcode' },
+      {
+        kind: 'missing_required_value',
+        rowIndex: 4,
+        column: 'barcode',
+        message: 'Missing required value: barcode',
+      },
     ])
   })
 
@@ -319,6 +324,7 @@ describe('mapBulkImportTemplateCsv — blank rows, header aliases, and CSV edge 
     if (result.ok) return
     expect(result.errors).toEqual([
       {
+        kind: 'missing_required_value',
         rowIndex: 2,
         column: 'plate_name',
         message: 'Missing required value: plate_name (or collection_barcode)',
@@ -480,10 +486,26 @@ describe('mapBulkImportTemplateCsv — container types and collections', () => {
     if (result.ok) return
 
     expect(result.errors).toEqual([
-      { rowIndex: 2, column: 'box_name', message: 'Provide either box_name or bag_name, not both' },
-      { rowIndex: 3, column: 'box_name', message: 'Missing required value: box_name or bag_name' },
-      { rowIndex: 3, column: 'sheet_name', message: 'Missing required value: sheet_name' },
       {
+        kind: 'collection_conflict',
+        rowIndex: 2,
+        column: 'box_name',
+        message: 'Provide either box_name or bag_name, not both',
+      },
+      {
+        kind: 'missing_required_value',
+        rowIndex: 3,
+        column: 'box_name',
+        message: 'Missing required value: box_name or bag_name',
+      },
+      {
+        kind: 'missing_required_value',
+        rowIndex: 3,
+        column: 'sheet_name',
+        message: 'Missing required value: sheet_name',
+      },
+      {
+        kind: 'invalid_field_value',
         rowIndex: 4,
         column: 'barcode',
         value: 'LEGACY-BC',
@@ -554,6 +576,7 @@ describe('mapBulkImportTemplateCsv — container types and collections', () => {
 
     expect(badResult.errors).toEqual([
       {
+        kind: 'collection_conflict',
         rowIndex: 4,
         column: 'collection_barcode',
         value: 'PB-222',
@@ -704,7 +727,12 @@ describe('mapBulkImportTemplateCsv — container types and collections', () => {
     expect(result.ok).toBe(false)
     if (result.ok) return
     expect(result.errors).toEqual([
-      { rowIndex: 2, column: 'study_short_code', message: 'Missing required value: study_short_code' },
+      {
+        kind: 'missing_required_value',
+        rowIndex: 2,
+        column: 'study_short_code',
+        message: 'Missing required value: study_short_code',
+      },
     ])
   })
 })

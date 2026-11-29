@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'bun:test'
 import {
+  MissingExportFilterColumnError,
   addSubjectDates,
   parseBarcodeExportFilterCsv,
   parseMultiStudyExportFilterCsv,
@@ -28,10 +29,17 @@ describe('parseMultiStudyExportFilterCsv', () => {
     ])
   })
 
-  it('throws when study_short_code column is missing', () => {
-    expect(() => parseMultiStudyExportFilterCsv('subject_name\nAlice')).toThrow(
-      /study_short_code/
-    )
+  it('throws MissingExportFilterColumnError when study_short_code column is missing', () => {
+    let caught: unknown
+    try {
+      parseMultiStudyExportFilterCsv('subject_name\nAlice')
+    } catch (err) {
+      caught = err
+    }
+    expect(caught).toBeInstanceOf(MissingExportFilterColumnError)
+    expect((caught as MissingExportFilterColumnError).columnKey).toBe('study_short_code')
+    expect((caught as MissingExportFilterColumnError).canonicalHeader).toBe('study_short_code')
+    expect((caught as Error).message).toMatch(/study_short_code/)
   })
 })
 
