@@ -1,5 +1,6 @@
 import { Hono } from 'hono'
 import type { Database } from '../db/client'
+import { withWriteTransaction } from '../db/write-transaction'
 import { createAuthMiddleware, createMemberMiddleware } from '../middleware/auth'
 import { 
   studySubject, 
@@ -264,7 +265,7 @@ subjects.post('/bulk', memberMiddleware, async (c) => {
     // Insert all subjects in a single transaction (all-or-nothing)
     const now = utcNow()
     const user = c.get('user')
-    const insertedSubjects = await dbInstance.transaction((tx) => {
+    const insertedSubjects = await withWriteTransaction(dbInstance, async (tx) => {
       const out: typeof studySubject.$inferSelect[] = []
       for (const subject of validSubjects) {
         const result = tx
