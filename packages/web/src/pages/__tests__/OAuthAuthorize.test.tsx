@@ -2,11 +2,15 @@ import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { Routes, Route } from 'react-router-dom'
 import userEvent from '@testing-library/user-event'
 import { render, screen, waitFor } from '../../__tests__/helpers/render'
+import { AppContent } from '../../App'
+import { DateFilterProvider } from '../../contexts/DateFilterContext'
+import { HotkeyProvider } from '../../contexts/HotkeyContext'
 import AuthGuard from '../../components/AuthGuard'
 import Login from '../Login'
 import OAuthAuthorize from '../OAuthAuthorize'
 import { authApi } from '../../lib/api/auth'
 import { oauthApi, type OAuthAuthorizeContext } from '../../lib/api/oauth'
+import { setupApi } from '../../lib/api/settings'
 
 vi.mock('../../lib/api/auth', async () => {
   const { createMockedDomainModule } = await import('../../__tests__/helpers/mock-api')
@@ -24,6 +28,15 @@ vi.mock('../../lib/api/oauth', async () => {
     oauthApi: {
       getAuthorizeContext: vi.fn(),
       submitDecision: vi.fn(),
+    },
+  })
+})
+
+vi.mock('../../lib/api/settings', async () => {
+  const { createMockedDomainModule } = await import('../../__tests__/helpers/mock-api')
+  return createMockedDomainModule('settings', {
+    setupApi: {
+      status: vi.fn(),
     },
   })
 })
@@ -270,5 +283,23 @@ describe('OAuthAuthorize Page', () => {
       scope: 'mcp',
       state: 'state-xyz',
     })
+  })
+
+  it('renders OAuthAuthorize standalone (without sidebar) when visited with a trailing slash /oauth/authorize/ (A11)', async () => {
+    vi.mocked(setupApi.status).mockResolvedValue({ initialized: true })
+    vi.mocked(oauthApi.getAuthorizeContext).mockResolvedValue(MEMBER_CONTEXT)
+
+    await render(
+      <DateFilterProvider>
+        <HotkeyProvider>
+          <AppContent />
+        </HotkeyProvider>
+      </DateFilterProvider>,
+      { initialEntries: [`/oauth/authorize/${SAMPLE_QUERY}`] },
+    )
+
+    expect(await screen.findByRole('heading', { level: 1, name: /Claude Code/i })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /allow/i })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /open menu/i })).not.toBeInTheDocument()
   })
 })

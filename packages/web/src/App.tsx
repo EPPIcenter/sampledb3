@@ -78,7 +78,7 @@ import { formatHotkey, getModifierKey, isMac } from './lib/hotkeys'
 import { useState, useRef, useEffect, useCallback } from 'react'
 import { exportApi } from './lib/api/export'
 
-function AppContent() {
+export function AppContent() {
   const navigate = useNavigate()
   const location = useLocation()
   const { canWrite, isAdmin, canCreateLocations, refreshUser } = useUser()
@@ -232,16 +232,14 @@ function AppContent() {
   const isLoginPage = location.pathname === '/login'
   const isSetupPage = location.pathname === '/setup'
   const isRegisterPage = location.pathname === '/register'
-  const isOAuthAuthorizePage = location.pathname === '/oauth/authorize'
+  const isOAuthAuthorizePage = location.pathname.replace(/\/+$/, '') === '/oauth/authorize'
   const isStandalonePage = isLoginPage || isSetupPage || isRegisterPage || isOAuthAuthorizePage
 
   return (
     <SetupGuard>
       {isOAuthAuthorizePage ? (
         <AuthGuard>
-          <Routes>
-            <Route path="/oauth/authorize" element={<OAuthAuthorize />} />
-          </Routes>
+          <OAuthAuthorize />
         </AuthGuard>
       ) : !isLoginPage && !isSetupPage && !isRegisterPage ? (
         <AuthGuard>
