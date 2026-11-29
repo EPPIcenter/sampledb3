@@ -13,6 +13,8 @@ function toEnrichedStorageContainer(view: ContainerReadView): EnrichedStorageCon
     comment: container.comment,
     created: container.created,
     lastUpdated: container.lastUpdated,
+    ...(view.createdByUser ? { createdByUser: view.createdByUser } : {}),
+    ...(view.updatedByUser ? { updatedByUser: view.updatedByUser } : {}),
     specimen: specimen
       ? {
           id: specimen.id,
@@ -22,6 +24,8 @@ function toEnrichedStorageContainer(view: ContainerReadView): EnrichedStorageCon
           collectionDate: specimen.collectionDate,
           created: specimen.created,
           lastUpdated: specimen.lastUpdated,
+          ...(specimen.createdByUser ? { createdByUser: specimen.createdByUser } : {}),
+          ...(specimen.updatedByUser ? { updatedByUser: specimen.updatedByUser } : {}),
         }
       : null,
     specimenTypeName: specimen?.specimenType?.name ?? null,

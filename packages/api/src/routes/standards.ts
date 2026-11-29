@@ -5,6 +5,7 @@ import { eq } from 'drizzle-orm'
 import { createAuthMiddleware } from '../middleware/auth'
 import { requireParam } from '../lib/common-validators'
 import { handleRouteError } from '../lib/error-handler'
+import { stripRawAuditColumns } from '../lib/user-attribution'
 
 /**
  * Create standards routes with database injection
@@ -18,7 +19,7 @@ export function createStandardsRoutes(database: Database): Hono {
   standards.get('/', authMiddleware, async (c) => {
     try {
       const standardsList = await database.select().from(standard).orderBy(standard.name)
-      return c.json({ standards: standardsList })
+      return c.json({ standards: standardsList.map(stripRawAuditColumns) })
     } catch (error) {
       return handleRouteError(error, c)
     }
@@ -43,7 +44,7 @@ export function createStandardsRoutes(database: Database): Hono {
         return c.json({ error: 'Standard not found' }, 404)
       }
 
-      return c.json({ standard: standardRecord })
+      return c.json({ standard: stripRawAuditColumns(standardRecord) })
     } catch (error) {
       return handleRouteError(error, c)
     }

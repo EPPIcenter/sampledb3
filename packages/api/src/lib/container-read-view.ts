@@ -1,5 +1,5 @@
 import { eq, inArray } from 'drizzle-orm'
-import type { SpecimenSummaryWire } from '@sampledb/contract/wire'
+import type { SpecimenSummaryWire, UserAttributionWire } from '@sampledb/contract/wire'
 import type { Database } from '../db/client'
 import {
   location,
@@ -24,6 +24,7 @@ import {
 import { projectContainerCollection } from './container-projection'
 import { toSpecimenSummaryWire } from './container-wire-mapper'
 import { resolveSpecimenSources, type SpecimenSource } from './specimens/provenance'
+import { collectAuditUserIds, loadUserAttributions } from './user-attribution'
 import type { CollectionInfo } from '../types/collections'
 
 export type ContainerReadView = {
@@ -41,6 +42,8 @@ export type ContainerReadView = {
   staticWell?: StaticWellSubtypeDetails
   specimen: SpecimenSummaryWire | null
   source: SpecimenSource | null
+  createdByUser?: UserAttributionWire
+  updatedByUser?: UserAttributionWire
 }
 
 /**
@@ -75,14 +78,6 @@ export async function loadContainerReadViews(
   const specimenTypeIds = [
     ...new Set(specimens.map((row) => row.specimenTypeId)),
   ]
-  const specimenTypes =
-    specimenTypeIds.length > 0
-      ? await database
-          .select({ id: specimenType.id, name: specimenType.name })
-          .from(specimenType)
-          .where(inArray(specimenType.id, specimenTypeIds))
-      : []
-
   const locationIds = [
     ...new Set(
       [...placements.values()]
@@ -90,10 +85,20 @@ export async function loadContainerReadViews(
         .filter((id): id is number => id != null),
     ),
   ]
-  const locations =
+  const auditUserIds = collectAuditUserIds([...containers, ...specimens])
+
+  const [specimenTypes, locations, userMap] = await Promise.all([
+    specimenTypeIds.length > 0
+      ? database
+          .select({ id: specimenType.id, name: specimenType.name })
+          .from(specimenType)
+          .where(inArray(specimenType.id, specimenTypeIds))
+      : [],
     locationIds.length > 0
-      ? await database.select().from(location).where(inArray(location.id, locationIds))
-      : []
+      ? database.select().from(location).where(inArray(location.id, locationIds))
+      : [],
+    loadUserAttributions(database, auditUserIds),
+  ])
 
   const unitById = new Map(units.map((row) => [row.id, row]))
   const locationById = new Map(locations.map((row) => [row.id, row]))
@@ -113,8 +118,10 @@ export async function loadContainerReadViews(
     const locationInfo = placement.location ? locationById.get(placement.location.id) ?? null : null
 
     const specimenSummary: SpecimenSummaryWire | null = spec
-      ? toSpecimenSummaryWire(spec, type)
+      ? toSpecimenSummaryWire(spec, type, userMap)
       : null
+    const createdByUser = container.createdBy != null ? userMap.get(container.createdBy) : undefined
+    const updatedByUser = container.updatedBy != null ? userMap.get(container.updatedBy) : undefined
 
     return {
       container,
@@ -131,6 +138,8 @@ export async function loadContainerReadViews(
       staticWell: subtypes.staticWellById.get(container.id),
       specimen: specimenSummary,
       source: sourceMap.get(container.specimenId) ?? null,
+      ...(createdByUser ? { createdByUser } : {}),
+      ...(updatedByUser ? { updatedByUser } : {}),
     }
   })
 }

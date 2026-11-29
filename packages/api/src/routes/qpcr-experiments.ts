@@ -27,6 +27,7 @@ import { resolveMicronixBarcodesToContainers } from '../lib/export/query'
 import { normalizeWellPosition, parsePlateCSV, validateWellPosition } from '../lib/plate-csv'
 import { utcNow } from '../lib/datetime'
 import { requireParam } from '../lib/common-validators'
+import { stripRawAuditColumns } from '../lib/user-attribution'
 import { withWriteTransaction } from '../db/write-transaction'
 import { recordQpcrResults } from '../lib/qpcr-results-write'
 import { serializeCsv, type CsvCellValue, type CSVExportOptions } from '@sampledb/contract'
@@ -150,7 +151,7 @@ export function createQpcrExperimentsRoutes(database: Database): Hono {
       const experiments = rows.map((row) => {
         const stats = runStatsByExp.get(row.id)
         return {
-          ...row,
+          ...stripRawAuditColumns(row),
           wellCount: wellCountByExp.get(row.id) ?? 0,
           runCount: stats?.runCount ?? 0,
           lastRunAt: stats?.lastRunAt ?? null,
@@ -191,7 +192,7 @@ export function createQpcrExperimentsRoutes(database: Database): Hono {
         reporter: 'FAM',
         sortOrder: 0,
       })
-      return c.json(inserted, 201)
+      return c.json(stripRawAuditColumns(inserted), 201)
     } catch (error) {
       if (error instanceof z.ZodError) {
         return c.json({ error: 'Validation error', details: error.issues, errorCode: 'VALIDATION_ERROR' }, 400)
@@ -218,7 +219,7 @@ export function createQpcrExperimentsRoutes(database: Database): Hono {
         .where(eq(qpcrExperimentWell.qpcrExperimentId, id))
       const wellsWithSource = await attachWellSources(database, wells)
       const experimentWithTargets = {
-        ...exp,
+        ...stripRawAuditColumns(exp),
         targets: targets.map((t) => ({
           id: t.id,
           targetName: t.targetName,
@@ -331,7 +332,7 @@ export function createQpcrExperimentsRoutes(database: Database): Hono {
         .orderBy(asc(qpcrExperimentTarget.sortOrder))
       const result = updated
       return c.json({
-        ...result,
+        ...stripRawAuditColumns(result),
         targets: targets.map((t) => ({
           id: t.id,
           targetName: t.targetName,

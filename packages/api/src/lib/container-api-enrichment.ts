@@ -1,3 +1,4 @@
+import type { UserAttributionWire } from '@sampledb/contract/wire'
 import type { Database } from '../db/client'
 import type { Location, StorageContainer, Unit } from '../db/schema'
 import type {
@@ -21,6 +22,8 @@ export type EnrichedContainerApi = StorageContainer & {
   cryovialTube?: CryovialSubtypeDetails
   paper?: PaperSubtypeDetails
   staticWell?: StaticWellSubtypeDetails
+  createdByUser?: UserAttributionWire
+  updatedByUser?: UserAttributionWire
 }
 
 export function toEnrichedContainerApi(view: ContainerReadView): EnrichedContainerApi {
@@ -36,6 +39,8 @@ export function toEnrichedContainerApi(view: ContainerReadView): EnrichedContain
     cryovialTube: view.cryovialTube,
     paper: view.paper,
     staticWell: view.staticWell,
+    ...(view.createdByUser ? { createdByUser: view.createdByUser } : {}),
+    ...(view.updatedByUser ? { updatedByUser: view.updatedByUser } : {}),
   }
 }
 

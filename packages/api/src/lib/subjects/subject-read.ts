@@ -1,3 +1,4 @@
+import type { UserAttributionWire } from '@sampledb/contract/wire'
 import type { Database } from '../../db/client'
 import {
   studySubject,
@@ -19,6 +20,7 @@ import {
   type StorageContainerSummaryRow,
 } from '../container-enrichment'
 import { NotFoundError } from '../error-handler'
+import { collectAuditUserIds, loadUserAttributions, withUserAttribution } from '../user-attribution'
 
 export type SubjectWithStudy = {
   id: number
@@ -26,6 +28,8 @@ export type SubjectWithStudy = {
   name: string
   created: string
   lastUpdated: string
+  createdByUser?: UserAttributionWire
+  updatedByUser?: UserAttributionWire
   study: {
     id: number
     title: string
@@ -64,6 +68,8 @@ export async function getSubjectWithStudy(database: Database, subjectId: number)
       name: studySubject.name,
       created: studySubject.created,
       lastUpdated: studySubject.lastUpdated,
+      createdBy: studySubject.createdBy,
+      updatedBy: studySubject.updatedBy,
       study: {
         id: study.id,
         title: study.title,
@@ -79,7 +85,8 @@ export async function getSubjectWithStudy(database: Database, subjectId: number)
     throw new NotFoundError('Subject', subjectId)
   }
 
-  return subject
+  const userMap = await loadUserAttributions(database, collectAuditUserIds([subject]))
+  return withUserAttribution(subject, userMap)
 }
 
 /** Load enriched specimen summary for a study subject. */

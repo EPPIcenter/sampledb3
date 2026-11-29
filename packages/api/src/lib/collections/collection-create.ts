@@ -15,6 +15,7 @@ export {
   CollectionLocationNotAllowedError,
 } from './collection-lifecycle'
 import { insertedRow } from '../inserted-row'
+import { collectAuditUserIds, loadUserAttributions, withUserAttribution } from '../user-attribution'
 
 export class CollectionNameExistsError extends Error {
   constructor(message: string) {
@@ -42,7 +43,8 @@ export async function createMicronixPlate(database: Database, input: CreateColle
     })
     .returning()
   const newPlate = insertedRow(inserted, 'plate')
-  return { plate: { ...newPlate, locationPath: formatLocationPath(loc) } }
+  const userMap = await loadUserAttributions(database, collectAuditUserIds([newPlate]))
+  return { plate: { ...withUserAttribution(newPlate, userMap), locationPath: formatLocationPath(loc) } }
 }
 
 export async function createCryovialBox(database: Database, input: CreateCollectionInput) {
@@ -64,7 +66,8 @@ export async function createCryovialBox(database: Database, input: CreateCollect
     })
     .returning()
   const newBox = insertedRow(inserted, 'cryovial box')
-  return { box: { ...newBox, locationPath: formatLocationPath(loc) } }
+  const userMap = await loadUserAttributions(database, collectAuditUserIds([newBox]))
+  return { box: { ...withUserAttribution(newBox, userMap), locationPath: formatLocationPath(loc) } }
 }
 
 export async function createGenericBox(database: Database, input: CreateCollectionInput) {
@@ -85,7 +88,8 @@ export async function createGenericBox(database: Database, input: CreateCollecti
     })
     .returning()
   const newBox = insertedRow(inserted, 'box')
-  return { box: { ...newBox, locationPath: formatLocationPath(loc) } }
+  const userMap = await loadUserAttributions(database, collectAuditUserIds([newBox]))
+  return { box: { ...withUserAttribution(newBox, userMap), locationPath: formatLocationPath(loc) } }
 }
 
 export async function createBag(database: Database, input: CreateCollectionInput) {
@@ -106,5 +110,6 @@ export async function createBag(database: Database, input: CreateCollectionInput
     })
     .returning()
   const newBag = insertedRow(inserted, 'bag')
-  return { bag: { ...newBag, locationPath: formatLocationPath(loc) } }
+  const userMap = await loadUserAttributions(database, collectAuditUserIds([newBag]))
+  return { bag: { ...withUserAttribution(newBag, userMap), locationPath: formatLocationPath(loc) } }
 }

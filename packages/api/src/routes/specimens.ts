@@ -15,6 +15,12 @@ import { requireParam } from '../lib/common-validators'
 import { validateBulkSpecimenRows, createBulkSpecimenRows } from '../lib/registration-orchestrator'
 import { mapIndexedZodRowIssues } from '../lib/bulk-validate-zod'
 import { insertedRow } from '../lib/inserted-row'
+import {
+  collectAuditUserIds,
+  loadUserAttributions,
+  stripRawAuditColumns,
+  withUserAttribution,
+} from '../lib/user-attribution'
 
 /**
  * Create specimens routes with database injection
@@ -69,6 +75,8 @@ specimens.get('/:id', authMiddleware, async (c) => {
         collectionDate: specimen.collectionDate,
         created: specimen.created,
         lastUpdated: specimen.lastUpdated,
+        createdBy: specimen.createdBy,
+        updatedBy: specimen.updatedBy,
         specimenType: {
           id: specimenType.id,
           name: specimenType.name,
@@ -83,7 +91,8 @@ specimens.get('/:id', authMiddleware, async (c) => {
       throw new NotFoundError('Specimen', id)
     }
 
-    return c.json({ specimen: specimenRecord })
+    const userMap = await loadUserAttributions(dbInstance, collectAuditUserIds([specimenRecord]))
+    return c.json({ specimen: withUserAttribution(specimenRecord, userMap) })
   } catch (error) {
     return handleRouteError(error, c)
   }
@@ -210,7 +219,7 @@ specimens.post('/', memberMiddleware, async (c) => {
     
     return c.json({
       specimen: {
-        ...newSpecimen,
+        ...stripRawAuditColumns(newSpecimen),
         ...(validation.resolved.studyId != null ? { studyId: validation.resolved.studyId } : {}),
       },
       container: containerResult ? { containerId: containerResult.containerId } : null,
@@ -254,7 +263,7 @@ specimens.post('/bulk', memberMiddleware, async (c) => {
     }
 
     return c.json({
-      specimens: createResult.result.specimens,
+      specimens: createResult.result.specimens.map(stripRawAuditColumns),
       created: createResult.result.created,
       containersCreated: createResult.result.containersCreated,
     }, 201)

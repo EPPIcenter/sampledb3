@@ -5,6 +5,7 @@ import { eq } from 'drizzle-orm'
 import { createAuthMiddleware } from '../middleware/auth'
 import { requireParam } from '../lib/common-validators'
 import { handleRouteError } from '../lib/error-handler'
+import { stripRawAuditColumns } from '../lib/user-attribution'
 
 /**
  * Create cell lines routes with database injection
@@ -18,7 +19,7 @@ export function createCellLinesRoutes(database: Database): Hono {
   cellLines.get('/', authMiddleware, async (c) => {
     try {
       const lines = await database.select().from(cellLine).orderBy(cellLine.name)
-      return c.json({ cellLines: lines })
+      return c.json({ cellLines: lines.map(stripRawAuditColumns) })
     } catch (error) {
       return handleRouteError(error, c)
     }
@@ -43,7 +44,7 @@ export function createCellLinesRoutes(database: Database): Hono {
         return c.json({ error: 'Cell line not found' }, 404)
       }
 
-      return c.json({ cellLine: line })
+      return c.json({ cellLine: stripRawAuditColumns(line) })
     } catch (error) {
       return handleRouteError(error, c)
     }

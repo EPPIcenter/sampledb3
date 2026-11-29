@@ -17,6 +17,7 @@ import {
   type StorageContainerSummaryRow,
 } from '../container-enrichment'
 import { NotFoundError } from '../error-handler'
+import { stripRawAuditColumns } from '../user-attribution'
 
 export type BloodControlBatchSummaryResult = {
   batch: Record<string, unknown>
@@ -57,7 +58,7 @@ async function loadBloodControlBatchWithDefinition(database: Database, batchId: 
   }
 
   const batchData = {
-    ...batchDataRaw,
+    ...stripRawAuditColumns(batchDataRaw),
     definition: definitionData
       ? {
           id: definitionData.id,

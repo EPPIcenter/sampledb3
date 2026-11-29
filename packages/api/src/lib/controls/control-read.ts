@@ -8,6 +8,7 @@ import {
 import { eq, and, desc, sql } from 'drizzle-orm'
 import { parseControlProperties } from '../control-properties'
 import { NotFoundError } from '../error-handler'
+import { stripRawAuditColumns } from '../user-attribution'
 import {
   buildControlInventoryCountSubqueries,
   controlInventoryCountSelectFields,
@@ -168,7 +169,7 @@ export async function getBloodControlBatch(database: Database, batchId: number) 
     throw new NotFoundError('Blood control batch', batchId)
   }
 
-  return { batch: result.batch }
+  return { batch: stripRawAuditColumns(result.batch) }
 }
 
 /** Load a single blood control definition by id. */
@@ -183,7 +184,7 @@ export async function getBloodControlDefinition(database: Database, definitionId
     throw new NotFoundError('Blood control', definitionId)
   }
 
-  return { control }
+  return { control: stripRawAuditColumns(control) }
 }
 
 /** List batches for a blood control definition. */
@@ -207,5 +208,5 @@ export async function listBatchesForBloodControlDefinition(
     .where(eq(controlBatch.controlDefinitionId, definitionId))
     .orderBy(desc(controlBatch.productionDate))
 
-  return { batches }
+  return { batches: batches.map(stripRawAuditColumns) }
 }
