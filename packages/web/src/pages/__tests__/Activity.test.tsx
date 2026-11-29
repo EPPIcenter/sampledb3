@@ -243,8 +243,10 @@ describe('Activity page', () => {
         )
       })
 
-      // Apply Study filter -> resets page to 1
-      await user.selectOptions(screen.getByLabelText(/^study$/i), '10')
+      // Apply Study filter via searchable, paged Study picker -> resets page to 1
+      await user.click(screen.getByLabelText(/^study$/i))
+      const studyDialog = await screen.findByRole('dialog')
+      await user.click(await within(studyDialog).findByRole('button', { name: /MAL-01/i }))
       await waitFor(() => {
         expect(activityLogApi.list).toHaveBeenLastCalledWith(
           expect.objectContaining({ page: 1, studyId: 10 }),

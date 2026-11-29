@@ -10,7 +10,6 @@ import {
 import { useUser } from '../contexts/UserContext'
 import { useToast } from '../contexts/ToastContext'
 import { useActivityList, useRedactActivityEvent } from '../hooks/useActivity'
-import { useStudies } from '../hooks/useStudies'
 import { useFocusSearchOnSlash } from '../hooks/useHotkey'
 import type { ActivityListParams } from '../lib/api/activity'
 import {
@@ -21,6 +20,7 @@ import {
 } from '../lib/activity-sentences'
 import { formatDate, formatDateTime } from '../lib/date-utils'
 import Pagination from '../components/Pagination'
+import StudyFilterPicker, { type SelectedStudyOption } from '../components/StudyFilterPicker'
 import {
   Button,
   EmptyState,
@@ -68,7 +68,7 @@ export default function Activity() {
   const [page, setPage] = useState(1)
   const [personInput, setPersonInput] = useState('')
   const [personFilter, setPersonFilter] = useState('')
-  const [studyId, setStudyId] = useState('')
+  const [selectedStudy, setSelectedStudy] = useState<SelectedStudyOption | null>(null)
   const [category, setCategory] = useState<ActivityCategoryWire | ''>('')
   const [channel, setChannel] = useState<ActivityChannelWire | ''>('')
   const [appNameInput, setAppNameInput] = useState('')
@@ -108,7 +108,7 @@ export default function Activity() {
   const listParams: ActivityListParams = useMemo(() => {
     const params: ActivityListParams = { page, limit: PAGE_SIZE }
     if (personFilter) params.actor = personFilter
-    if (studyId) params.studyId = Number(studyId)
+    if (selectedStudy) params.studyId = selectedStudy.id
     if (effectiveCategory) params.category = effectiveCategory
     if (channel) params.channel = channel
     if (appNameFilter) params.connectedAppName = appNameFilter
@@ -119,7 +119,7 @@ export default function Activity() {
   }, [
     page,
     personFilter,
-    studyId,
+    selectedStudy,
     effectiveCategory,
     channel,
     appNameFilter,
@@ -130,7 +130,7 @@ export default function Activity() {
 
   const hasActiveFilters = Boolean(
     personInput.trim() ||
-      studyId ||
+      selectedStudy ||
       effectiveCategory ||
       channel ||
       appNameInput.trim() ||
@@ -140,10 +140,8 @@ export default function Activity() {
   )
 
   const activityQuery = useActivityList(listParams)
-  const studiesQuery = useStudies(undefined, { limit: 100 })
   const redactMutation = useRedactActivityEvent()
 
-  const studies = studiesQuery.data?.studies ?? []
   const data = activityQuery.data
   const events = data?.events ?? []
   const status = fromQuery(activityQuery, { isEmpty: events.length === 0 })
@@ -155,7 +153,7 @@ export default function Activity() {
   const clearFilters = () => {
     setPersonInput('')
     setPersonFilter('')
-    setStudyId('')
+    setSelectedStudy(null)
     setCategory('')
     setChannel('')
     setAppNameInput('')
@@ -240,22 +238,14 @@ export default function Activity() {
             >
               Study
             </label>
-            <select
+            <StudyFilterPicker
               id="activity-filter-study"
-              value={studyId}
-              onChange={(e) => {
-                setStudyId(e.target.value)
+              value={selectedStudy}
+              onChange={(nextStudy) => {
+                setSelectedStudy(nextStudy)
                 setPage(1)
               }}
-              className="w-full form-select"
-            >
-              <option value="">All Studies</option>
-              {studies.map((s) => (
-                <option key={s.id} value={String(s.id)}>
-                  {s.shortCode} ({s.title})
-                </option>
-              ))}
-            </select>
+            />
           </div>
 
           <div>

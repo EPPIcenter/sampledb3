@@ -137,10 +137,15 @@ export function useStudySummaryCards() {
   return { prefetch, getCardState }
 }
 
-export function useStudies(search?: string, params?: { page?: number; limit?: number }) {
+export function useStudies(
+  search?: string,
+  params?: { page?: number; limit?: number },
+  options?: { enabled?: boolean },
+) {
   return useQuery({
     queryKey: studyKeys.list({ search, ...params }),
     queryFn: () => studiesApi.list(search, params),
+    enabled: options?.enabled ?? true,
   })
 }
 
