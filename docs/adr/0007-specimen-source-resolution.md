@@ -36,7 +36,7 @@ Per-caller shapes were the source of the original drift. A single rich shape mea
 
 ## Specimen summary on the wire
 
-Container read paths also attach a **Specimen** summary alongside the source. That summary is typed by `specimenSummaryWireSchema` in `@sampledb/contract/wire` (`id`, `studySubjectId`, `controlBatchId`, `specimenTypeId`, `collectionDate`, `created`, `lastUpdated`, optional `specimenType`). Audit columns (`createdBy` / `updatedBy`) are **not** on the wire. The API's `GET /containers/:id` projection and the collection-detail enrichment are both pinned to this contract type so persistence rows cannot leak past the seam ([ADR 0005](./0005-wire-dto-omit-on-wire.md)).
+Container read paths also attach a **Specimen** summary alongside the source. That summary is typed by `specimenSummaryWireSchema` in `@sampledb/contract/wire` (`id`, `studySubjectId`, `controlBatchId`, `specimenTypeId`, `collectionDate`, `created`, `lastUpdated`, optional `specimenType`, optional `createdByUser`, optional `updatedByUser`). Raw integer audit columns (`createdBy` / `updatedBy`) stay **off** the wire. When **Record authorship** is recorded, read paths resolve `createdByUser` / `updatedByUser` as `{ id, name, deactivated? }` (`userAttributionWireSchema`) in one batched `users` query per response and omit them when unset ([ADR 0005](./0005-wire-dto-omit-on-wire.md), [ADR 0009](./0009-container-read-view.md)). The API's `GET /containers/:id` projection and the collection-detail enrichment are both pinned to this contract type so persistence rows cannot leak past the seam ([ADR 0005](./0005-wire-dto-omit-on-wire.md)).
 
 ## Consequences
 

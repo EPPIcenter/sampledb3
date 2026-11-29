@@ -276,6 +276,10 @@ _Avoid_: Local MCP server (the tools live on the instance, not on the user's lap
 A short-lived, single-file HTTP address bound to one user and one **Connected app** for uploading an import CSV or **Export filter file**, or downloading an export file, without passing bulk file contents through an AI model.
 _Avoid_: Signed URL, temp link, presigned link
 
+**Record authorship**:
+The users who created and last updated a record (`created_by` and `updated_by` in the database). Detail pages show `"Created <date> by <name> · Updated <date> by <name>"`. Opt-in **Export columns** (`created_by`, `updated_by`) and MCP lookups (`find_collections`, `list_studies`) return user names when recorded. Raw `createdBy` and `updatedBy` integers stay off the wire; API responses carry optional `{ id, name, deactivated? }` objects (`createdByUser`, `updatedByUser`) loaded in one batched query per response and omitted when unset. Older records created before SampleDB recorded creators have no stored user and show `"Not recorded"` (never `"Unknown user"`). Deactivated accounts show `"<name> (deactivated)"`.
+_Avoid_: Labeling blank legacy creators `"Unknown user"` or guessing a creator; exposing raw `createdBy`/`updatedBy` integers on the wire; adding `created_by`/`updated_by` to default export or table views
+
 ## Scope
 
 What SampleDB is and is not — for product descriptions and documentation.

@@ -74,7 +74,10 @@ You can ask questions like these:
 - "Where is plate P0123 stored, and how full is it?"
 - "Show me the first 10 plasma containers collected in 2024 for study TCC08."
 - "Which collections sit under Freezer 1 → Shelf A?"
+- "Who created plate P0123 or study NAM15?"
 - "Search SampleDB for barcode MTX-10042."
+
+Study and collection lookups return creator and updater names when recorded. You can also request the optional `created_by` and `updated_by` columns in container previews and exports. Older records have no recorded creator, and Claude reports them as not recorded.
 
 If you mistype a study short code, specimen type, tag, or location path, SampleDB returns the closest matches so Claude can ask which one you meant rather than reporting zero results.
 

@@ -30,7 +30,7 @@ Fill in the fields, then click **Create**. SampleDB opens the study detail page.
 
 ## Study detail page
 
-A sticky header stays visible while you scroll. It shows title, short code, lead person, a **Longitudinal** badge when applicable, the description or **No description**, and counts for subjects, specimens, containers, and average specimens per subject.
+A sticky header stays visible while you scroll. It shows title, short code, lead person, a **Longitudinal** badge when applicable, the description or **No description**, who created and last updated the study, and counts for subjects, specimens, containers, and average specimens per subject. Older records without a recorded creator show **Not recorded**.
 
 Primary actions are **Create Subject** and **Export Data**. **More actions** includes **Edit study**, **Bulk import**, and **Merge subjects**. **Delete study** appears when you have permission.
 
