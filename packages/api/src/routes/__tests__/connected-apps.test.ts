@@ -143,6 +143,36 @@ describe('Connected apps management routes', () => {
         clientName: 'Claude Code',
       })
     })
+
+    it('excludes expired connections from both the user list and admin user list while keeping active refreshable ones', async () => {
+      const nowSec = Math.floor(Date.now() / 1000)
+      const refreshable = await createTestConnectedApp(ctx.db, {
+        userId: memberId,
+        clientName: 'Active Refreshable Client',
+        expiresAt: nowSec - 60, // access token expired, refresh token still valid
+        refreshToken: 'valid-refresh',
+        refreshTokenExpiresAt: nowSec + 3600,
+      })
+      await createTestConnectedApp(ctx.db, {
+        userId: memberId,
+        clientName: 'Expired 90d Client',
+        expiresAt: nowSec - 90 * 24 * 60 * 60,
+        refreshToken: 'expired-refresh',
+        refreshTokenExpiresAt: nowSec - 60,
+      })
+
+      const meRes = await ctx.request('/api/auth/me/connected-apps', { cookie: ctx.cookies.member })
+      expect(meRes.status).toBe(200)
+      const meBody = (await meRes.json()) as { connectedApps: Array<{ id: string; clientName: string }> }
+      expect(meBody.connectedApps.map((c) => c.id)).toEqual([refreshable.connectionId])
+
+      const adminRes = await ctx.request(`/api/auth/users/${memberId}/connected-apps`, {
+        cookie: ctx.cookie,
+      })
+      expect(adminRes.status).toBe(200)
+      const adminBody = (await adminRes.json()) as { connectedApps: Array<{ id: string; clientName: string }> }
+      expect(adminBody.connectedApps.map((c) => c.id)).toEqual([refreshable.connectionId])
+    })
   })
 
   describe('DELETE /api/auth/me/connected-apps/:id', () => {

@@ -1,4 +1,4 @@
-import { and, desc, eq, isNull } from 'drizzle-orm'
+import { and, desc, eq, gt, isNull, or } from 'drizzle-orm'
 import type { Database } from '../../db/client'
 import { connectedApps, oauthClients } from '../../db/schema'
 import { utcNow } from '../datetime'
@@ -12,13 +12,16 @@ export interface ConnectedAppSummary {
 }
 
 /**
- * List active (non-revoked) Connected apps for a user, most recently connected first.
+ * List active (non-revoked, non-expired) Connected apps for a user, most recently connected first.
  * Selects only public metadata fields — token hashes are never exposed.
  */
 export async function listUserConnectedApps(
   database: Database,
   userId: number,
+  now: Date = new Date(),
 ): Promise<ConnectedAppSummary[]> {
+  const nowSeconds = Math.floor(now.getTime() / 1000)
+
   return database
     .select({
       id: connectedApps.id,
@@ -29,7 +32,16 @@ export async function listUserConnectedApps(
     })
     .from(connectedApps)
     .innerJoin(oauthClients, eq(connectedApps.clientId, oauthClients.id))
-    .where(and(eq(connectedApps.userId, userId), isNull(connectedApps.revokedAt)))
+    .where(
+      and(
+        eq(connectedApps.userId, userId),
+        isNull(connectedApps.revokedAt),
+        or(
+          gt(connectedApps.refreshTokenExpiresAt, nowSeconds),
+          gt(connectedApps.accessTokenExpiresAt, nowSeconds),
+        ),
+      ),
+    )
     .orderBy(desc(connectedApps.createdAt))
 }
 

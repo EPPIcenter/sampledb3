@@ -13,6 +13,7 @@ import { createAuthRoutes } from '../auth'
 import { createMcpRoutes } from '../mcp'
 import { connectedApps, oauthAuthorizationCodes, oauthClients, users } from '../../db/schema'
 import { hashConnectedAppToken } from '../../lib/mcp/auth'
+import { pruneOAuthArtifacts } from '../../lib/oauth/oauth-service'
 import { setConnectedAppsSettings } from '../../lib/settings'
 import { clearRateLimitStoreForTesting } from '../../middleware/rate-limit'
 import {
@@ -931,6 +932,52 @@ describe('OAuth 2.1 routes', () => {
       })
       expect(deletedUserRes.status).toBe(400)
       expect(((await deletedUserRes.json()) as { error: string }).error).toBe('invalid_grant')
+    })
+
+    it('prunes expired connections during OAuth cleanup while keeping active connections', async () => {
+      await setupOAuthTest()
+      const flowExpired = await issueCodeFlow()
+      await postToken({
+        grant_type: 'authorization_code',
+        code: flowExpired.code,
+        redirect_uri: flowExpired.redirectUri,
+        client_id: flowExpired.clientId,
+        code_verifier: flowExpired.codeVerifier,
+        resource: MCP_RESOURCE,
+      })
+
+      const flowActive = await issueCodeFlow()
+      const activeTokens = (await (
+        await postToken({
+          grant_type: 'authorization_code',
+          code: flowActive.code,
+          redirect_uri: flowActive.redirectUri,
+          client_id: flowActive.clientId,
+          code_verifier: flowActive.codeVerifier,
+          resource: MCP_RESOURCE,
+        })
+      ).json()) as { refresh_token: string }
+
+      // Refresh only the second connection at day 50 so it stays active at day 91
+      now = new Date(now.getTime() + 50 * 24 * 60 * 60 * 1000)
+      const refreshRes = await postToken({
+        grant_type: 'refresh_token',
+        refresh_token: activeTokens.refresh_token,
+        client_id: flowActive.clientId,
+        resource: MCP_RESOURCE,
+      })
+      expect(refreshRes.status).toBe(200)
+
+      // Advance to day 91 so the first connection has expired while the second is still active
+      now = new Date(now.getTime() + 41 * 24 * 60 * 60 * 1000)
+      expect(await ctx.db.select().from(connectedApps)).toHaveLength(2)
+
+      const result = await pruneOAuthArtifacts(ctx.db, now)
+      expect(result.prunedConnections).toBe(1)
+
+      const remaining = await ctx.db.select().from(connectedApps)
+      expect(remaining).toHaveLength(1)
+      expect(remaining[0].clientId).toBe(flowActive.clientId)
     })
   })
 

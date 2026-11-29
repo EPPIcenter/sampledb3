@@ -6,6 +6,7 @@ import {
   connectedApps,
   oauthAuthorizationCodes,
   oauthClients,
+  transfers,
   users,
 } from '../../db/schema'
 import { withWriteTransaction } from '../../db/write-transaction'
@@ -230,14 +231,15 @@ export async function registerOAuthClient(
 }
 
 /**
- * Prune registered OAuth clients that have no Connected app row and are older than `retentionMs`,
- * plus expired authorization codes.
+ * Prune expired authorization codes, expired Connected apps (unused for 90 days with no
+ * remaining transfer rows), and registered OAuth clients with no Connected app row older than
+ * `retentionMs`.
  */
 export async function pruneOAuthArtifacts(
   database: Database,
   now: Date = new Date(),
   retentionMs: number = DEFAULT_ORPHAN_CLIENT_RETENTION_MS,
-): Promise<{ prunedClients: number; prunedCodes: number }> {
+): Promise<{ prunedClients: number; prunedCodes: number; prunedConnections: number }> {
   const nowSeconds = Math.floor(now.getTime() / 1000)
   const cutoffStamp = toStoredTimestamp(new Date(now.getTime() - retentionMs))
 
@@ -246,6 +248,25 @@ export async function pruneOAuthArtifacts(
       .delete(oauthAuthorizationCodes)
       .where(lte(oauthAuthorizationCodes.expiresAt, nowSeconds))
       .returning({ id: oauthAuthorizationCodes.id })
+
+    const deletedConnections = await database
+      .delete(connectedApps)
+      .where(
+        and(
+          lte(connectedApps.accessTokenExpiresAt, nowSeconds),
+          or(
+            isNull(connectedApps.refreshTokenExpiresAt),
+            lte(connectedApps.refreshTokenExpiresAt, nowSeconds),
+          ),
+          notExists(
+            database
+              .select({ id: transfers.id })
+              .from(transfers)
+              .where(eq(transfers.connectedAppId, connectedApps.id)),
+          ),
+        ),
+      )
+      .returning({ id: connectedApps.id })
 
     const deletedClients = await database
       .delete(oauthClients)
@@ -265,6 +286,7 @@ export async function pruneOAuthArtifacts(
     return {
       prunedClients: deletedClients.length,
       prunedCodes: deletedCodes.length,
+      prunedConnections: deletedConnections.length,
     }
   })
 }
