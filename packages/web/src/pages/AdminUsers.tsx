@@ -3,11 +3,16 @@ import { useQueryClient } from '@tanstack/react-query'
 import { adminApi } from '../lib/api/admin'
 import type { User, UserSession } from '../lib/api/auth'
 import { adminKeys, useAdminUsers } from '../hooks/useAdmin'
+import {
+  connectedAppsKeys,
+  useDisconnectUserConnectedApp,
+  useUserConnectedApps,
+} from '../hooks/useConnectedApps'
 import { useFocusSearchOnSlash } from '../hooks/useHotkey'
-import { AsyncPresentation, Modal, PageError, fromQuery, getQueryErrorMessage } from '../ui'
+import { Modal, PageError, SectionMessage, fromQuery, getQueryErrorMessage } from '../ui'
 import '../styles/admin.css'
 import { EMPTY_LIST } from '../lib/empty-list'
-import { parseDisplayDate } from '../lib/date-utils'
+import { formatDateTime, parseDisplayDate } from '../lib/date-utils'
 
 interface CreateUserData {
   email: string
@@ -59,6 +64,10 @@ export default function AdminUsers() {
   const listStatus = fromQuery(usersQuery, {
     isEmpty: usersQuery.isSuccess && users.length === 0,
   })
+  const userConnectedAppsQuery = useUserConnectedApps(selectedUser?.id ?? null, {
+    enabled: showSessionsModal && selectedUser != null,
+  })
+  const disconnectConnectedAppMutation = useDisconnectUserConnectedApp()
 
   const refreshUsers = () => {
     void queryClient.invalidateQueries({ queryKey: adminKeys.users(showDeleted) })
@@ -125,7 +134,9 @@ export default function AdminUsers() {
     if (!selectedUser) return
 
     await runModalRequest('Failed to delete user', async () => {
-      await adminApi.deleteUser(selectedUser.id)
+      const targetUserId = selectedUser.id
+      await adminApi.deleteUser(targetUserId)
+      void queryClient.invalidateQueries({ queryKey: connectedAppsKeys.forUser(targetUserId) })
       closeDeleteModal()
       refreshUsers()
     })
@@ -169,7 +180,9 @@ export default function AdminUsers() {
     }
 
     await runModalRequest('Failed to reset password', async () => {
-      await adminApi.resetPassword(selectedUser.id, passwordForm.password)
+      const targetUserId = selectedUser.id
+      await adminApi.resetPassword(targetUserId, passwordForm.password)
+      void queryClient.invalidateQueries({ queryKey: connectedAppsKeys.forUser(targetUserId) })
       closePasswordModal()
     })
   }
@@ -192,6 +205,14 @@ export default function AdminUsers() {
       if (selectedUser) {
         await loadSessions(selectedUser.id)
       }
+    })
+  }
+
+  const handleDisconnectConnectedApp = async (connectionId: string) => {
+    if (!selectedUser) return
+    const targetUserId = selectedUser.id
+    await runModalRequest('Failed to disconnect connected app', async () => {
+      await disconnectConnectedAppMutation.mutateAsync({ id: connectionId, userId: targetUserId })
     })
   }
 
@@ -469,7 +490,7 @@ export default function AdminUsers() {
                           <button
                             onClick={() => openSessionsModal(user)}
                             className="text-app-accent hover:text-app-accent-hover"
-                            title="View sessions"
+                            title="View sessions and connected apps"
                           >
                             <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
@@ -809,7 +830,7 @@ export default function AdminUsers() {
         </Modal>
         )}
 
-        {/* Sessions Modal */}
+        {/* Sessions & Connected Apps Modal */}
         {selectedUser && (
         <Modal
           isOpen={showSessionsModal}
@@ -820,37 +841,105 @@ export default function AdminUsers() {
           panelClassName="admin-card p-6 max-w-2xl w-full mx-4 max-h-[80vh] overflow-y-auto border border-[rgb(var(--app-border))]"
           contentClassName="p-0"
         >
-              <h2 className="text-xl font-bold mb-4">Active Sessions for {selectedUser.name}</h2>
+              <h2 className="text-xl font-bold mb-4">
+                Sessions &amp; Connected apps for {selectedUser.name}
+              </h2>
               <ModalError message={modalError} />
-              {sessionsLoading ? (
-                <div className="text-center py-8 dashboard-stat-muted">Loading sessions...</div>
-              ) : sessions.length === 0 ? (
-                <div className="text-center py-8 dashboard-stat-muted">No active sessions</div>
-              ) : (
-                <div className="space-y-2">
-                  {sessions.map((session) => (
-                    <div
-                      key={session.id}
-                      className="flex items-center justify-between p-4 bg-app-surface rounded-lg"
-                    >
-                      <div>
-                        <p className="text-sm font-medium dashboard-stat-value">Session ID</p>
-                        <p className="text-xs dashboard-stat-muted font-mono">{session.id}</p>
-                        <p className="text-xs dashboard-stat-muted mt-1">
-                          Expires: {new Date(session.expiresAt * 1000).toLocaleString()}
-                        </p>
-                      </div>
+
+              <div className="space-y-6">
+                <section>
+                  <h3 className="text-sm font-semibold uppercase tracking-wider dashboard-stat-muted mb-2">
+                    Active Sessions
+                  </h3>
+                  {sessionsLoading ? (
+                    <div className="text-center py-6 dashboard-stat-muted">Loading sessions...</div>
+                  ) : sessions.length === 0 ? (
+                    <div className="text-center py-6 dashboard-stat-muted">No active sessions</div>
+                  ) : (
+                    <div className="space-y-2">
+                      {sessions.map((session) => (
+                        <div
+                          key={session.id}
+                          className="flex items-center justify-between p-4 bg-app-surface rounded-lg"
+                        >
+                          <div>
+                            <p className="text-sm font-medium dashboard-stat-value">Session ID</p>
+                            <p className="text-xs dashboard-stat-muted font-mono">{session.id}</p>
+                            <p className="text-xs dashboard-stat-muted mt-1">
+                              Expires: {new Date(session.expiresAt * 1000).toLocaleString()}
+                            </p>
+                          </div>
+                          <button
+                            onClick={() => handleRevokeSession(session.id)}
+                            disabled={modalPending}
+                            className="px-3 py-1 text-sm bg-app-trend-down text-white rounded hover:opacity-90 disabled:opacity-50"
+                          >
+                            Revoke
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </section>
+
+                <section className="pt-4 border-t border-[rgb(var(--app-border))]">
+                  <h3 className="text-sm font-semibold uppercase tracking-wider dashboard-stat-muted mb-2">
+                    Connected apps
+                  </h3>
+                  {userConnectedAppsQuery.isLoading ? (
+                    <SectionMessage variant="loading" message="Loading connected apps..." />
+                  ) : userConnectedAppsQuery.isError ? (
+                    <div className="text-center space-y-2">
+                      <SectionMessage
+                        variant="error"
+                        message={getQueryErrorMessage(
+                          userConnectedAppsQuery.error,
+                          'Failed to load connected apps',
+                        )}
+                      />
                       <button
-                        onClick={() => handleRevokeSession(session.id)}
-                        disabled={modalPending}
-                        className="px-3 py-1 text-sm bg-app-trend-down text-white rounded hover:opacity-90 disabled:opacity-50"
+                        type="button"
+                        onClick={() => void userConnectedAppsQuery.refetch()}
+                        className="admin-btn-secondary px-3 py-1 text-sm"
                       >
-                        Revoke
+                        Retry
                       </button>
                     </div>
-                  ))}
-                </div>
-              )}
+                  ) : !userConnectedAppsQuery.data || userConnectedAppsQuery.data.length === 0 ? (
+                    <div className="text-center py-6 dashboard-stat-muted">No connected apps</div>
+                  ) : (
+                    <div className="space-y-2">
+                      {userConnectedAppsQuery.data.map((app) => (
+                        <div
+                          key={app.id}
+                          className="flex items-center justify-between p-4 bg-app-surface rounded-lg"
+                        >
+                          <div>
+                            <p className="text-sm font-medium dashboard-stat-value">
+                              {app.clientName}
+                            </p>
+                            <p className="text-xs dashboard-stat-muted mt-1">
+                              Connected: {formatDateTime(app.createdAt)}
+                            </p>
+                            <p className="text-xs dashboard-stat-muted">
+                              Last used: {app.lastUsedAt ? formatDateTime(app.lastUsedAt) : 'Never'}
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => void handleDisconnectConnectedApp(app.id)}
+                            disabled={modalPending}
+                            className="px-3 py-1 text-sm bg-app-trend-down text-white rounded hover:opacity-90 disabled:opacity-50"
+                          >
+                            Disconnect
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </section>
+              </div>
+
               <div className="mt-6">
                 <button
                   onClick={closeSessionsModal}
