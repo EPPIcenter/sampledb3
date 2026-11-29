@@ -1,5 +1,6 @@
 import type { McpServer, ToolAnnotations } from '@modelcontextprotocol/server'
 import type { McpConnectionContext, McpToolDefinition } from '../types'
+import { createLocationTool } from './create-location'
 import { describeImportFormatTool } from './describe-import-format'
 import { whoamiTool } from './whoami'
 
@@ -8,7 +9,7 @@ import { whoamiTool } from './whoami'
  * Later tickets add lookup, export, import, and location tools here.
  */
 export function getDefaultMcpTools(): readonly McpToolDefinition[] {
-  return [whoamiTool, describeImportFormatTool]
+  return [whoamiTool, describeImportFormatTool, createLocationTool]
 }
 
 /**
