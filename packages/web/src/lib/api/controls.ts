@@ -123,6 +123,7 @@ export interface ControlDefinitionSummaryResponse {
 }
 
 export type CreateBatchWithSpecimensRequest = {
+  fileName?: string
   batch: {
     controlDefinitionId: number
     name: string
@@ -171,7 +172,7 @@ export const controlsApi = {
   createBatchWithSpecimens: (data: CreateBatchWithSpecimensRequest) =>
     api.post<CreateBatchWithSpecimensResponse>('/blood-controls/batches/create-with-specimens', data),
   /** Create several batches (one per density) all-or-nothing. */
-  createBatchesWithSpecimens: (data: { batches: CreateManyBatchesItem[] }) =>
+  createBatchesWithSpecimens: (data: { fileName?: string; batches: CreateManyBatchesItem[] }) =>
     api.post<{ batches: CreateBatchWithSpecimensResponse[] }>('/blood-controls/batches/create-many-with-specimens', data),
   addSpecimensToBatch: (batchId: number, data: {
     specimens: Array<{

@@ -40,6 +40,7 @@ import {
   buildFieldChanges,
   capStringList,
   exemptCurrentRequestFromActivityGuard,
+  extractBaseFileName,
   recordActivity,
   type ActivityTarget,
 } from '../lib/activity'
@@ -298,7 +299,7 @@ subjects.post('/bulk', memberMiddleware, async (c) => {
     // Insert all subjects in a single transaction (all-or-nothing)
     const now = utcNow()
     const user = c.get('user')
-    const trimmedFileName = data.fileName?.trim() || undefined
+    const trimmedFileName = extractBaseFileName(data.fileName)
     const insertedSubjects = await withWriteTransaction(dbInstance, async (tx) => {
       const out: typeof studySubject.$inferSelect[] = []
       for (const subject of validSubjects) {

@@ -10,6 +10,7 @@ import type { ControlDefinition, CreateManyBatchesItem } from '../../lib/api/con
 import { normalizePosition, groupRowsByDensity } from '../../lib/control-batch-csv'
 import type { BatchInfo, SpecimenTypeConfig, CSVFileData, CompositionStrains } from '../../pages/ControlBatchWizard'
 import { localToday } from '../../lib/date-utils'
+import { formatUploadedFileNames } from '../../lib/file-name'
 
 /** Row key for batch definition selection: fileIndex + densityKey (numeric density for matching). */
 function batchRowKey(fileIndex: number, densityKey: number | undefined): string {
@@ -214,7 +215,11 @@ export default function ReviewStep({
         return
       }
       // One request: the server creates every batch or none, so a retry cannot duplicate.
-      const res = await controlsApi.createBatchesWithSpecimens({ batches: batchPayloads })
+      const fileName = formatUploadedFileNames(csvFiles.map((f) => f.filename))
+      const res = await controlsApi.createBatchesWithSpecimens({
+        ...(fileName ? { fileName } : {}),
+        batches: batchPayloads,
+      })
       const created = res.batches
       if (created.length > 0) onSuccess(created[created.length - 1].batch.id)
       else setError('No control batches were created')
@@ -334,7 +339,9 @@ export default function ReviewStep({
         await controlsApi.addSpecimensToBatch(existingBatchId, { specimens })
         onSuccess(existingBatchId)
       } else {
+        const fileName = formatUploadedFileNames(csvFiles.map((f) => f.filename))
         const response = await controlsApi.createBatchWithSpecimens({
+          ...(fileName ? { fileName } : {}),
           batch: {
             controlDefinitionId: batchInfo.controlDefinitionId,
             name: batchInfo.name,

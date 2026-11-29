@@ -872,7 +872,9 @@ controls.post('/batches/create-many-with-specimens', memberMiddleware, async (c)
   try {
     const body = await c.req.json()
     const data = createBatchesWithSpecimensSchema.parse(body)
-    const results = await createBatchesWithSpecimens(dbInstance, data.batches, c.get('user')?.id)
+    const results = await createBatchesWithSpecimens(dbInstance, data.batches, c.get('user')?.id, {
+      fileName: data.fileName,
+    })
     return c.json({ batches: results }, 201)
   } catch (error) {
     return handleRouteError(error, c)

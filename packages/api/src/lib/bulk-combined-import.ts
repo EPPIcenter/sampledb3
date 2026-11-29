@@ -43,6 +43,7 @@ import { withRolledBackTransaction, withWriteTransaction } from '../db/write-tra
 import {
   capCollectionRefs,
   capStringList,
+  extractBaseFileName,
   withActivityScope,
   type ActivityEntityType,
 } from './activity'
@@ -754,7 +755,7 @@ function finalizeBulkCombinedActivityScope(
   const studyMap = loadCommittedStudies(database, results)
   const sortedStudyShortCodes = [...studyMap.values()].sort((a, b) => a.localeCompare(b))
   const cappedStudyCodes = capStringList(sortedStudyShortCodes)
-  const fileName = (options?.fileName ?? payload.fileName)?.trim() || undefined
+  const fileName = extractBaseFileName(options?.fileName ?? payload.fileName)
   const transferId = options?.transferId?.trim() || undefined
   const containerType = inferImportContainerType(payload.subjects, options?.containerType)
   const cappedCollections = capCollectionRefs(

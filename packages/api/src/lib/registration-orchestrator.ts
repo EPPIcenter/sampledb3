@@ -9,7 +9,13 @@ import { controlBatch, study, studySubject, type specimen } from '../db/schema'
 import { ConflictError } from './error-handler'
 import { validateSpecimenData } from './validation'
 import { withRolledBackTransaction, withWriteTransaction } from '../db/write-transaction'
-import { capCollectionRefs, capStringList, withActivityScope, type ActivityEntityType } from './activity'
+import {
+  capCollectionRefs,
+  capStringList,
+  extractBaseFileName,
+  withActivityScope,
+  type ActivityEntityType,
+} from './activity'
 import { chunkArray, SQL_IN_CHUNK_SIZE } from './sql-helpers'
 import {
   RefusedWithErrors,
@@ -238,7 +244,7 @@ export async function createBulkSpecimenRows(
 
         const sortedStudyShortCodes = [...studyMap.values()].sort((a, b) => a.localeCompare(b))
         const cappedStudyCodes = capStringList(sortedStudyShortCodes)
-        const trimmedFileName = options?.fileName?.trim() || undefined
+        const trimmedFileName = extractBaseFileName(options?.fileName)
 
         let targetType: ActivityEntityType | null = null
         let targetId: number | null = null

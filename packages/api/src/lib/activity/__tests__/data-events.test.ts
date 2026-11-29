@@ -890,6 +890,149 @@ describe('Activity events for data edits, deletes, reference data, and redaction
         destructive: true,
       })
     })
+
+    it('records fileName (base name only), containerType, and collectionsCreated for control batch with specimens (Spec 2)', async () => {
+      const strain = await createTestStrain(ctx.db, { name: 'W2' })
+      const specType = await createTestSpecimenType(ctx.db, { name: 'Blood' })
+      const u = await createTestUnit(ctx.db, { symbol: 'uL', name: 'Microliter', category: 'volume' })
+      await createTestSpecimenTypeContainerType(ctx.db, { specimenTypeId: specType.id, containerType: 'micronix_tube' })
+      await createTestSpecimenTypeContainerType(ctx.db, { specimenTypeId: specType.id, containerType: 'cryovial_tube' })
+      await createTestContainerTypeUnit(ctx.db, { containerType: 'micronix_tube', unitId: u.id, isDefault: true })
+      await createTestContainerTypeUnit(ctx.db, { containerType: 'cryovial_tube', unitId: u.id, isDefault: true })
+      const storageType = await createTestStorageType(ctx.db, { name: 'Freezer' })
+      const loc = await createTestLocation(ctx.db, {
+        name: 'F-Spec2',
+        storageTypeId: String(storageType.id),
+        canContainCollections: true,
+      })
+
+      const defRes = await ctx.request('/api/blood-controls', {
+        method: 'POST',
+        json: {
+          name: 'W2 5k',
+          controlType: 'blood',
+          targetDensity: 5000,
+          strains: [{ strainId: strain.id, percentage: 100 }],
+        },
+      })
+      expect(defRes.status).toBe(201)
+      const defId = ((await defRes.json()) as { control: { id: number } }).control.id
+
+      // Single batch with newly auto-created plate and path-prefixed fileName
+      const singleRes = await ctx.request('/api/blood-controls/batches/create-with-specimens', {
+        method: 'POST',
+        json: {
+          fileName: '/Users/alice/imports/controls-single.csv',
+          batch: { controlDefinitionId: defId, name: 'BATCH-S2-1', productionDate: '2026-03-01' },
+          specimens: [
+            {
+              specimenTypeName: 'Blood',
+              containers: [
+                {
+                  containerType: 'micronix_tube',
+                  barcode: 'S2-T1',
+                  quantity: 50,
+                  unitSymbol: 'uL',
+                  collection: {
+                    type: 'micronix_plate',
+                    name: 'S2-NEW-PLATE',
+                    locationId: loc.id,
+                    position: 'A01',
+                  },
+                },
+              ],
+            },
+          ],
+        },
+      })
+      expect(singleRes.status).toBe(201)
+      const singleBody = (await singleRes.json()) as {
+        createdCollections: Array<{ type: string; id: number; name: string }>
+      }
+      expect(singleBody.createdCollections).toEqual([
+        expect.objectContaining({ type: 'micronix_plate', name: 'S2-NEW-PLATE' }),
+      ])
+
+      // Multi-batch with mixed container types, Windows path-prefixed fileName, and new collections
+      const manyRes = await ctx.request('/api/blood-controls/batches/create-many-with-specimens', {
+        method: 'POST',
+        json: {
+          fileName: 'C:\\Users\\alice\\controls-multi.csv',
+          batches: [
+            {
+              batch: { controlDefinitionId: defId, name: 'BATCH-S2-M1', productionDate: '2026-03-02' },
+              specimens: [
+                {
+                  specimenTypeName: 'Blood',
+                  containers: [
+                    {
+                      containerType: 'micronix_tube',
+                      barcode: 'S2-M1',
+                      quantity: 50,
+                      unitSymbol: 'uL',
+                      collection: {
+                        type: 'micronix_plate',
+                        name: 'S2-MULTI-PLATE',
+                        locationId: loc.id,
+                        position: 'A01',
+                      },
+                    },
+                  ],
+                },
+              ],
+            },
+            {
+              batch: { controlDefinitionId: defId, name: 'BATCH-S2-M2', productionDate: '2026-03-03' },
+              specimens: [
+                {
+                  specimenTypeName: 'Blood',
+                  containers: [
+                    {
+                      containerType: 'cryovial_tube',
+                      barcode: 'S2-M2',
+                      quantity: 50,
+                      unitSymbol: 'uL',
+                      collection: {
+                        type: 'cryovial_box',
+                        name: 'S2-MULTI-BOX',
+                        locationId: loc.id,
+                        position: 'A01',
+                      },
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+      })
+      expect(manyRes.status).toBe(201)
+
+      const events = (await getEvents(ctx)).filter((e) => e.action === 'control_batch.created_with_specimens')
+      expect(events).toHaveLength(2)
+      expect(events[0].summary).toMatchObject({
+        batchCount: 1,
+        containerType: 'micronix_tube',
+        specimensCreated: 1,
+        containersCreated: 1,
+        controlDefinitionName: 'W2 5k',
+        fileName: 'controls-single.csv',
+        collectionsCreated: [
+          expect.objectContaining({ type: 'micronix_plate', name: 'S2-NEW-PLATE' }),
+        ],
+      })
+      expect(events[1].summary).toMatchObject({
+        batchCount: 2,
+        containerType: 'mixed',
+        specimensCreated: 2,
+        containersCreated: 2,
+        fileName: 'controls-multi.csv',
+        collectionsCreated: expect.arrayContaining([
+          expect.objectContaining({ type: 'micronix_plate', name: 'S2-MULTI-PLATE' }),
+          expect.objectContaining({ type: 'cryovial_box', name: 'S2-MULTI-BOX' }),
+        ]),
+      })
+    })
   })
 
   describe('qPCR experiments & Reagents', () => {

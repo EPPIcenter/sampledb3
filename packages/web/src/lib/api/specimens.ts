@@ -34,6 +34,7 @@ type CreateSpecimenData = {
 }
 
 type CreateSpecimensBulkData = {
+  fileName?: string
   specimens: Array<{
     sourceType: 'subject' | 'control' | 'reagent' | 'cell_line' | 'plasmid' | 'standard'
     sourceId?: number

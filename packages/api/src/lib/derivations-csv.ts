@@ -27,7 +27,7 @@ import { findTubesUsingBarcode } from './identifier-resolution'
 import { checkGridPositionOccupancy } from './container-occupancy'
 import { CollectionPlanner } from './specimen-registration/collections'
 import { ConflictError, sqliteConstraintConflict, ValidationError } from './error-handler'
-import { exemptCurrentRequestFromActivityGuard, withActivityScope } from './activity'
+import { exemptCurrentRequestFromActivityGuard, extractBaseFileName, withActivityScope } from './activity'
 
 /**
  * Map technical DB/constraint errors to messages that are clear for non-technical users.
@@ -984,16 +984,17 @@ export async function importDerivationsFromCsv(
             }
 
             const derivationsCreated = results.length
+            const baseFileName = extractBaseFileName(options.fileName)
             scope.setTarget({
               targetType: null,
               targetId: null,
-              targetLabel: options.fileName ?? `${derivationsCreated} derivation${derivationsCreated === 1 ? '' : 's'}`,
+              targetLabel: baseFileName ?? `${derivationsCreated} derivation${derivationsCreated === 1 ? '' : 's'}`,
             })
             scope.setSummary({
               derivationsCreated,
               specimensCreated,
               containersCreated: derivationsCreated,
-              ...(options.fileName ? { fileName: options.fileName } : {}),
+              ...(baseFileName !== undefined ? { fileName: baseFileName } : {}),
             })
           },
         )

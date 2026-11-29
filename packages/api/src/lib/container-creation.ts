@@ -1,7 +1,12 @@
 import type { Database } from '../db/client'
 import type { ContainerWriteInput } from '@sampledb/contract'
 import type { DatabaseOrTransaction } from './db-types'
-import { isStoredDataClash, registerSpecimens, SpecimenRegistrationError } from './specimen-registration'
+import {
+  isStoredDataClash,
+  registerSpecimens,
+  SpecimenRegistrationError,
+  type CreatedCollection,
+} from './specimen-registration'
 import { ConflictError } from './error-handler'
 import type { ContainerSubtype } from './container-placement'
 
@@ -24,7 +29,13 @@ export function pickContainerQuantity(src: ContainerQuantity): ContainerQuantity
 }
 
 /** `conflict` marks a failure that clashes with stored data: an occupied position or a barcode in use. */
-export type CreateContainerResult = { success: boolean; containerId?: number; error?: string; conflict?: true }
+export type CreateContainerResult = {
+  success: boolean
+  containerId?: number
+  collectionsCreated?: CreatedCollection[]
+  error?: string
+  conflict?: true
+}
 
 export type CreateContainerForSpecimenOptions = {
   userId?: number
@@ -58,7 +69,11 @@ export async function createContainerForSpecimen(
         skipSpecimenTargets: opts.skipSpecimenTargets,
       }
     )
-    return { success: true, containerId: result.entries[0]?.containerIds[0] }
+    return {
+      success: true,
+      containerId: result.entries[0]?.containerIds[0],
+      collectionsCreated: result.collectionsCreated,
+    }
   } catch (error) {
     if (error instanceof SpecimenRegistrationError) {
       if (error.status === 409) {

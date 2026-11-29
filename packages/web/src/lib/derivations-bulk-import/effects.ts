@@ -7,8 +7,8 @@ import type {
   MissingDerivationCollection,
 } from './types'
 
-export function fileLoadedEvent(csvContent: string): DerivationsBulkEvent {
-  return { type: 'FILE_LOADED', csvContent }
+export function fileLoadedEvent(csvContent: string, fileName?: string): DerivationsBulkEvent {
+  return { type: 'FILE_LOADED', csvContent, fileName }
 }
 
 export function fileReadErrorEvent(): DerivationsBulkEvent {
@@ -54,12 +54,13 @@ export async function importDerivationsCsv(
   gateway: DerivationsBulkGateway,
   csvContent: string,
   settings: BulkDerivationSettings,
+  fileName?: string,
 ): Promise<DerivationsBulkEvent[]> {
   if (!csvContent.trim()) {
     return [{ type: 'ERROR', message: 'Please upload a CSV file' }]
   }
   try {
-    const response = await gateway.importCsv(csvContent, settings)
+    const response = await gateway.importCsv(csvContent, settings, fileName)
     return [
       { type: 'IMPORTED', rows: response.rows },
       { type: 'STEP_SET', step: 'import' },

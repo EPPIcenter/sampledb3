@@ -81,7 +81,7 @@ export const subjectsApi = {
   create: (data: { studyId?: number; studyShortCode?: string; name: string }) =>
     api.post<SubjectResponse>('/subjects', data),
   update: (id: number, data: { name: string }) => api.put<SubjectResponse>(`/subjects/${id}`, data),
-  createBulk: (data: { subjects: Array<{ studyShortCode: string; name: string }> }) =>
+  createBulk: (data: { fileName?: string; subjects: Array<{ studyShortCode: string; name: string }> }) =>
     api.post<{ subjects: StudySubject[]; created: number; errors?: Array<{ index: number; error: string }> }>(
       '/subjects/bulk',
       data

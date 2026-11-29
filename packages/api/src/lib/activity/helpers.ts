@@ -177,3 +177,15 @@ export function capStringList(
     truncated: items.length < unique.length,
   }
 }
+
+/**
+ * Return only the base file name (stripping any Unix or Windows directory prefix)
+ * so uploaded file paths never leak into Activity event summaries (Spec 2).
+ */
+export function extractBaseFileName(raw?: string | null): string | undefined {
+  if (!raw) return undefined
+  const trimmed = raw.trim()
+  if (!trimmed) return undefined
+  const base = trimmed.split(/[/\\]/).pop()?.trim()
+  return base || undefined
+}

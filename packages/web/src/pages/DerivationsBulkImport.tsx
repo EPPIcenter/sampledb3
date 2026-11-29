@@ -110,7 +110,7 @@ export default function DerivationsBulkImport() {
     if (!file) return
     const reader = new FileReader()
     reader.onload = (event) => {
-      loadCsvText((event.target?.result as string) || '')
+      loadCsvText((event.target?.result as string) || '', file.name)
     }
     reader.onerror = () => failFileRead()
     reader.readAsText(file)
