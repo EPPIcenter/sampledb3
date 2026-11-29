@@ -37,7 +37,6 @@ import { findTubesUsingBarcode } from '../identifier-resolution'
 import { CollectionPlanner, targetKey, type CollectionTarget, type GridCollectionType, type PlannedCollection, type Resolution } from './collections'
 import { validateContainerWriteFields, type ContainerWriteField } from './container-fields'
 import {
-  attachRegistrationErrorMeta,
   markStoredDataClash,
   type RegistrationContainer,
   type RegistrationEntry,
@@ -169,8 +168,7 @@ export async function planRegistration(
   for (let entryIndex = 0; entryIndex < entries.length; entryIndex++) {
     const entry = entries[entryIndex]
     const entryError = (field: string, message: string, meta?: RegistrationErrorMeta) => {
-      const error: RegistrationError = { entryIndex, field, message }
-      errors.push(meta ? attachRegistrationErrorMeta(error, meta) : error)
+      errors.push({ entryIndex, field, message, ...meta })
     }
     let specimenTypeId: number | null = null
 
@@ -238,8 +236,7 @@ export async function planRegistration(
       const planned = await planContainer(database, planner, claims, entry.containers[containerIndex], specimenTypeId)
       if ('errors' in planned) {
         for (const { clash, meta, ...problem } of planned.errors) {
-          const error: RegistrationError = { entryIndex, containerIndex, ...problem }
-          if (meta) attachRegistrationErrorMeta(error, meta)
+          const error: RegistrationError = { entryIndex, containerIndex, ...problem, ...meta }
           errors.push(clash ? markStoredDataClash(error) : error)
         }
       } else {

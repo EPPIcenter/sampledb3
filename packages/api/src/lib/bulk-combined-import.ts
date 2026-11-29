@@ -41,7 +41,6 @@ import { DEFAULT_CLOSEST_MATCHES_LIMIT, findClosestMatches } from './closest-mat
 import { ConflictError, sqliteConstraintConflict, ValidationError } from './error-handler'
 import { withRolledBackTransaction, withWriteTransaction } from '../db/write-transaction'
 import {
-  getRegistrationErrorMeta,
   RefusedWithErrors,
   registerSpecimens,
   SpecimenRegistrationError,
@@ -467,16 +466,15 @@ async function registerSubjects(
     const mapped = error.errors
       // A subject with no record has its own error already; registration repeats it as a missing Source.
       .filter((e) => !(e.field === 'source' && registered[entryRefs[e.entryIndex].subjectIndex] === null))
-      .map((e) => {
-        const meta = getRegistrationErrorMeta(e)
-        return buildProblem(entryRefs[e.entryIndex], {
-          kind: meta?.kind ?? (error.status === 409 ? 'conflict' : 'invalid_field_value'),
-          column: meta?.column,
-          value: meta?.value,
-          suggestions: resolveSuggestions(meta?.suggestionSource),
+      .map((e) =>
+        buildProblem(entryRefs[e.entryIndex], {
+          kind: e.kind ?? (error.status === 409 ? 'conflict' : 'invalid_field_value'),
+          column: e.column,
+          value: e.value,
+          suggestions: resolveSuggestions(e.suggestionSource),
           message: e.message,
-        })
-      })
+        }),
+      )
     if (error.status === 400 && mapped.length > 0) hasValidationError = true
     errors.push(...mapped)
   }

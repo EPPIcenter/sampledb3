@@ -49,6 +49,10 @@ export type RegistrationError = {
   containerIndex?: number
   field?: string
   message: string
+  kind?: BulkImportProblemKind
+  column?: BulkImportColumnName
+  value?: string
+  suggestionSource?: RegistrationSuggestionSource
 }
 
 const storedDataClashes = new WeakSet<RegistrationError>()
@@ -85,26 +89,6 @@ export type RegistrationErrorMeta = {
   column?: BulkImportColumnName
   value?: string
   suggestionSource?: RegistrationSuggestionSource
-}
-
-const errorMetaMap = new WeakMap<RegistrationError, RegistrationErrorMeta>()
-
-/**
- * Attach structured problem metadata (kind, template column, offending value, suggestion source)
- * off the RegistrationError object so the existing registration error wire shape stays unchanged.
- */
-export function attachRegistrationErrorMeta(
-  error: RegistrationError,
-  meta: RegistrationErrorMeta,
-): RegistrationError {
-  errorMetaMap.set(error, meta)
-  return error
-}
-
-export function getRegistrationErrorMeta(
-  error: RegistrationError | undefined,
-): RegistrationErrorMeta | undefined {
-  return error !== undefined ? errorMetaMap.get(error) : undefined
 }
 
 export type RegisteredEntry = {
