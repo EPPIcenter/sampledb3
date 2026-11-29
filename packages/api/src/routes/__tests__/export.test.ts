@@ -361,6 +361,45 @@ describe('Export API', () => {
       expect(data.summary?.total_containers).toBe(1)
       expect(Buffer.from(data.data!, 'base64').toString('utf8')).not.toContain('=""')
     })
+
+    it('returns count and subjects_not_found summary for count_only single-Study subject-list requests', async () => {
+      const study = await createTestStudy(ctx.db, { title: 'Count Summary Study', shortCode: 'CSUM1' })
+      const subjWith = await createTestStudySubject(ctx.db, { studyId: study.id, name: 'SubjWith' })
+      await createTestStudySubject(ctx.db, { studyId: study.id, name: 'SubjEmpty' })
+      const specimenType = await createTestSpecimenType(ctx.db, { name: 'Plasma' })
+      const spec = await createTestSpecimen(ctx.db, specimenType.id, { studySubjectId: subjWith.id })
+      const firstContainer = await createTestStorageContainer(ctx.db, { specimenId: spec.id })
+      await createTestStorageContainer(ctx.db, { specimenId: spec.id, unitId: firstContainer.unitId })
+
+      const res = await ctx.request('/api/export/containers', {
+        method: 'POST',
+        json: {
+          study: 'CSUM1',
+          subject_names: ['SubjWith', 'SubjEmpty', 'SubjMissing'],
+          count_only: true,
+        },
+      })
+
+      expect(res.status).toBe(200)
+      const data = (await res.json()) as {
+        count: number
+        summary: {
+          total_containers: number
+          subjects_with_results: Array<{ name: string; count: number }>
+          subjects_no_results: string[]
+          subjects_not_found: string[]
+          errors?: string[]
+        }
+      }
+      expect(data.count).toBe(2)
+      expect(data.summary).toEqual({
+        total_containers: 2,
+        subjects_with_results: [],
+        subjects_no_results: [],
+        subjects_not_found: ['SubjMissing'],
+        errors: [],
+      })
+    })
   })
 
   describe('POST /api/export/containers filters', () => {
@@ -582,6 +621,48 @@ describe('Export API', () => {
 
       expect(res.status).toBe(400)
       expect(await res.json()).toMatchObject({ errorCode: 'VALIDATION_ERROR' })
+    })
+
+    it('returns populated, deduplicated per-Study subject summaries for count_only requests', async () => {
+      const study = await createTestStudy(ctx.db, { title: 'Multi Count', shortCode: 'MCNT1' })
+      const subjWith = await createTestStudySubject(ctx.db, { studyId: study.id, name: 'Alice' })
+      await createTestStudySubject(ctx.db, { studyId: study.id, name: 'Bob' })
+      const specimenType = await createTestSpecimenType(ctx.db, { name: 'Blood' })
+      const spec = await createTestSpecimen(ctx.db, specimenType.id, { studySubjectId: subjWith.id })
+      const firstContainer = await createTestStorageContainer(ctx.db, { specimenId: spec.id })
+      await createTestStorageContainer(ctx.db, { specimenId: spec.id, unitId: firstContainer.unitId })
+
+      const res = await ctx.request('/api/export/containers/multi-study', {
+        method: 'POST',
+        json: {
+          entries: [
+            { study_short_code: 'MCNT1', subject_name: 'Alice' },
+            { study_short_code: 'MCNT1', subject_name: 'Bob' },
+            { study_short_code: 'MCNT1', subject_name: 'Bob' },
+            { study_short_code: 'MCNT1', subject_name: 'Ghost' },
+            { study_short_code: 'MCNT1', subject_name: 'Ghost' },
+          ],
+          count_only: true,
+        },
+      })
+
+      expect(res.status).toBe(200)
+      expect(await res.json()).toMatchObject({
+        count: 2,
+        summary: {
+          total_containers: 2,
+          invalid_study_codes: [],
+          studies: [
+            {
+              study_code: 'MCNT1',
+              containers: 2,
+              subjects_with_results: [{ name: 'Alice', count: 2 }],
+              subjects_no_results: ['Bob'],
+              subjects_not_found: ['Ghost'],
+            },
+          ],
+        },
+      })
     })
   })
 
