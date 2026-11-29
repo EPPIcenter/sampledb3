@@ -317,6 +317,8 @@ async function createDerivationInTx(
       const containerResult = await createContainerForSpecimen(derivedSpecimenId, input.container, database, {
         userId: input.userId,
         quantity: pickContainerQuantity({ unitId, totalQuantity: quantity, remainingQuantity: quantity }),
+        newlyCreatedSpecimen: derivedSpecimenInfo.created,
+        skipSpecimenTargets: !derivedSpecimenInfo.created,
       })
 
       if (!containerResult.success || containerResult.containerId == null) {

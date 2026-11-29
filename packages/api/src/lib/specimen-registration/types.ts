@@ -47,8 +47,18 @@ export type RegistrationOptions = {
    */
   skipSubjectTargets?: boolean
   /**
-   * Internal flag used by `POST /specimens` when registering a container for a Specimen that
-   * was just inserted in the same outer `withActivityScope`.
+   * Internal flag used by outer scopes (e.g. control batch with specimens) that emit their own
+   * Control batch target links so the batch is not linked twice with a second relation.
+   */
+  skipControlBatchTargets?: boolean
+  /**
+   * Internal flag used by outer scopes (e.g. control batch / derivation reuse) that emit their
+   * own Specimen target links so the Specimen is not linked twice with a second relation.
+   */
+  skipSpecimenTargets?: boolean
+  /**
+   * Internal flag used by `POST /specimens`, derivations, and control batch creation when
+   * registering a container for a Specimen that was just inserted in the same outer scope.
    */
   newlyCreatedSpecimen?: boolean
 }

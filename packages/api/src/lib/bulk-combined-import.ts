@@ -40,7 +40,13 @@ import {
 import { DEFAULT_CLOSEST_MATCHES_LIMIT, findClosestMatches } from './closest-matches'
 import { ConflictError, sqliteConstraintConflict, ValidationError } from './error-handler'
 import { withRolledBackTransaction, withWriteTransaction } from '../db/write-transaction'
-import { withActivityScope, type ActivityEntityType, type CollectionRef } from './activity'
+import {
+  capCollectionRefs,
+  capStringList,
+  withActivityScope,
+  type ActivityEntityType,
+} from './activity'
+import { chunkArray, SQL_IN_CHUNK_SIZE } from './sql-helpers'
 import {
   RefusedWithErrors,
   registerSpecimens,
@@ -588,8 +594,6 @@ function buildValidateSummary(
   }
 }
 
-const MAX_SUMMARY_COLLECTIONS = 25
-
 function inferImportContainerType(
   subjects: readonly BulkCombinedSubjectInput[],
   explicit?: string,
@@ -608,19 +612,6 @@ function inferImportContainerType(
   return 'mixed'
 }
 
-function deduplicateCollectionRefs(collections: readonly CreatedCollection[]): CollectionRef[] {
-  const seen = new Set<string>()
-  const out: CollectionRef[] = []
-  for (const col of collections) {
-    const key = `${col.type}:${col.id}`
-    if (seen.has(key)) continue
-    seen.add(key)
-    out.push({ type: col.type, id: col.id, name: col.name })
-    if (out.length >= MAX_SUMMARY_COLLECTIONS) break
-  }
-  return out
-}
-
 function loadCommittedStudies(
   database: Database,
   results: readonly OneSubjectResult[],
@@ -628,13 +619,15 @@ function loadCommittedStudies(
   const studyIds = [...new Set(results.map((r) => r.subject.studyId))]
   const map = new Map<number, string>()
   if (studyIds.length === 0) return map
-  const rows = database
-    .select({ id: studyTable.id, shortCode: studyTable.shortCode })
-    .from(studyTable)
-    .where(inArray(studyTable.id, studyIds))
-    .all()
-  for (const row of rows) {
-    map.set(row.id, row.shortCode)
+  for (const idChunk of chunkArray(studyIds, SQL_IN_CHUNK_SIZE)) {
+    const rows = database
+      .select({ id: studyTable.id, shortCode: studyTable.shortCode })
+      .from(studyTable)
+      .where(inArray(studyTable.id, idChunk))
+      .all()
+    for (const row of rows) {
+      map.set(row.id, row.shortCode)
+    }
   }
   return map
 }
@@ -676,7 +669,13 @@ export async function runOneSubjectWithSpecimens(
 
         const studyMap = loadCommittedStudies(tx, results)
         const canonicalShortCode = studyMap.get(one.subject.studyId) ?? payload.studyShortCode
-        const collectionsCreated = deduplicateCollectionRefs(createdCollectionRefs)
+        const cappedCollections = capCollectionRefs(
+          createdCollectionRefs.map((col) => ({
+            type: col.type,
+            id: col.id,
+            name: col.name,
+          })),
+        )
 
         scope.setTarget({
           targetType: 'subject',
@@ -692,7 +691,15 @@ export async function runOneSubjectWithSpecimens(
           specimensCreated: one.summary.specimensCreated,
           specimensReused: one.summary.specimensReused,
           containersCreated: one.summary.containersCreated,
-          ...(collectionsCreated.length > 0 ? { collectionsCreated } : {}),
+          ...(cappedCollections.items.length > 0
+            ? { collectionsCreated: cappedCollections.items }
+            : {}),
+          ...(cappedCollections.truncated
+            ? {
+                collectionsCreatedTotal: cappedCollections.totalCount,
+                collectionsCreatedTruncated: true,
+              }
+            : {}),
         })
 
         return results
@@ -745,11 +752,18 @@ function finalizeBulkCombinedActivityScope(
 ): void {
   const { payload, options, results, summary, createdCollectionRefs, failedSubjectsCount } = params
   const studyMap = loadCommittedStudies(database, results)
-  const studyShortCodes = [...studyMap.values()].sort((a, b) => a.localeCompare(b))
+  const sortedStudyShortCodes = [...studyMap.values()].sort((a, b) => a.localeCompare(b))
+  const cappedStudyCodes = capStringList(sortedStudyShortCodes)
   const fileName = (options?.fileName ?? payload.fileName)?.trim() || undefined
   const transferId = options?.transferId?.trim() || undefined
   const containerType = inferImportContainerType(payload.subjects, options?.containerType)
-  const collectionsCreated = deduplicateCollectionRefs(createdCollectionRefs)
+  const cappedCollections = capCollectionRefs(
+    createdCollectionRefs.map((col) => ({
+      type: col.type,
+      id: col.id,
+      name: col.name,
+    })),
+  )
 
   let targetType: ActivityEntityType | null = null
   let targetId: number | null = null
@@ -761,7 +775,11 @@ function finalizeBulkCombinedActivityScope(
     targetId = onlyStudyId
     targetLabel = onlyShortCode
   } else if (studyMap.size > 1) {
-    targetLabel = fileName ?? studyShortCodes.join(', ')
+    targetLabel =
+      fileName ??
+      (cappedStudyCodes.truncated
+        ? `${cappedStudyCodes.items.slice(0, 3).join(', ')} (+${cappedStudyCodes.totalCount - Math.min(3, cappedStudyCodes.items.length)} more)`
+        : cappedStudyCodes.items.join(', '))
   } else if (!targetLabel && payload.studyShortCode) {
     targetLabel = payload.studyShortCode
   }
@@ -773,14 +791,28 @@ function finalizeBulkCombinedActivityScope(
   scope.setSummary({
     atomicMode: payload.atomicMode,
     containerType,
-    ...(studyShortCodes.length > 0 ? { studyShortCodes } : {}),
+    ...(cappedStudyCodes.items.length > 0 ? { studyShortCodes: cappedStudyCodes.items } : {}),
+    ...(cappedStudyCodes.truncated
+      ? {
+          studyShortCodesTotal: cappedStudyCodes.totalCount,
+          studyShortCodesTruncated: true,
+        }
+      : {}),
     subjectsCreated: summary.subjectsCreated,
     subjectsReused: summary.subjectsUpdated,
     subjectsUpdated: summary.subjectsUpdated,
     specimensCreated: summary.specimensCreated,
     specimensReused: summary.specimensReused,
     containersCreated: summary.containersCreated,
-    ...(collectionsCreated.length > 0 ? { collectionsCreated } : {}),
+    ...(cappedCollections.items.length > 0
+      ? { collectionsCreated: cappedCollections.items }
+      : {}),
+    ...(cappedCollections.truncated
+      ? {
+          collectionsCreatedTotal: cappedCollections.totalCount,
+          collectionsCreatedTruncated: true,
+        }
+      : {}),
     ...(failedSubjectsCount > 0 ? { failedSubjectsCount } : {}),
     ...(fileName !== undefined ? { fileName } : {}),
     ...(transferId !== undefined ? { transferId } : {}),

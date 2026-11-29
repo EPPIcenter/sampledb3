@@ -285,6 +285,8 @@ export async function createBatchWithSpecimens(
             const containerResult = await createContainerForSpecimen(specimenId, prepared.writeInput, tx, {
               userId,
               quantity: prepared.quantity,
+              newlyCreatedSpecimen: true,
+              skipControlBatchTargets: true,
             })
             if (!containerResult.success || containerResult.containerId == null) {
               throw batchInputError(containerResult.error || 'Failed to create container', containerResult.conflict)
@@ -406,6 +408,9 @@ export async function addSpecimensToBatch(
             const containerResult = await createContainerForSpecimen(specimenId, prepared.writeInput, tx, {
               userId,
               quantity: prepared.quantity,
+              newlyCreatedSpecimen: !existingSpecimen,
+              skipControlBatchTargets: true,
+              skipSpecimenTargets: Boolean(existingSpecimen),
             })
             if (!containerResult.success || containerResult.containerId == null) {
               throw batchInputError(containerResult.error || 'Failed to create container', containerResult.conflict)

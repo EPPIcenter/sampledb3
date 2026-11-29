@@ -7,7 +7,13 @@ import { eq, inArray } from 'drizzle-orm'
 import type { Database } from '../../db/client'
 import { controlBatch, sheet, specimenType, study, studySubject } from '../../db/schema'
 import { withRolledBackTransaction, withWriteTransaction } from '../../db/write-transaction'
-import { recordActivity, type ActivityEntityType, type ActivityTarget } from '../activity'
+import {
+  isInsideActivityScope,
+  recordActivity,
+  type ActivityEntityType,
+  type ActivityTarget,
+} from '../activity'
+import { chunkArray, SQL_IN_CHUNK_SIZE } from '../sql-helpers'
 import { planRegistration, type RegistrationPlan } from './plan'
 import { GRID_COLLECTION_OF, PHYSICAL_COLLECTION_TABLES } from './tables'
 import { writeRegistration } from './write'
@@ -58,10 +64,14 @@ async function recordSpecimenRegistrationActivity(
     const isCreated = !entry.reused || options.newlyCreatedSpecimen === true
     if (isCreated) {
       createdSpecimenIds.add(spec.id)
-      targets.push({ entityType: 'specimen', entityId: spec.id, relation: 'created' })
+      if (!options.skipSpecimenTargets) {
+        targets.push({ entityType: 'specimen', entityId: spec.id, relation: 'created' })
+      }
     } else if (!createdSpecimenIds.has(spec.id)) {
       reusedSpecimenIds.add(spec.id)
-      targets.push({ entityType: 'specimen', entityId: spec.id, relation: 'specimen' })
+      if (!options.skipSpecimenTargets) {
+        targets.push({ entityType: 'specimen', entityId: spec.id, relation: 'specimen' })
+      }
     }
 
     for (const containerId of entry.containerIds) {
@@ -102,17 +112,19 @@ async function recordSpecimenRegistrationActivity(
   }
 
   if (touchedExistingSheetIds.size > 0) {
-    const sheetRows = db
-      .select({ boxId: sheet.boxId, bagId: sheet.bagId })
-      .from(sheet)
-      .where(inArray(sheet.id, [...touchedExistingSheetIds]))
-      .all()
-    for (const row of sheetRows) {
-      if (row.boxId !== null) {
-        touchedExistingCollections.set(`box:${row.boxId}`, { type: 'box', id: row.boxId })
-      }
-      if (row.bagId !== null) {
-        touchedExistingCollections.set(`bag:${row.bagId}`, { type: 'bag', id: row.bagId })
+    for (const idChunk of chunkArray([...touchedExistingSheetIds], SQL_IN_CHUNK_SIZE)) {
+      const sheetRows = db
+        .select({ boxId: sheet.boxId, bagId: sheet.bagId })
+        .from(sheet)
+        .where(inArray(sheet.id, idChunk))
+        .all()
+      for (const row of sheetRows) {
+        if (row.boxId !== null) {
+          touchedExistingCollections.set(`box:${row.boxId}`, { type: 'box', id: row.boxId })
+        }
+        if (row.bagId !== null) {
+          touchedExistingCollections.set(`bag:${row.bagId}`, { type: 'bag', id: row.bagId })
+        }
       }
     }
   }
@@ -120,6 +132,8 @@ async function recordSpecimenRegistrationActivity(
   for (const col of touchedExistingCollections.values()) {
     targets.push({ entityType: col.type, entityId: col.id, relation: 'target_collection' })
   }
+
+  const foldingIntoOuterScope = isInsideActivityScope()
 
   // Resolve Source links (Subjects + Studies, or Control batches)
   const studyMap = new Map<number, string>()
@@ -129,33 +143,65 @@ async function recordSpecimenRegistrationActivity(
         targets.push({ entityType: 'subject', entityId: subjId, relation: 'subject' })
       }
     }
-    const studyRows = db
-      .select({ studyId: study.id, shortCode: study.shortCode })
-      .from(studySubject)
-      .innerJoin(study, eq(studySubject.studyId, study.id))
-      .where(inArray(studySubject.id, [...subjectIds]))
-      .all()
-    for (const row of studyRows) {
-      if (!studyMap.has(row.studyId)) {
-        studyMap.set(row.studyId, row.shortCode)
-        targets.push({ entityType: 'study', entityId: row.studyId, relation: 'study' })
+    if (foldingIntoOuterScope) {
+      const seenStudyIds = new Set<number>()
+      for (const idChunk of chunkArray([...subjectIds], SQL_IN_CHUNK_SIZE)) {
+        const subjectRows = db
+          .select({ studyId: studySubject.studyId })
+          .from(studySubject)
+          .where(inArray(studySubject.id, idChunk))
+          .all()
+        for (const row of subjectRows) {
+          if (!seenStudyIds.has(row.studyId)) {
+            seenStudyIds.add(row.studyId)
+            targets.push({ entityType: 'study', entityId: row.studyId, relation: 'study' })
+          }
+        }
+      }
+    } else {
+      for (const idChunk of chunkArray([...subjectIds], SQL_IN_CHUNK_SIZE)) {
+        const studyRows = db
+          .select({ studyId: study.id, shortCode: study.shortCode })
+          .from(studySubject)
+          .innerJoin(study, eq(studySubject.studyId, study.id))
+          .where(inArray(studySubject.id, idChunk))
+          .all()
+        for (const row of studyRows) {
+          if (!studyMap.has(row.studyId)) {
+            studyMap.set(row.studyId, row.shortCode)
+            targets.push({ entityType: 'study', entityId: row.studyId, relation: 'study' })
+          }
+        }
       }
     }
   }
 
-  let controlBatchName: string | undefined
-  if (controlBatchIds.size > 0) {
+  if (controlBatchIds.size > 0 && !options.skipControlBatchTargets) {
     for (const batchId of controlBatchIds) {
       targets.push({ entityType: 'control_batch', entityId: batchId, relation: 'affected' })
     }
-    if (controlBatchIds.size === 1) {
-      const [onlyBatchId] = controlBatchIds
-      controlBatchName = db
-        .select({ name: controlBatch.name })
-        .from(controlBatch)
-        .where(eq(controlBatch.id, onlyBatchId!))
-        .get()?.name
-    }
+  }
+
+  // When folding into an outer withActivityScope (such as bulk imports, derivations, or
+  // control batches), the outer scope builds its own summary and discards ours — skip
+  // summary-only DB lookups (S4).
+  if (foldingIntoOuterScope) {
+    await recordActivity(db, {
+      action: 'specimen.registered',
+      summary: { containersCreated: plan.containers.length },
+      targets,
+    })
+    return
+  }
+
+  let controlBatchName: string | undefined
+  if (controlBatchIds.size === 1) {
+    const [onlyBatchId] = controlBatchIds
+    controlBatchName = db
+      .select({ name: controlBatch.name })
+      .from(controlBatch)
+      .where(eq(controlBatch.id, onlyBatchId!))
+      .get()?.name
   }
 
   let specimenTypeName: string | undefined

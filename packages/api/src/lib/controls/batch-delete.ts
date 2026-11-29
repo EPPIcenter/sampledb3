@@ -161,7 +161,7 @@ export async function deleteSpecimenFromBatch(
 
     tx.delete(specimen).where(eq(specimen.id, specimenId)).run()
 
-    const { targets: cappedContainers } = capDeleteCascadeTargets(
+    const { targets: cappedContainers, targetsTruncated } = capDeleteCascadeTargets(
       containerIds.map((id): ActivityTarget => ({ entityType: 'container', entityId: id, relation: 'deleted' })),
     )
     const labelParts = [specTypeRow?.name, batchRow?.name].filter(Boolean)
@@ -173,6 +173,7 @@ export async function deleteSpecimenFromBatch(
       summary: {
         ...(batchRow?.name ? { controlBatchName: batchRow.name } : {}),
         containersDeleted: containerIds.length,
+        ...(targetsTruncated ? { targetsTruncated: true } : {}),
       },
       targets: [
         { entityType: 'specimen', entityId: specimenId, relation: 'deleted' },

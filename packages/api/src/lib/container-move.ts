@@ -14,7 +14,8 @@ import {
 } from '../db/schema'
 import { eq, and, inArray, isNull } from 'drizzle-orm'
 import { utcNow } from './datetime'
-import { recordActivity, type ActivityTarget, type CollectionRef } from './activity'
+import { capCollectionRefs, recordActivity, type ActivityTarget, type CollectionRef } from './activity'
+import { chunkArray, SQL_IN_CHUNK_SIZE } from './sql-helpers'
 import { resolveCollection, resolveSheetsByName, type CollectionType } from './collections/collection-resolve'
 import { checkGridPositionOccupancy } from './container-occupancy'
 import { normalizePosition } from './normalize-position'
@@ -579,36 +580,41 @@ export async function executeMoves(
         const targetMap = new Map<number, string>()
         if (targetIds.size > 0) {
           const targetIdList = [...targetIds]
-          const rows =
-            collectionType === 'micronix_plate'
-              ? tx
-                  .select({ id: micronixPlate.id, name: micronixPlate.name })
-                  .from(micronixPlate)
-                  .where(inArray(micronixPlate.id, targetIdList))
-                  .all()
-              : collectionType === 'cryovial_box'
+          for (const idChunk of chunkArray(targetIdList, SQL_IN_CHUNK_SIZE)) {
+            const rows =
+              collectionType === 'micronix_plate'
                 ? tx
-                    .select({ id: cryovialBox.id, name: cryovialBox.name })
-                    .from(cryovialBox)
-                    .where(inArray(cryovialBox.id, targetIdList))
+                    .select({ id: micronixPlate.id, name: micronixPlate.name })
+                    .from(micronixPlate)
+                    .where(inArray(micronixPlate.id, idChunk))
                     .all()
-                : tx
-                    .select({ id: sheet.id, name: sheet.name })
-                    .from(sheet)
-                    .where(inArray(sheet.id, targetIdList))
-                    .all()
-          for (const row of rows) {
-            targetMap.set(row.id, row.name)
+                : collectionType === 'cryovial_box'
+                  ? tx
+                      .select({ id: cryovialBox.id, name: cryovialBox.name })
+                      .from(cryovialBox)
+                      .where(inArray(cryovialBox.id, idChunk))
+                      .all()
+                  : tx
+                      .select({ id: sheet.id, name: sheet.name })
+                      .from(sheet)
+                      .where(inArray(sheet.id, idChunk))
+                      .all()
+            for (const row of rows) {
+              targetMap.set(row.id, row.name)
+            }
           }
         }
 
-        const MAX_SUMMARY_COLLECTIONS = 25
-        const sourceCollections: CollectionRef[] = [...sourceMap.entries()]
-          .slice(0, MAX_SUMMARY_COLLECTIONS)
-          .map(([id, name]) => ({ type: collectionType, id, name }))
-        const targetCollections: CollectionRef[] = [...targetMap.entries()]
-          .slice(0, MAX_SUMMARY_COLLECTIONS)
-          .map(([id, name]) => ({ type: collectionType, id, name }))
+        const cappedSources = capCollectionRefs(
+          [...sourceMap.entries()].map(
+            ([id, name]): CollectionRef => ({ type: collectionType, id, name }),
+          ),
+        )
+        const cappedTargets = capCollectionRefs(
+          [...targetMap.entries()].map(
+            ([id, name]): CollectionRef => ({ type: collectionType, id, name }),
+          ),
+        )
 
         const targets: ActivityTarget[] = [
           ...finalMoves.map(
@@ -648,8 +654,20 @@ export async function executeMoves(
             atomicMode,
             movedCount: finalMoves.length,
             ...(errors.length > 0 ? { errorCount: errors.length } : {}),
-            ...(sourceCollections.length > 0 ? { sourceCollections } : {}),
-            ...(targetCollections.length > 0 ? { targetCollections } : {}),
+            ...(cappedSources.items.length > 0 ? { sourceCollections: cappedSources.items } : {}),
+            ...(cappedSources.truncated
+              ? {
+                  sourceCollectionsTotal: cappedSources.totalCount,
+                  sourceCollectionsTruncated: true,
+                }
+              : {}),
+            ...(cappedTargets.items.length > 0 ? { targetCollections: cappedTargets.items } : {}),
+            ...(cappedTargets.truncated
+              ? {
+                  targetCollectionsTotal: cappedTargets.totalCount,
+                  targetCollectionsTruncated: true,
+                }
+              : {}),
           },
           targets,
         })

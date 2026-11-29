@@ -9,7 +9,8 @@ import { controlBatch, study, studySubject, type specimen } from '../db/schema'
 import { ConflictError } from './error-handler'
 import { validateSpecimenData } from './validation'
 import { withRolledBackTransaction, withWriteTransaction } from '../db/write-transaction'
-import { withActivityScope, type ActivityEntityType } from './activity'
+import { capCollectionRefs, capStringList, withActivityScope, type ActivityEntityType } from './activity'
+import { chunkArray, SQL_IN_CHUNK_SIZE } from './sql-helpers'
 import {
   RefusedWithErrors,
   registerSpecimens,
@@ -168,8 +169,6 @@ export interface CreateBulkSpecimenOptions {
   fileName?: string
 }
 
-const MAX_SUMMARY_COLLECTIONS = 25
-
 function inferBulkSpecimenContainerType(rows: readonly BulkSpecimenValidateRow[]): string {
   const types = new Set<string>()
   for (const row of rows) {
@@ -224,18 +223,21 @@ export async function createBulkSpecimenRows(
 
         const studyMap = new Map<number, string>()
         if (subjectIds.size > 0) {
-          const studyRows = tx
-            .select({ id: study.id, shortCode: study.shortCode })
-            .from(studySubject)
-            .innerJoin(study, eq(studySubject.studyId, study.id))
-            .where(inArray(studySubject.id, [...subjectIds]))
-            .all()
-          for (const s of studyRows) {
-            studyMap.set(s.id, s.shortCode)
+          for (const idChunk of chunkArray([...subjectIds], SQL_IN_CHUNK_SIZE)) {
+            const studyRows = tx
+              .select({ id: study.id, shortCode: study.shortCode })
+              .from(studySubject)
+              .innerJoin(study, eq(studySubject.studyId, study.id))
+              .where(inArray(studySubject.id, idChunk))
+              .all()
+            for (const s of studyRows) {
+              studyMap.set(s.id, s.shortCode)
+            }
           }
         }
 
-        const studyShortCodes = [...studyMap.values()].sort((a, b) => a.localeCompare(b))
+        const sortedStudyShortCodes = [...studyMap.values()].sort((a, b) => a.localeCompare(b))
+        const cappedStudyCodes = capStringList(sortedStudyShortCodes)
         const trimmedFileName = options?.fileName?.trim() || undefined
 
         let targetType: ActivityEntityType | null = null
@@ -248,7 +250,11 @@ export async function createBulkSpecimenRows(
           targetId = onlyStudyId
           targetLabel = onlyShortCode
         } else if (studyMap.size > 1) {
-          targetLabel = trimmedFileName ?? studyShortCodes.join(', ')
+          targetLabel =
+            trimmedFileName ??
+            (cappedStudyCodes.truncated
+              ? `${cappedStudyCodes.items.slice(0, 3).join(', ')} (+${cappedStudyCodes.totalCount - Math.min(3, cappedStudyCodes.items.length)} more)`
+              : cappedStudyCodes.items.join(', '))
         } else if (controlBatchIds.size === 1) {
           const [onlyBatchId] = controlBatchIds
           const batchRow = tx
@@ -263,20 +269,36 @@ export async function createBulkSpecimenRows(
           }
         }
 
-        const collectionsCreatedSummary = registration.collectionsCreated
-          .slice(0, MAX_SUMMARY_COLLECTIONS)
-          .map((col) => ({ type: col.type, id: col.id, name: col.name }))
+        const cappedCollections = capCollectionRefs(
+          registration.collectionsCreated.map((col) => ({
+            type: col.type,
+            id: col.id,
+            name: col.name,
+          })),
+        )
 
         scope.setTarget({ targetType, targetId, targetLabel })
         scope.setSummary({
-          ...(studyShortCodes.length === 1 ? { studyShortCode: studyShortCodes[0] } : {}),
-          ...(studyShortCodes.length > 0 ? { studyShortCodes } : {}),
+          ...(cappedStudyCodes.totalCount === 1 ? { studyShortCode: cappedStudyCodes.items[0] } : {}),
+          ...(cappedStudyCodes.items.length > 0 ? { studyShortCodes: cappedStudyCodes.items } : {}),
+          ...(cappedStudyCodes.truncated
+            ? {
+                studyShortCodesTotal: cappedStudyCodes.totalCount,
+                studyShortCodesTruncated: true,
+              }
+            : {}),
           containerType: inferBulkSpecimenContainerType(rows),
           specimensCreated: createdSpecimenIds.size,
           specimensReused: reusedSpecimenIds.size,
           containersCreated,
-          ...(collectionsCreatedSummary.length > 0
-            ? { collectionsCreated: collectionsCreatedSummary }
+          ...(cappedCollections.items.length > 0
+            ? { collectionsCreated: cappedCollections.items }
+            : {}),
+          ...(cappedCollections.truncated
+            ? {
+                collectionsCreatedTotal: cappedCollections.totalCount,
+                collectionsCreatedTruncated: true,
+              }
             : {}),
           ...(trimmedFileName !== undefined ? { fileName: trimmedFileName } : {}),
         })

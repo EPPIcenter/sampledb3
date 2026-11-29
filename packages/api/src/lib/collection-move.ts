@@ -15,7 +15,14 @@ import {
 } from './collections/collection-resolve'
 import { utcNow } from './datetime'
 import { formatLocationPath } from './container-enrichment'
-import { recordActivity, type ActivityEntityType, type ActivityTarget, type CollectionRef } from './activity'
+import {
+  capCollectionRefs,
+  recordActivity,
+  type ActivityEntityType,
+  type ActivityTarget,
+  type CollectionRef,
+} from './activity'
+import { chunkArray, SQL_IN_CHUNK_SIZE } from './sql-helpers'
 
 export type MoveableCollectionType = 'micronix_plate' | 'cryovial_box' | 'box' | 'bag'
 
@@ -584,24 +591,27 @@ export async function executeCollectionMoves(
 
     const targetLocationPathById = new Map<number, string | null>()
     if (targetLocationIds.size > 0) {
-      const targetLocRows = tx
-        .select()
-        .from(location)
-        .where(inArray(location.id, [...targetLocationIds]))
-        .all()
-      for (const loc of targetLocRows) {
-        targetLocationPathById.set(loc.id, formatLocationPath(loc) ?? null)
+      for (const idChunk of chunkArray([...targetLocationIds], SQL_IN_CHUNK_SIZE)) {
+        const targetLocRows = tx
+          .select()
+          .from(location)
+          .where(inArray(location.id, idChunk))
+          .all()
+        for (const loc of targetLocRows) {
+          targetLocationPathById.set(loc.id, formatLocationPath(loc) ?? null)
+        }
       }
     }
 
-    const MAX_SUMMARY_COLLECTIONS = 25
-    const collectionsSummary: CollectionRef[] = validMoves
-      .slice(0, MAX_SUMMARY_COLLECTIONS)
-      .map(({ collectionInfo }) => ({
-        type: collectionInfo.collectionType,
-        id: collectionInfo.collectionId,
-        name: collectionInfo.name,
-      }))
+    const cappedCollections = capCollectionRefs(
+      validMoves.map(
+        ({ collectionInfo }): CollectionRef => ({
+          type: collectionInfo.collectionType,
+          id: collectionInfo.collectionId,
+          name: collectionInfo.name,
+        }),
+      ),
+    )
 
     const singleSourcePath =
       sourceLocationPaths.size === 1 ? [...sourceLocationPaths][0] : undefined
@@ -663,7 +673,13 @@ export async function executeCollectionMoves(
         ...(errors.length > 0 ? { errorCount: errors.length } : {}),
         ...(singleSourcePath !== undefined ? { fromLocationPath: singleSourcePath } : {}),
         ...(singleTargetPath !== undefined ? { toLocationPath: singleTargetPath } : {}),
-        ...(collectionsSummary.length > 0 ? { collections: collectionsSummary } : {}),
+        ...(cappedCollections.items.length > 0 ? { collections: cappedCollections.items } : {}),
+        ...(cappedCollections.truncated
+          ? {
+              collectionsTotal: cappedCollections.totalCount,
+              collectionsTruncated: true,
+            }
+          : {}),
       },
       targets,
     })

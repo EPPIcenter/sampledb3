@@ -57,6 +57,8 @@ export const ACTIVITY_ACTION_REGISTRY = {
         atomicMode: z.enum(['full_file', 'per_subject']),
         containerType: z.string().min(1).optional(),
         studyShortCodes: z.array(z.string().min(1)).optional(),
+        studyShortCodesTotal: nonNegInt.optional(),
+        studyShortCodesTruncated: z.boolean().optional(),
         subjectsCreated: nonNegInt,
         subjectsReused: nonNegInt.optional(),
         subjectsUpdated: nonNegInt.optional(),
@@ -64,6 +66,8 @@ export const ACTIVITY_ACTION_REGISTRY = {
         specimensReused: nonNegInt.optional(),
         containersCreated: nonNegInt,
         collectionsCreated: z.array(collectionRefSchema).optional(),
+        collectionsCreatedTotal: nonNegInt.optional(),
+        collectionsCreatedTruncated: z.boolean().optional(),
         failedSubjectsCount: nonNegInt.optional(),
         skippedSubjectsCount: nonNegInt.optional(),
         fileName: z.string().min(1).optional(),
@@ -78,11 +82,15 @@ export const ACTIVITY_ACTION_REGISTRY = {
       .object({
         studyShortCode: z.string().min(1).optional(),
         studyShortCodes: z.array(z.string().min(1)).optional(),
+        studyShortCodesTotal: nonNegInt.optional(),
+        studyShortCodesTruncated: z.boolean().optional(),
         containerType: z.string().min(1).optional(),
         specimensCreated: nonNegInt,
         specimensReused: nonNegInt.optional(),
         containersCreated: nonNegInt,
         collectionsCreated: z.array(collectionRefSchema).optional(),
+        collectionsCreatedTotal: nonNegInt.optional(),
+        collectionsCreatedTruncated: z.boolean().optional(),
         fileName: z.string().min(1).optional(),
       })
       .strict(),
@@ -94,6 +102,8 @@ export const ACTIVITY_ACTION_REGISTRY = {
       .object({
         studyShortCode: z.string().min(1).optional(),
         studyShortCodes: z.array(z.string().min(1)).optional(),
+        studyShortCodesTotal: nonNegInt.optional(),
+        studyShortCodesTruncated: z.boolean().optional(),
         subjectsCreated: nonNegInt,
         subjectsSkipped: nonNegInt.optional(),
         fileName: z.string().min(1).optional(),
@@ -107,6 +117,8 @@ export const ACTIVITY_ACTION_REGISTRY = {
       .object({
         studyShortCode: z.string().min(1).optional(),
         studyShortCodes: z.array(z.string().min(1)).optional(),
+        studyShortCodesTotal: nonNegInt.optional(),
+        studyShortCodesTruncated: z.boolean().optional(),
         containerType: z.string().min(1).optional(),
         subjectsCreated: nonNegInt,
         subjectsReused: nonNegInt.optional(),
@@ -114,6 +126,8 @@ export const ACTIVITY_ACTION_REGISTRY = {
         specimensReused: nonNegInt.optional(),
         containersCreated: nonNegInt,
         collectionsCreated: z.array(collectionRefSchema).optional(),
+        collectionsCreatedTotal: nonNegInt.optional(),
+        collectionsCreatedTruncated: z.boolean().optional(),
       })
       .strict(),
   },
@@ -136,9 +150,12 @@ export const ACTIVITY_ACTION_REGISTRY = {
     summarySchema: z
       .object({
         batchCount: nonNegInt.optional(),
+        containerType: z.string().min(1).optional(),
         specimensCreated: nonNegInt,
         containersCreated: nonNegInt,
         collectionsCreated: z.array(collectionRefSchema).optional(),
+        collectionsCreatedTotal: nonNegInt.optional(),
+        collectionsCreatedTruncated: z.boolean().optional(),
         controlDefinitionName: z.string().min(1).optional(),
         fileName: z.string().min(1).optional(),
       })
@@ -154,7 +171,11 @@ export const ACTIVITY_ACTION_REGISTRY = {
         movedCount: nonNegInt,
         errorCount: nonNegInt.optional(),
         sourceCollections: z.array(collectionRefSchema).optional(),
+        sourceCollectionsTotal: nonNegInt.optional(),
+        sourceCollectionsTruncated: z.boolean().optional(),
         targetCollections: z.array(collectionRefSchema).optional(),
+        targetCollectionsTotal: nonNegInt.optional(),
+        targetCollectionsTruncated: z.boolean().optional(),
       })
       .strict(),
   },
@@ -169,6 +190,8 @@ export const ACTIVITY_ACTION_REGISTRY = {
         fromLocationPath: z.string().nullable().optional(),
         toLocationPath: z.string().nullable().optional(),
         collections: z.array(collectionRefSchema).optional(),
+        collectionsTotal: nonNegInt.optional(),
+        collectionsTruncated: z.boolean().optional(),
       })
       .strict(),
   },
@@ -181,6 +204,8 @@ export const ACTIVITY_ACTION_REGISTRY = {
         targetCollectionType: z.enum(['box', 'bag']),
         targetCollectionName: z.string().min(1).optional(),
         sourceCollections: z.array(collectionRefSchema).optional(),
+        sourceCollectionsTotal: nonNegInt.optional(),
+        sourceCollectionsTruncated: z.boolean().optional(),
       })
       .strict(),
   },
@@ -380,6 +405,8 @@ export const ACTIVITY_ACTION_REGISTRY = {
         collectionType: z.string().min(1).optional(),
         emptyCollectionsDeleted: nonNegInt,
         collectionNames: z.array(z.string().min(1)).optional(),
+        collectionNamesTruncated: z.boolean().optional(),
+        targetsTruncated: z.boolean().optional(),
         destructive: z.boolean().optional(),
       })
       .strict(),
@@ -479,6 +506,7 @@ export const ACTIVITY_ACTION_REGISTRY = {
       .object({
         controlBatchName: z.string().min(1).optional(),
         containersDeleted: nonNegInt,
+        targetsTruncated: z.boolean().optional(),
       })
       .strict(),
   },

@@ -108,6 +108,11 @@ interface InternalScopeState {
 
 const activeScopeStorage = new AsyncLocalStorage<InternalScopeState>()
 
+/** Return true when executing inside an active `withActivityScope` callback. */
+export function isInsideActivityScope(): boolean {
+  return activeScopeStorage.getStore() !== undefined
+}
+
 function normalizeTargetId(id: string | number | null | undefined): string | null {
   if (id === null || id === undefined) return null
   return String(id)

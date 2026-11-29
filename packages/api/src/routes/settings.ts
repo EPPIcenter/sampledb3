@@ -117,22 +117,46 @@ function areSettingValuesEqual(a: unknown, b: unknown): boolean {
 
 /**
  * Keep `before`/`after` snapshots comfortably within the 4 KB Activity summary cap
- * while preserving exact values for typical configurations.
+ * while preserving exact values for typical configurations (S5).
  */
 function compactSettingSnapshot(value: unknown, maxBytes = 1600): unknown {
   if (value === null || value === undefined) return value
   if (Buffer.byteLength(JSON.stringify(value), 'utf8') <= maxBytes) {
     return value
   }
-  if (typeof value === 'object' && 'configurations' in value && Array.isArray((value as { configurations: unknown }).configurations)) {
+  if (
+    typeof value === 'object' &&
+    'configurations' in value &&
+    Array.isArray((value as { configurations: unknown }).configurations)
+  ) {
     const configs = (value as { configurations: Array<{ name?: unknown }> }).configurations
-    return {
-      configurationCount: configs.length,
-      names: configs
-        .map((c) => (typeof c.name === 'string' ? c.name : ''))
-        .filter(Boolean)
-        .slice(0, 20),
+    const allNames = configs
+      .map((c) => (typeof c.name === 'string' ? c.name : ''))
+      .filter(Boolean)
+
+    const keptNames: string[] = []
+    for (const name of allNames.slice(0, 20)) {
+      const candidate = {
+        configurationCount: configs.length,
+        names: [...keptNames, name],
+        namesTruncated: keptNames.length + 1 < allNames.length,
+      }
+      if (Buffer.byteLength(JSON.stringify(candidate), 'utf8') > maxBytes) {
+        break
+      }
+      keptNames.push(name)
     }
+
+    const truncated = keptNames.length < allNames.length
+    const result = {
+      configurationCount: configs.length,
+      ...(keptNames.length > 0 ? { names: keptNames } : {}),
+      ...(truncated ? { namesTruncated: true } : {}),
+    }
+    if (Buffer.byteLength(JSON.stringify(result), 'utf8') <= maxBytes) {
+      return result
+    }
+    return { configurationCount: configs.length, namesTruncated: true }
   }
   return '[omitted: exceeds size limit]'
 }

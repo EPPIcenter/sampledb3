@@ -38,10 +38,12 @@ import {
 import { stripRawAuditColumns } from '../lib/user-attribution'
 import {
   buildFieldChanges,
+  capStringList,
   exemptCurrentRequestFromActivityGuard,
   recordActivity,
   type ActivityTarget,
 } from '../lib/activity'
+import { chunkArray, SQL_IN_CHUNK_SIZE } from '../lib/sql-helpers'
 
 /**
  * Create subjects routes with database injection
@@ -317,17 +319,20 @@ subjects.post('/bulk', memberMiddleware, async (c) => {
       }
 
       const studyIds = [...new Set(out.map((s) => s.studyId))]
-      const studyRows =
-        studyIds.length > 0
-          ? tx
-              .select({ id: study.id, shortCode: study.shortCode })
-              .from(study)
-              .where(inArray(study.id, studyIds))
-              .all()
-          : []
-      const studyShortCodes = studyRows
+      const studyRows: Array<{ id: number; shortCode: string }> = []
+      for (const idChunk of chunkArray(studyIds, SQL_IN_CHUNK_SIZE)) {
+        studyRows.push(
+          ...tx
+            .select({ id: study.id, shortCode: study.shortCode })
+            .from(study)
+            .where(inArray(study.id, idChunk))
+            .all(),
+        )
+      }
+      const sortedStudyShortCodes = studyRows
         .map((s) => s.shortCode)
         .sort((a, b) => a.localeCompare(b))
+      const cappedStudyCodes = capStringList(sortedStudyShortCodes)
 
       const targets: ActivityTarget[] = [
         ...studyRows.map((s): ActivityTarget => ({
@@ -349,10 +354,21 @@ subjects.post('/bulk', memberMiddleware, async (c) => {
         targetLabel:
           studyRows.length === 1
             ? studyRows[0]!.shortCode
-            : (trimmedFileName ?? (studyShortCodes.length > 0 ? studyShortCodes.join(', ') : null)),
+            : (trimmedFileName ??
+              (cappedStudyCodes.truncated
+                ? `${cappedStudyCodes.items.slice(0, 3).join(', ')} (+${cappedStudyCodes.totalCount - Math.min(3, cappedStudyCodes.items.length)} more)`
+                : cappedStudyCodes.items.length > 0
+                  ? cappedStudyCodes.items.join(', ')
+                  : null)),
         summary: {
-          ...(studyShortCodes.length === 1 ? { studyShortCode: studyShortCodes[0] } : {}),
-          ...(studyShortCodes.length > 0 ? { studyShortCodes } : {}),
+          ...(cappedStudyCodes.totalCount === 1 ? { studyShortCode: cappedStudyCodes.items[0] } : {}),
+          ...(cappedStudyCodes.items.length > 0 ? { studyShortCodes: cappedStudyCodes.items } : {}),
+          ...(cappedStudyCodes.truncated
+            ? {
+                studyShortCodesTotal: cappedStudyCodes.totalCount,
+                studyShortCodesTruncated: true,
+              }
+            : {}),
           subjectsCreated: out.length,
           ...(trimmedFileName !== undefined ? { fileName: trimmedFileName } : {}),
         },

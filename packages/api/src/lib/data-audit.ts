@@ -28,6 +28,7 @@ import { isStoredGridPosition, type GridCollectionType } from '@sampledb/contrac
 import { withWriteTransaction } from '../db/write-transaction'
 import {
   capDeleteCascadeTargets,
+  capStringList,
   exemptCurrentRequestFromActivityGuard,
   recordActivity,
   type ActivityTarget,
@@ -296,7 +297,11 @@ export async function deleteEmptyCollections(
         entityId: c.id,
         relation: 'deleted',
       }))
-      const { targets: cappedTargets } = capDeleteCascadeTargets(targetsList)
+      const { targets: cappedTargets, targetsTruncated } = capDeleteCascadeTargets(targetsList)
+      const cappedNames = capStringList(
+        deletedItems.map((c) => c.name),
+        { maxItems: 20, maxBytes: 1200 },
+      )
 
       await recordActivity(tx, {
         action: 'collection.deleted_empty',
@@ -306,7 +311,9 @@ export async function deleteEmptyCollections(
         summary: {
           ...(uniqueTypes.size === 1 ? { collectionType: deletedItems[0].type } : {}),
           emptyCollectionsDeleted: deletedItems.length,
-          collectionNames: deletedItems.slice(0, 20).map((c) => c.name),
+          ...(cappedNames.items.length > 0 ? { collectionNames: cappedNames.items } : {}),
+          ...(cappedNames.truncated ? { collectionNamesTruncated: true } : {}),
+          ...(targetsTruncated ? { targetsTruncated: true } : {}),
           destructive: true,
         },
         targets: cappedTargets,

@@ -3,11 +3,13 @@ import type { Database } from '../../db/client'
 import { box, bag, sheet } from '../../db/schema'
 import { withWriteTransaction } from '../../db/write-transaction'
 import {
+  capCollectionRefs,
   exemptCurrentRequestFromActivityGuard,
   recordActivity,
   type ActivityTarget,
   type CollectionRef,
 } from '../activity'
+import { chunkArray, SQL_IN_CHUNK_SIZE } from '../sql-helpers'
 import { utcNow } from '../datetime'
 import { ConflictError } from '../error-handler'
 
@@ -98,20 +100,23 @@ export async function moveSheetsToCollection(
 
     const sourceBoxIds = [...new Set(moving.map((s) => s.boxId).filter((id): id is number => id !== null))]
     const sourceBagIds = [...new Set(moving.map((s) => s.bagId).filter((id): id is number => id !== null))]
-    const sourceBoxes =
-      sourceBoxIds.length > 0
-        ? tx.select({ id: box.id, name: box.name }).from(box).where(inArray(box.id, sourceBoxIds)).all()
-        : []
-    const sourceBags =
-      sourceBagIds.length > 0
-        ? tx.select({ id: bag.id, name: bag.name }).from(bag).where(inArray(bag.id, sourceBagIds)).all()
-        : []
+    const sourceBoxes: Array<{ id: number; name: string }> = []
+    for (const idChunk of chunkArray(sourceBoxIds, SQL_IN_CHUNK_SIZE)) {
+      sourceBoxes.push(
+        ...tx.select({ id: box.id, name: box.name }).from(box).where(inArray(box.id, idChunk)).all(),
+      )
+    }
+    const sourceBags: Array<{ id: number; name: string }> = []
+    for (const idChunk of chunkArray(sourceBagIds, SQL_IN_CHUNK_SIZE)) {
+      sourceBags.push(
+        ...tx.select({ id: bag.id, name: bag.name }).from(bag).where(inArray(bag.id, idChunk)).all(),
+      )
+    }
 
-    const MAX_SUMMARY_COLLECTIONS = 25
-    const sourceCollections: CollectionRef[] = [
+    const cappedSources = capCollectionRefs([
       ...sourceBoxes.map((b): CollectionRef => ({ type: 'box', id: b.id, name: b.name })),
       ...sourceBags.map((b): CollectionRef => ({ type: 'bag', id: b.id, name: b.name })),
-    ].slice(0, MAX_SUMMARY_COLLECTIONS)
+    ])
 
     const targets: ActivityTarget[] = [
       ...uniqueSheetIds.map(
@@ -153,7 +158,13 @@ export async function moveSheetsToCollection(
         movedCount: uniqueSheetIds.length,
         targetCollectionType,
         targetCollectionName: target.name,
-        ...(sourceCollections.length > 0 ? { sourceCollections } : {}),
+        ...(cappedSources.items.length > 0 ? { sourceCollections: cappedSources.items } : {}),
+        ...(cappedSources.truncated
+          ? {
+              sourceCollectionsTotal: cappedSources.totalCount,
+              sourceCollectionsTruncated: true,
+            }
+          : {}),
       },
       targets,
     })
