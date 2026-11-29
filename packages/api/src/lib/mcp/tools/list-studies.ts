@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { listStudies } from '../../studies/study-read'
+import { getStudyById, listStudies } from '../../studies/study-read'
 import { resolveStudyByShortCode } from '../name-resolvers'
 import { defineMcpTool } from '../types'
 
@@ -81,22 +81,16 @@ export const listStudiesTool = defineMcpTool({
 
     if (args.shortCode !== undefined) {
       const resolved = await resolveStudyByShortCode(ctx.db, args.shortCode)
-      const result = await listStudies(ctx.db, {
-        search: resolved.shortCode,
-        page: 1,
-        limit: MAX_PAGE_LIMIT,
-      })
-      const exactRow = result.studies.find((row) => row.id === resolved.id)
-      const studies = exactRow
-        ? [mapStudyItem(exactRow)]
-        : [{ id: resolved.id, shortCode: resolved.shortCode, title: resolved.title, leadPerson: '', isLongitudinal: false }]
+      const exactRow = await getStudyById(ctx.db, resolved.id)
+      const studies = exactRow ? [mapStudyItem(exactRow)] : []
+      const total = studies.length
       const payload: z.infer<typeof listStudiesOutputSchema> = {
         studies,
         pagination: {
           page: 1,
           limit: 1,
-          total: 1,
-          totalPages: 1,
+          total,
+          totalPages: total,
           hasMore: false,
         },
       }

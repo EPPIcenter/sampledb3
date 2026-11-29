@@ -363,12 +363,19 @@ export async function createTestControlDefinition(db: Database, data?: {
  */
 export async function createTestStudy(
   db: Database,
-  data: { title: string, shortCode: string, leadPerson?: string, description?: string, created?: string },
+  data: {
+    title: string
+    shortCode: string
+    leadPerson?: string
+    description?: string
+    isLongitudinal?: boolean
+    created?: string
+  },
 ) {
   const now = utcNow()
   const [result] = await db.insert(study).values({
     ...data,
-    isLongitudinal: false,
+    isLongitudinal: data.isLongitudinal ?? false,
     leadPerson: data.leadPerson ?? 'Test Person',
     created: data.created ?? now,
     lastUpdated: now,

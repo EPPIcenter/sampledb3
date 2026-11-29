@@ -136,6 +136,51 @@ describe('MCP lookup tools', () => {
         closestMatches: expect.arrayContaining(['MAL01']),
       })
     })
+
+    it('returns exact study fields when more than 50 other studies match shortCode as a substring', async () => {
+      ctx = await setupMcpTest({
+        seed: async ({ db }) => {
+          for (let i = 1; i <= 55; i += 1) {
+            await createTestStudy(db, {
+              shortCode: `ST${String(i).padStart(2, '0')}`,
+              title: `Substring Study ${i}`,
+              leadPerson: `Lead ${i}`,
+              isLongitudinal: false,
+            })
+          }
+          await createTestStudy(db, {
+            shortCode: 'ST',
+            title: 'Exact Short Code Study',
+            leadPerson: 'Dr. Exact',
+            isLongitudinal: true,
+            description: 'Must not fall back to blank fields',
+          })
+        },
+      })
+
+      const res = await ctx.client.callTool({
+        name: 'list_studies',
+        arguments: { shortCode: 'st' },
+      })
+      expect(res.isError).not.toBe(true)
+      const payload = parseToolTextJson(res) as {
+        studies: Array<{
+          shortCode: string
+          title: string
+          leadPerson: string
+          isLongitudinal: boolean
+          description?: string
+        }>
+      }
+      expect(payload.studies).toHaveLength(1)
+      expect(payload.studies[0]).toMatchObject({
+        shortCode: 'ST',
+        title: 'Exact Short Code Study',
+        leadPerson: 'Dr. Exact',
+        isLongitudinal: true,
+        description: 'Must not fall back to blank fields',
+      })
+    })
   })
 
   describe('list_reference_data', () => {
