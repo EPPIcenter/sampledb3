@@ -168,6 +168,76 @@ export async function resolveStudyByShortCode(
   throw new UnknownNameError('study', shortCode, closest)
 }
 
+export type ResolvedActivityStudy =
+  | { kind: 'live'; study: ResolvedStudy }
+  | { kind: 'historical'; shortCode: string; studyIds: string[] }
+
+/**
+ * Resolve a Study by short code for Activity queries, falling back to historical
+ * Study events so deleted Studies remain queryable. Throws UnknownNameError with
+ * closest live and historical Study short codes when not found.
+ */
+export async function resolveStudyForActivityByShortCode(
+  db: Database,
+  shortCode: string,
+): Promise<ResolvedActivityStudy> {
+  const trimmed = shortCode.trim()
+  const rows = await db
+    .select({ id: study.id, shortCode: study.shortCode, title: study.title })
+    .from(study)
+
+  if (trimmed.length > 0) {
+    const match = findByExactOrCaseInsensitive(rows, (row) => row.shortCode, trimmed)
+    if (match) return { kind: 'live', study: match }
+
+    const lowered = trimmed.toLowerCase()
+    const historicalRows = await db
+      .selectDistinct({
+        targetId: activityEvents.targetId,
+        targetLabel: activityEvents.targetLabel,
+      })
+      .from(activityEvents)
+      .where(
+        and(
+          inArray(activityEvents.category, [...PUBLIC_ACTIVITY_CATEGORIES]),
+          eq(activityEvents.targetType, 'study'),
+          sql`LOWER(COALESCE(${activityEvents.targetLabel}, '')) = ${lowered}`,
+        ),
+      )
+
+    if (historicalRows.length > 0) {
+      const studyIds = [
+        ...new Set(
+          historicalRows
+            .map((r) => r.targetId)
+            .filter((id): id is string => id !== null && id.length > 0),
+        ),
+      ]
+      const resolvedLabel =
+        historicalRows.find((r) => r.targetLabel)?.targetLabel ?? trimmed
+      return { kind: 'historical', shortCode: resolvedLabel, studyIds }
+    }
+  }
+
+  const historicalLabels = await db
+    .selectDistinct({ targetLabel: activityEvents.targetLabel })
+    .from(activityEvents)
+    .where(
+      and(
+        inArray(activityEvents.category, [...PUBLIC_ACTIVITY_CATEGORIES]),
+        eq(activityEvents.targetType, 'study'),
+        isNotNull(activityEvents.targetLabel),
+      ),
+    )
+
+  const candidates = new Set<string>(rows.map((r) => r.shortCode))
+  for (const row of historicalLabels) {
+    if (row.targetLabel) candidates.add(row.targetLabel)
+  }
+
+  throw new UnknownNameError('study', shortCode, findClosestMatches(trimmed, [...candidates]))
+}
+
 /**
  * Resolve a single specimen type by name (case-insensitive, trimmed).
  * Throws UnknownNameError with closest specimen type names when not found.
@@ -377,15 +447,26 @@ export interface ResolvedCollectionTarget {
   name: string
 }
 
+export type ResolvedCollectionsForActivity =
+  | { kind: 'live'; collections: ResolvedCollectionTarget[] }
+  | {
+      kind: 'historical'
+      name: string
+      targets: Array<{ entityType: ResolvableCollectionType; entityId: string }>
+      entityTypes: readonly ResolvableCollectionType[]
+    }
+
 /**
  * Resolve one or more Collections matching `name` (case-insensitive, trimmed), optionally
- * constrained to a single Collection type. Throws UnknownNameError with closest matches.
+ * constrained to a single Collection type. Falls back to matching historical public
+ * Activity event target labels so deleted Collections remain queryable. Throws
+ * UnknownNameError with closest live and historical matches.
  */
 export async function resolveCollectionsByName(
   db: Database,
   name: string,
   collectionType?: ResolvableCollectionType,
-): Promise<ResolvedCollectionTarget[]> {
+): Promise<ResolvedCollectionsForActivity> {
   const trimmed = name.trim()
   const typesToSearch: readonly ResolvableCollectionType[] = collectionType
     ? [collectionType]
@@ -448,15 +529,68 @@ export async function resolveCollectionsByName(
 
   if (trimmed.length > 0) {
     const exactMatches = allCollections.filter((c) => c.name === trimmed)
-    if (exactMatches.length > 0) return exactMatches
+    if (exactMatches.length > 0) return { kind: 'live', collections: exactMatches }
 
     const lowered = trimmed.toLowerCase()
     const ciMatches = allCollections.filter((c) => c.name.toLowerCase() === lowered)
-    if (ciMatches.length > 0) return ciMatches
+    if (ciMatches.length > 0) return { kind: 'live', collections: ciMatches }
+
+    const historicalRows = await db
+      .selectDistinct({
+        targetType: activityEvents.targetType,
+        targetId: activityEvents.targetId,
+        targetLabel: activityEvents.targetLabel,
+      })
+      .from(activityEvents)
+      .where(
+        and(
+          inArray(activityEvents.category, [...PUBLIC_ACTIVITY_CATEGORIES]),
+          inArray(activityEvents.targetType, [...typesToSearch]),
+          sql`LOWER(COALESCE(${activityEvents.targetLabel}, '')) = ${lowered}`,
+        ),
+      )
+
+    if (historicalRows.length > 0) {
+      const seenTargets = new Set<string>()
+      const targets: Array<{ entityType: ResolvableCollectionType; entityId: string }> = []
+      for (const row of historicalRows) {
+        if (!row.targetType || !row.targetId) continue
+        const key = `${row.targetType}:${row.targetId}`
+        if (seenTargets.has(key)) continue
+        seenTargets.add(key)
+        targets.push({
+          entityType: row.targetType as ResolvableCollectionType,
+          entityId: row.targetId,
+        })
+      }
+      const resolvedLabel =
+        historicalRows.find((r) => r.targetLabel)?.targetLabel ?? trimmed
+      return {
+        kind: 'historical',
+        name: resolvedLabel,
+        targets,
+        entityTypes: typesToSearch,
+      }
+    }
   }
 
-  const uniqueNames = [...new Set(allCollections.map((c) => c.name))]
-  throw new UnknownNameError('collection', name, findClosestMatches(trimmed, uniqueNames))
+  const historicalLabels = await db
+    .selectDistinct({ targetLabel: activityEvents.targetLabel })
+    .from(activityEvents)
+    .where(
+      and(
+        inArray(activityEvents.category, [...PUBLIC_ACTIVITY_CATEGORIES]),
+        inArray(activityEvents.targetType, [...typesToSearch]),
+        isNotNull(activityEvents.targetLabel),
+      ),
+    )
+
+  const candidateNames = new Set<string>(allCollections.map((c) => c.name))
+  for (const row of historicalLabels) {
+    if (row.targetLabel) candidateNames.add(row.targetLabel)
+  }
+
+  throw new UnknownNameError('collection', name, findClosestMatches(trimmed, [...candidateNames]))
 }
 
 export type ResolvedContainerBarcode =

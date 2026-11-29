@@ -656,5 +656,47 @@ describe('Activity API', () => {
       const res = await ctx.request('/api/activity/records/not_a_type/1')
       expect(res.status).toBe(400)
     })
+
+    it('finds deleted Study events via GET /api/activity?studyShortCode= (Spec low)', async () => {
+      const allUsers = await ctx.db.select().from(users)
+      const maya = allUsers.find((u) => u.email === 'member@test.com')!
+      const actor = {
+        actorType: 'user' as const,
+        userId: maya.id,
+        actorName: maya.name,
+        actorRole: 'member',
+        channel: 'web' as const,
+      }
+
+      await recordActivity(ctx.db, {
+        action: 'study.created',
+        targetType: 'study',
+        targetId: 901,
+        targetLabel: 'GONE-01',
+        summary: { shortCode: 'GONE-01', title: 'Deleted Study' },
+        occurredAt: '2026-11-12 09:00:00',
+        actor,
+      })
+      await recordActivity(ctx.db, {
+        action: 'study.deleted',
+        targetType: 'study',
+        targetId: 901,
+        targetLabel: 'GONE-01',
+        summary: {
+          shortCode: 'GONE-01',
+          subjectsDeleted: 0,
+          specimensDeleted: 0,
+          containersDeleted: 0,
+          destructive: true,
+        },
+        occurredAt: '2026-11-12 09:05:00',
+        actor,
+      })
+
+      const res = await ctx.request('/api/activity?studyShortCode=gone-01')
+      expect(res.status).toBe(200)
+      const data = parseActivityListWire(await res.json())
+      expect(data.events.map((e) => e.action)).toEqual(['study.deleted', 'study.created'])
+    })
   })
 })

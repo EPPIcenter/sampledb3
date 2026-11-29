@@ -505,4 +505,146 @@ describe('MCP list_activity tool', () => {
     ctx = await setupMcpTest()
     expect(ctx.client.getInstructions()).toBe(MCP_SERVER_INSTRUCTIONS)
   })
+
+  it('finds deleted Studies and Collections by recorded targetLabel and suggests them on typos (Spec low)', async () => {
+    ctx = await setupMcpTest({
+      user: { email: 'member@lab.org', name: 'Maya Chen', role: 'member' },
+      seed: async ({ db }) => {
+        const allUsers = await db.select().from(users)
+        const actorId = allUsers[0]?.id ?? null
+        const actor = {
+          actorType: 'user' as const,
+          userId: actorId,
+          actorName: 'Maya Chen',
+          actorRole: 'member',
+          channel: 'web' as const,
+        }
+
+        // Deleted Study (no live row in study table)
+        await recordActivity(db, {
+          action: 'study.created',
+          targetType: 'study',
+          targetId: 777,
+          targetLabel: 'OLD-99',
+          summary: { shortCode: 'OLD-99', title: 'Retired Cohort' },
+          occurredAt: '2026-11-10 09:00:00',
+          actor,
+        })
+        await recordActivity(db, {
+          action: 'import.bulk_combined',
+          targetType: null,
+          targetId: null,
+          targetLabel: 'retired-import.csv',
+          summary: {
+            atomicMode: 'full_file',
+            studyShortCodes: ['OLD-99'],
+            subjectsCreated: 2,
+            specimensCreated: 2,
+            containersCreated: 2,
+            fileName: 'retired-import.csv',
+          },
+          targets: [{ entityType: 'study', entityId: 777, relation: 'study' }],
+          occurredAt: '2026-11-10 09:05:00',
+          actor,
+        })
+        await recordActivity(db, {
+          action: 'study.deleted',
+          targetType: 'study',
+          targetId: 777,
+          targetLabel: 'OLD-99',
+          summary: {
+            shortCode: 'OLD-99',
+            subjectsDeleted: 2,
+            specimensDeleted: 2,
+            containersDeleted: 2,
+            destructive: true,
+          },
+          occurredAt: '2026-11-10 09:10:00',
+          actor,
+        })
+
+        // Deleted Collection (no live row in micronix_plate table)
+        await recordActivity(db, {
+          action: 'collection.created',
+          targetType: 'micronix_plate',
+          targetId: 888,
+          targetLabel: 'Plate-Gone',
+          summary: { collectionType: 'micronix_plate' },
+          occurredAt: '2026-11-10 10:00:00',
+          actor,
+        })
+        await recordActivity(db, {
+          action: 'scan_move.executed',
+          targetType: null,
+          targetId: null,
+          targetLabel: null,
+          summary: {
+            collectionType: 'micronix_plate',
+            movedCount: 4,
+            sourceCollections: [{ type: 'micronix_plate', id: 888, name: 'Plate-Gone' }],
+          },
+          targets: [{ entityType: 'micronix_plate', entityId: 888, relation: 'source_collection' }],
+          occurredAt: '2026-11-10 10:05:00',
+          actor,
+        })
+        await recordActivity(db, {
+          action: 'collection.deleted_with_contents',
+          targetType: 'micronix_plate',
+          targetId: 888,
+          targetLabel: 'Plate-Gone',
+          summary: {
+            collectionType: 'micronix_plate',
+            containersDeleted: 4,
+            specimensDeleted: 4,
+            destructive: true,
+          },
+          occurredAt: '2026-11-10 10:10:00',
+          actor,
+        })
+      },
+    })
+
+    const deletedStudyRes = await ctx.client.callTool({
+      name: 'list_activity',
+      arguments: { studyShortCode: 'old-99' },
+    })
+    expect(deletedStudyRes.isError).not.toBe(true)
+    const studyPayload = parseToolTextJson(deletedStudyRes) as {
+      events: Array<{ action: string }>
+    }
+    expect(studyPayload.events.map((e) => e.action)).toEqual([
+      'study.deleted',
+      'import.bulk_combined',
+      'study.created',
+    ])
+
+    const deletedCollRes = await ctx.client.callTool({
+      name: 'list_activity',
+      arguments: { collectionName: 'plate-gone' },
+    })
+    expect(deletedCollRes.isError).not.toBe(true)
+    const collPayload = parseToolTextJson(deletedCollRes) as {
+      events: Array<{ action: string }>
+    }
+    expect(collPayload.events.map((e) => e.action)).toEqual([
+      'collection.deleted_with_contents',
+      'scan_move.executed',
+      'collection.created',
+    ])
+
+    // Typos still fail with UNKNOWN_NAME and suggest the historical deleted names
+    const typoStudy = await ctx.client.callTool({
+      name: 'list_activity',
+      arguments: { studyShortCode: 'OLD-98' },
+    })
+    expect(typoStudy.isError).toBe(true)
+    expect((parseToolTextJson(typoStudy) as { closestMatches: string[] }).closestMatches).toContain('OLD-99')
+
+    const typoColl = await ctx.client.callTool({
+      name: 'list_activity',
+      arguments: { collectionName: 'Plate-Gon' },
+    })
+    expect(typoColl.isError).toBe(true)
+    expect((parseToolTextJson(typoColl) as { closestMatches: string[] }).closestMatches).toContain('Plate-Gone')
+  })
 })

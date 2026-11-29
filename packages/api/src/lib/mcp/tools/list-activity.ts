@@ -11,7 +11,7 @@ import {
   resolveContainerByBarcode,
   resolvePersonByName,
   resolvePublicActivityAction,
-  resolveStudyByShortCode,
+  resolveStudyForActivityByShortCode,
 } from '../name-resolvers'
 import { defineMcpTool, jsonToolResult } from '../types'
 
@@ -28,12 +28,14 @@ const listActivityInputSchema = z.object({
   studyShortCode: z
     .string()
     .optional()
-    .describe('Optional Study short code; fails with closest matches if unknown.'),
+    .describe(
+      'Optional Study short code (including deleted Studies whose short code was recorded in Activity); fails with closest matches if unknown.',
+    ),
   collectionName: z
     .string()
     .optional()
     .describe(
-      'Optional Collection name (micronix plate, cryovial box, box, bag, or Sheet); fails with closest matches if unknown.',
+      'Optional Collection name (micronix plate, cryovial box, box, bag, or Sheet, including deleted Collections recorded in Activity); fails with closest matches if unknown.',
     ),
   collectionType: z
     .enum(['micronix_plate', 'cryovial_box', 'box', 'bag', 'sheet'])
@@ -120,7 +122,7 @@ export const listActivityTool = defineMcpTool({
   name: 'list_activity',
   title: 'List Activity',
   description:
-    'Query the SampleDB Activity log (newest first) to answer who created, imported, moved, edited, or deleted records, or what happened to a Collection or Container barcode. Filter by person name, Study short code, Collection name, Container barcode, category, action, or date range (page default 20, max 50). Unknown names fail with closest matches. Returns only data, import, move, delete, and reference events (never security, settings, or Connected app admin events) and identifies actors by name, never by email. For records created before trackingStartedAt, also check find_collections or list_studies for Record authorship.',
+    'Query the SampleDB Activity log (newest first) to answer who created, imported, moved, edited, or deleted records, or what happened to a Study, Collection, or Container barcode. Filter by person name, Study short code, Collection name, Container barcode, category, action, or date range (page default 20, max 50). If a Study, Collection, or Container barcode was deleted, falls back to matching its recorded Activity target label; unknown names fail with closest matches. Returns only data, import, move, delete, and reference events (never security, settings, or Connected app admin events) and identifies actors by name, never by email. For records created before trackingStartedAt, also check find_collections or list_studies for Record authorship.',
   access: 'read',
   inputSchema: listActivityInputSchema,
   outputSchema: listActivityOutputSchema,
@@ -133,7 +135,7 @@ export const listActivityTool = defineMcpTool({
       await Promise.all([
         args.person !== undefined ? resolvePersonByName(ctx.db, args.person) : undefined,
         args.studyShortCode !== undefined
-          ? resolveStudyByShortCode(ctx.db, args.studyShortCode)
+          ? resolveStudyForActivityByShortCode(ctx.db, args.studyShortCode)
           : undefined,
         args.collectionName !== undefined
           ? resolveCollectionsByName(ctx.db, args.collectionName, args.collectionType)
@@ -147,11 +149,33 @@ export const listActivityTool = defineMcpTool({
       args.action !== undefined ? resolvePublicActivityAction(args.action) : undefined
 
     const targetGroups: ActivityTargetFilter[][] = []
-    if (resolvedCollections && resolvedCollections.length > 0) {
-      targetGroups.push(
-        resolvedCollections.map((c) => ({ entityType: c.type, entityId: String(c.id) })),
-      )
+    const exactTargetLabels: Array<{ entityTypes: readonly string[]; label: string }> = []
+
+    if (resolvedStudy?.kind === 'historical') {
+      if (resolvedStudy.studyIds.length > 0) {
+        targetGroups.push(
+          resolvedStudy.studyIds.map((id) => ({ entityType: 'study', entityId: id })),
+        )
+      } else {
+        exactTargetLabels.push({ entityTypes: ['study'], label: resolvedStudy.shortCode })
+      }
     }
+
+    if (resolvedCollections?.kind === 'live' && resolvedCollections.collections.length > 0) {
+      targetGroups.push(
+        resolvedCollections.collections.map((c) => ({ entityType: c.type, entityId: String(c.id) })),
+      )
+    } else if (resolvedCollections?.kind === 'historical') {
+      if (resolvedCollections.targets.length > 0) {
+        targetGroups.push(resolvedCollections.targets)
+      } else {
+        exactTargetLabels.push({
+          entityTypes: resolvedCollections.entityTypes,
+          label: resolvedCollections.name,
+        })
+      }
+    }
+
     if (resolvedContainer?.kind === 'live') {
       targetGroups.push(
         resolvedContainer.containerIds.map((id) => ({
@@ -159,6 +183,11 @@ export const listActivityTool = defineMcpTool({
           entityId: String(id),
         })),
       )
+    } else if (resolvedContainer?.kind === 'historical') {
+      exactTargetLabels.push({
+        entityTypes: ['container'],
+        label: resolvedContainer.barcode,
+      })
     }
 
     // MCP never returns admin-only categories (security, settings, connected_app), even for admins.
@@ -175,11 +204,9 @@ export const listActivityTool = defineMcpTool({
             },
           }
         : {}),
-      ...(resolvedStudy ? { studyId: resolvedStudy.id } : {}),
+      ...(resolvedStudy?.kind === 'live' ? { studyId: resolvedStudy.study.id } : {}),
       ...(targetGroups.length > 0 ? { targetGroups } : {}),
-      ...(resolvedContainer?.kind === 'historical'
-        ? { exactTargetLabel: { entityType: 'container', label: resolvedContainer.barcode } }
-        : {}),
+      ...(exactTargetLabels.length > 0 ? { exactTargetLabels } : {}),
       ...(args.category ? { categories: [args.category] } : {}),
       ...(resolvedAction ? { actions: [resolvedAction] } : {}),
       ...(args.dateFrom ? { dateFrom: args.dateFrom } : {}),

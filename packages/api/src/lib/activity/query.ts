@@ -92,6 +92,11 @@ export interface ActivityListQueryOptions {
     entityType: string
     label: string
   }
+  /** Multiple fallback exact case-insensitive target_label filters (AND across entries, OR across entityTypes). */
+  exactTargetLabels?: readonly {
+    entityTypes: readonly string[]
+    label: string
+  }[]
   connectedAppId?: string
   connectedAppName?: string
   requestId?: string
@@ -462,8 +467,9 @@ export async function listActivityEvents(
     conditions.push(inArray(activityEvents.outcome, [...options.outcomes]))
   }
 
-  // Study filter by id or short code
+  // Study filter by id or short code (falling back to historical Study events when deleted)
   let resolvedStudyId = options.studyId
+  const resolvedTargetGroups: Array<readonly ActivityTargetFilter[]> = []
   if (resolvedStudyId === undefined && options.studyShortCode) {
     const trimmedCode = options.studyShortCode.trim()
     const studyRow = await db
@@ -471,12 +477,39 @@ export async function listActivityEvents(
       .from(study)
       .where(sql`LOWER(${study.shortCode}) = ${trimmedCode.toLowerCase()}`)
       .get()
-    if (!studyRow) {
-      return emptyResult()
+    if (studyRow) {
+      resolvedStudyId = studyRow.id
+    } else {
+      const historicalRows = await db
+        .selectDistinct({ targetId: activityEvents.targetId })
+        .from(activityEvents)
+        .where(
+          and(
+            inArray(activityEvents.category, effectiveCategories),
+            eq(activityEvents.targetType, 'study'),
+            sql`LOWER(COALESCE(${activityEvents.targetLabel}, '')) = ${trimmedCode.toLowerCase()}`,
+          ),
+        )
+      if (historicalRows.length === 0) {
+        return emptyResult()
+      }
+      const historicalIds = historicalRows
+        .map((r) => r.targetId)
+        .filter((id): id is string => id !== null && id.length > 0)
+      if (historicalIds.length > 0) {
+        resolvedTargetGroups.push(
+          historicalIds.map((id) => ({ entityType: 'study', entityId: id })),
+        )
+      } else {
+        conditions.push(
+          and(
+            eq(activityEvents.targetType, 'study'),
+            sql`LOWER(COALESCE(${activityEvents.targetLabel}, '')) = ${trimmedCode.toLowerCase()}`,
+          )!,
+        )
+      }
     }
-    resolvedStudyId = studyRow.id
   }
-  const resolvedTargetGroups: Array<readonly ActivityTargetFilter[]> = []
   if (resolvedStudyId !== undefined) {
     resolvedTargetGroups.push([{ entityType: 'study', entityId: String(resolvedStudyId) }])
   }
@@ -501,6 +534,22 @@ export async function listActivityEvents(
         sql`LOWER(COALESCE(${activityEvents.targetLabel}, '')) = ${label.toLowerCase()}`,
       )!,
     )
+  }
+
+  if (options.exactTargetLabels && options.exactTargetLabels.length > 0) {
+    for (const { entityTypes, label } of options.exactTargetLabels) {
+      if (entityTypes.length === 0) continue
+      const typeCond =
+        entityTypes.length === 1
+          ? eq(activityEvents.targetType, entityTypes[0]!)
+          : inArray(activityEvents.targetType, [...entityTypes])
+      conditions.push(
+        and(
+          typeCond,
+          sql`LOWER(COALESCE(${activityEvents.targetLabel}, '')) = ${label.toLowerCase()}`,
+        )!,
+      )
+    }
   }
 
   if (options.connectedAppId) {
