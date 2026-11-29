@@ -1,4 +1,5 @@
 import type { Database } from '../db/client'
+import { withWriteTransaction } from '../db/write-transaction'
 import {
   micronixPlate,
   cryovialBox,
@@ -545,7 +546,7 @@ export async function executeCollectionMoves(
     return { success: false, moved: 0, errors }
   }
 
-  database.transaction((tx) => {
+  await withWriteTransaction(database, async (tx) => {
     // A move changes where the Collection is stored, so record when and by whom.
     const audit = { lastUpdated: utcNow(), updatedBy: actor.userId }
 
