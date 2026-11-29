@@ -195,6 +195,18 @@ export const ACTIVITY_GUARD_EXCEPTIONS: readonly ActivityGuardException[] = [
     path: '/api/transfers/:id/:token',
     reason: 'Transfer upload only stages a file on disk without mutating operational data',
   },
+
+  // OAuth 2.1 protocol endpoints that do not represent user-facing Connected app lifecycle events
+  {
+    method: 'POST',
+    path: '/api/oauth/register',
+    reason: 'OAuth 2.1 Dynamic Client Registration creates unattached public client metadata; Connected app events are recorded on user approval/denial',
+  },
+  {
+    method: 'POST',
+    path: '/api/oauth/token',
+    reason: 'OAuth 2.1 token exchange and routine refresh rotation; approval is recorded at /api/oauth/authorize and refresh token reuse records connected_app.refresh_reused',
+  },
 ] as const
 
 /**
@@ -274,32 +286,6 @@ export const DEFERRED_ACTIVITY_ROUTES: readonly DeferredActivityRoute[] = [
   { method: 'POST', path: '/api/units' },
   { method: 'PUT', path: '/api/units/:id' },
   { method: 'DELETE', path: '/api/units/:id' },
-
-  // --- #173: Security, settings, Connected apps, setup, and error-log admin actions ---
-  { method: 'POST', path: '/api/setup/initialize' },
-  { method: 'POST', path: '/api/auth/login' },
-  { method: 'POST', path: '/api/auth/self-register' },
-  { method: 'POST', path: '/api/auth/logout' },
-  { method: 'POST', path: '/api/auth/register' },
-  { method: 'PATCH', path: '/api/auth/me' },
-  { method: 'PATCH', path: '/api/auth/me/password' },
-  { method: 'DELETE', path: '/api/auth/me/connected-apps/:id' },
-  { method: 'POST', path: '/api/auth/switch' },
-  { method: 'PUT', path: '/api/auth/users/:id' },
-  { method: 'PATCH', path: '/api/auth/users/:id/approve' },
-  { method: 'PATCH', path: '/api/auth/users/:id/password' },
-  { method: 'DELETE', path: '/api/auth/users/:id' },
-  { method: 'POST', path: '/api/auth/users/:id/restore' },
-  { method: 'DELETE', path: '/api/auth/sessions/:id' },
-  { method: 'DELETE', path: '/api/auth/connected-apps/:id' },
-  { method: 'PUT', path: '/api/settings/:key' },
-  { method: 'POST', path: '/api/settings/container-types/:containerType/units' },
-  { method: 'DELETE', path: '/api/settings/container-types/:containerType/units/:unitId' },
-  { method: 'POST', path: '/api/oauth/register' },
-  { method: 'POST', path: '/api/oauth/authorize' },
-  { method: 'POST', path: '/api/oauth/token' },
-  { method: 'PATCH', path: '/api/error-logs/:id/resolve' },
-  { method: 'POST', path: '/api/error-logs/cleanup' },
 ] as const
 
 /**
