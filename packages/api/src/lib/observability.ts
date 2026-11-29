@@ -151,20 +151,48 @@ export function logPerformance(
   })
 }
 
+const TRANSFER_TOKEN_PATH_RE = /^(\/api\/transfers\/[^/]+)\/.+$/
+
+/**
+ * Redact the secret token segment from a transfer link path (`/api/transfers/:id/:token`)
+ * so transfer tokens never appear in request logs or error logs.
+ */
+export function redactTransferPath(pathname: string): string {
+  return pathname.replace(TRANSFER_TOKEN_PATH_RE, '$1/[redacted]')
+}
+
+/**
+ * Redact the secret token segment from a full URL if it targets a transfer link route.
+ */
+export function redactTransferUrl(rawUrl: string): string {
+  try {
+    const parsed = new URL(rawUrl)
+    const redactedPath = redactTransferPath(parsed.pathname)
+    if (redactedPath === parsed.pathname) {
+      return rawUrl
+    }
+    return `${parsed.origin}${redactedPath}`
+  } catch {
+    return redactTransferPath(rawUrl)
+  }
+}
+
 export function logRequest(params: {
   method: string
   path: string
   status: number
   duration: number
   requestId: string
+  connectedAppId?: string
 }): void {
   logInfo('HTTP request', {
     type: 'request',
     method: params.method,
-    path: params.path,
+    path: redactTransferPath(params.path),
     status: params.status,
     duration: params.duration,
     requestId: params.requestId,
+    ...(params.connectedAppId ? { connectedAppId: params.connectedAppId } : {}),
   })
 }
 

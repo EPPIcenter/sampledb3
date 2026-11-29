@@ -164,11 +164,11 @@ describe('Specimen registration', () => {
     ])
 
     expect(error.status).toBe(400)
-    expect(error.errors).toEqual([
-      { entryIndex: 0, field: 'specimenTypeId', message: 'Specimen type not found' },
-      { entryIndex: 1, field: 'collectionDate', message: expect.stringContaining('Invalid date') },
-      { entryIndex: 2, containerIndex: 0, field: 'position', message: expect.stringContaining('Position A01 is already used') },
-      { entryIndex: 3, containerIndex: 0, field: 'barcode', message: expect.stringContaining("Barcode 'TAKEN' already exists") },
+    expect(error.errors).toMatchObject([
+      { entryIndex: 0, field: 'specimenTypeId', kind: 'unknown_specimen_type', message: 'Specimen type not found' },
+      { entryIndex: 1, field: 'collectionDate', kind: 'invalid_collection_date', message: expect.stringContaining('Invalid date') },
+      { entryIndex: 2, containerIndex: 0, field: 'position', kind: 'position_occupied', message: expect.stringContaining('Position A01 is already used') },
+      { entryIndex: 3, containerIndex: 0, field: 'barcode', kind: 'barcode_in_use', message: expect.stringContaining("Barcode 'TAKEN' already exists") },
       { entryIndex: 4, field: 'specimenId', message: 'Specimen not found' },
     ])
     expect(await count(storageContainer)).toBe(before)
@@ -261,15 +261,16 @@ describe('Specimen registration', () => {
       ])
 
       expect(error.status).toBe(400)
-      expect(error.errors).toEqual([
+      expect(error.errors).toMatchObject([
         {
           entryIndex: 0,
           containerIndex: 0,
           field: 'collection',
+          kind: 'collection_conflict',
           message:
             "A new micronix plate with barcode 'BC-COLLIDE' and no name would be named 'BC-COLLIDE', but a micronix plate with that name already exists. Give the new micronix plate a name.",
         },
-        expect.objectContaining({ entryIndex: 1, containerIndex: 0, field: 'collection' }),
+        { entryIndex: 1, containerIndex: 0, field: 'collection', kind: 'collection_conflict' },
       ])
       expect(isStoredDataClash(error.errors[0])).toBe(true)
       expect(isStoredDataClash(error.errors[1])).toBe(false)
@@ -283,11 +284,12 @@ describe('Specimen registration', () => {
       ])
 
       expect(error.status).toBe(400)
-      expect(error.errors).toEqual([
+      expect(error.errors).toMatchObject([
         {
           entryIndex: 1,
           containerIndex: 0,
           field: 'collection',
+          kind: 'collection_conflict',
           message:
             "A new micronix plate with barcode 'NEW' and no name would be named 'NEW', but this request already creates a micronix plate with that name. Give the new micronix plate a name.",
         },
@@ -449,9 +451,9 @@ describe('Specimen registration', () => {
       ])
 
       expect(error.status).toBe(400)
-      expect(error.errors).toEqual([
-        { entryIndex: 0, containerIndex: 0, field: 'collection', message: `Sheet id ${existing.id} is not in that box.` },
-        { entryIndex: 0, containerIndex: 1, field: 'collection', message: 'Collection (box) not found: GhostBox' },
+      expect(error.errors).toMatchObject([
+        { entryIndex: 0, containerIndex: 0, field: 'collection', kind: 'collection_conflict', message: `Sheet id ${existing.id} is not in that box.` },
+        { entryIndex: 0, containerIndex: 1, field: 'collection', kind: 'missing_collection', message: 'Collection (box) not found: GhostBox' },
       ])
     })
   })
@@ -478,8 +480,8 @@ describe('Specimen registration', () => {
 
       const error = await rejection([entry([tube('cv-9', { name: 'P1', position: 'A01' })])])
 
-      expect(error.errors).toEqual([
-        { entryIndex: 0, containerIndex: 0, field: 'barcode', message: "Barcode 'cv-9' already exists as 'CV-9'. Use a different barcode." },
+      expect(error.errors).toMatchObject([
+        { entryIndex: 0, containerIndex: 0, field: 'barcode', kind: 'barcode_in_use', message: "Barcode 'cv-9' already exists as 'CV-9'. Use a different barcode." },
       ])
       expect(await count(storageContainer)).toBe(1)
     })
@@ -489,19 +491,20 @@ describe('Specimen registration', () => {
 
       const error = await rejection([entry([cryovial('MX-9', 'A01')])])
 
-      expect(error.errors).toEqual([
-        { entryIndex: 0, containerIndex: 0, field: 'barcode', message: "Barcode 'MX-9' already exists. Use a different barcode." },
+      expect(error.errors).toMatchObject([
+        { entryIndex: 0, containerIndex: 0, field: 'barcode', kind: 'barcode_in_use', message: "Barcode 'MX-9' already exists. Use a different barcode." },
       ])
     })
 
     it('rejects one barcode on two tube types in the same request', async () => {
       const error = await rejection([entry([tube('X1', { name: 'P1', position: 'A01' }), cryovial('x1', 'A01')])])
 
-      expect(error.errors).toEqual([
+      expect(error.errors).toMatchObject([
         {
           entryIndex: 0,
           containerIndex: 1,
           field: 'barcode',
+          kind: 'duplicate_barcode',
           message: "Barcode 'x1' is used more than once in this request. Each barcode must be unique.",
         },
       ])
@@ -511,8 +514,8 @@ describe('Specimen registration', () => {
   it('keys a missing position to the position field', async () => {
     const error = await rejection([entry([tube('T1', { name: 'P1' })])])
 
-    expect(error.errors).toEqual([
-      { entryIndex: 0, containerIndex: 0, field: 'position', message: 'Position is required for micronix tubes (e.g. A01).' },
+    expect(error.errors).toMatchObject([
+      { entryIndex: 0, containerIndex: 0, field: 'position', kind: 'missing_required_value', message: 'Position is required for micronix tubes (e.g. A01).' },
     ])
   })
 
@@ -526,7 +529,7 @@ describe('Specimen registration', () => {
     ])('rejects $position on a plate and writes nothing', async ({ position, message }) => {
       const error = await rejection([entry([tube('T1', { name: 'P1', position })])])
 
-      expect(error.errors).toEqual([{ entryIndex: 0, containerIndex: 0, field: 'position', message }])
+      expect(error.errors).toMatchObject([{ entryIndex: 0, containerIndex: 0, field: 'position', kind: 'invalid_position', message }])
       expect(await count(specimen)).toBe(0)
       expect(await count(storageContainer)).toBe(0)
     })
@@ -538,8 +541,8 @@ describe('Specimen registration', () => {
         collection: { type: 'cryovial_box', name: 'BOX', locationId, position },
       })
       const error = await rejection([entry([box('C1', 'j10'), box('C2', 'K01')])])
-      expect(error.errors).toEqual([
-        { entryIndex: 0, containerIndex: 1, field: 'position', message: 'Position "K01" is outside a cryovial box (A01–J10)' },
+      expect(error.errors).toMatchObject([
+        { entryIndex: 0, containerIndex: 1, field: 'position', kind: 'invalid_position', message: 'Position "K01" is outside a cryovial box (A01–J10)' },
       ])
 
       await registerSpecimens(db, [entry([box('C1', 'j10')])])
@@ -562,8 +565,8 @@ describe('Specimen registration', () => {
     const error = await rejection([entry([tube('   ', { name: 'P1', position: 'A01' })])])
 
     expect(error.status).toBe(400)
-    expect(error.errors).toEqual([
-      { entryIndex: 0, containerIndex: 0, field: 'barcode', message: 'Barcode is required for micronix tubes' },
+    expect(error.errors).toMatchObject([
+      { entryIndex: 0, containerIndex: 0, field: 'barcode', kind: 'missing_required_value', message: 'Barcode is required for micronix tubes' },
     ])
     expect(await count(storageContainer)).toBe(0)
   })
@@ -615,9 +618,9 @@ describe('Specimen registration', () => {
       ]),
     ])
 
-    expect(error.errors).toEqual([
-      { entryIndex: 0, containerIndex: 0, field: 'totalQuantity', message: 'Total quantity must be a finite number (got Infinity).' },
-      { entryIndex: 0, containerIndex: 1, field: 'remainingQuantity', message: 'Remaining quantity must be a finite number (got Infinity).' },
+    expect(error.errors).toMatchObject([
+      { entryIndex: 0, containerIndex: 0, field: 'totalQuantity', kind: 'invalid_quantity', message: 'Total quantity must be a finite number (got Infinity).' },
+      { entryIndex: 0, containerIndex: 1, field: 'remainingQuantity', kind: 'invalid_quantity', message: 'Remaining quantity must be a finite number (got Infinity).' },
     ])
     expect(await count(storageContainer)).toBe(0)
   })
@@ -681,7 +684,7 @@ describe('Specimen registration', () => {
     expect(error).toBeInstanceOf(SpecimenRegistrationError)
     expect(error).toMatchObject({ status: 409 })
     expect((error as SpecimenRegistrationError).errors).toEqual([
-      { entryIndex: 1, containerIndex: 1, message: 'A record with this name already exists.' },
+      { entryIndex: 1, containerIndex: 1, kind: 'conflict', message: 'A record with this name already exists.' },
     ])
   })
 })

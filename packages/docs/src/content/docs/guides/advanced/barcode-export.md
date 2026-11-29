@@ -22,3 +22,5 @@ Pick an **export configuration** for columns. Manage presets in [Application Set
 After download, **Export Summary** shows how many containers were exported, **Barcodes Found**, and **Barcodes Not Found**. Not-found usually means a typo or a tube that is not in the database.
 
 If the same barcode appears more than once in results, that is a data-integrity problem (micronix barcodes must be unique). Contact an administrator.
+
+If your administrator has enabled Connected apps, you can also run micronix barcode exports from Claude Code. For setup and workflow details, see [Use SampleDB from Claude Code](/docs/guides/features/claude-code/).

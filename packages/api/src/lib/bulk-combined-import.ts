@@ -5,20 +5,50 @@
  * Validation is the import itself, rolled back (ADR 0010).
  */
 import type { Database } from '../db/client'
-import { studySubject, type specimen } from '../db/schema'
+import {
+  containerTypeUnit,
+  sheet,
+  specimenType,
+  study as studyTable,
+  studySubject,
+  unit,
+  type specimen,
+} from '../db/schema'
 import { and, eq } from 'drizzle-orm'
+import {
+  BULK_IMPORT_BASE_TEMPLATE_COLUMNS,
+  BULK_IMPORT_NEW_SUBJECTS_CAP,
+  bulkCombinedRequestSchema,
+  bulkCombinedValidateRequestSchema,
+  type BulkCombinedCreatedCollection,
+  type BulkCombinedNewSubjectsSummary,
+  type BulkImportColumnName,
+  type BulkImportProblemKind,
+  type ContainerWriteType,
+} from '@sampledb/contract'
+import { mapBulkCombinedZodRowIssues } from './bulk-validate-zod'
 import { validateStudyShortCode, validateSubjectName } from './validation'
 import { utcNow } from './datetime'
 import { resolveSpecimenTypeByName } from './identifier-resolution'
+import { getLocationPath } from './locations/location-path'
+import {
+  GRID_COLLECTION_TABLES,
+  PARENT_COLLECTION_TABLES,
+  PHYSICAL_COLLECTION_TABLES,
+  type GridCollectionType,
+} from './specimen-registration/tables'
+import { DEFAULT_CLOSEST_MATCHES_LIMIT, findClosestMatches } from './closest-matches'
 import { ConflictError, sqliteConstraintConflict, ValidationError } from './error-handler'
 import { withRolledBackTransaction, withWriteTransaction } from '../db/write-transaction'
 import {
   RefusedWithErrors,
   registerSpecimens,
   SpecimenRegistrationError,
+  type CreatedCollection,
   type RegistrationContainer,
   type RegistrationEntry,
   type RegistrationResult,
+  type RegistrationSuggestionSource,
 } from './specimen-registration'
 
 export { normalizePosition } from './normalize-position'
@@ -58,22 +88,68 @@ export interface OneSubjectResult {
   summary: BulkCombinedSummary
 }
 
-interface BulkCombinedSummary {
+export interface BulkCombinedSummary {
   subjectsCreated: number
   subjectsUpdated: number
   specimensCreated: number
+  specimensReused: number
   containersCreated: number
+  collectionsCreated: BulkCombinedCreatedCollection[]
+}
+
+export interface BulkCombinedValidateSummary extends BulkCombinedSummary {
+  newSubjects: BulkCombinedNewSubjectsSummary
+}
+
+export function emptyBulkCombinedValidateSummary(): BulkCombinedValidateSummary {
+  return {
+    subjectsCreated: 0,
+    subjectsUpdated: 0,
+    specimensCreated: 0,
+    specimensReused: 0,
+    containersCreated: 0,
+    collectionsCreated: [],
+    newSubjects: { names: [], total: 0, truncated: false },
+  }
 }
 
 export interface BulkCombinedError {
   subjectIndex: number
   specimenIndex?: number
   rowIndex?: number
+  kind: BulkImportProblemKind
+  column?: BulkImportColumnName
+  value?: string
+  suggestions?: string[]
   message: string
 }
 
+const [STUDY_COLUMN, SUBJECT_COLUMN, SPECIMEN_TYPE_COLUMN] = BULK_IMPORT_BASE_TEMPLATE_COLUMNS
+
 /** The subjects could not all be registered; nothing was written. */
 class BulkCombinedRejected extends RefusedWithErrors<BulkCombinedError> {}
+
+function buildProblem(
+  base: { subjectIndex: number; specimenIndex?: number; rowIndex?: number },
+  details: {
+    kind: BulkImportProblemKind
+    column?: BulkImportColumnName
+    value?: string
+    suggestions?: string[]
+    message: string
+  },
+): BulkCombinedError {
+  return {
+    subjectIndex: base.subjectIndex,
+    ...(base.specimenIndex !== undefined ? { specimenIndex: base.specimenIndex } : {}),
+    ...(base.rowIndex !== undefined ? { rowIndex: base.rowIndex } : {}),
+    kind: details.kind,
+    ...(details.column !== undefined ? { column: details.column } : {}),
+    ...(details.value !== undefined ? { value: details.value } : {}),
+    ...(details.suggestions && details.suggestions.length > 0 ? { suggestions: details.suggestions } : {}),
+    message: details.message,
+  }
+}
 
 /**
  * The Source given to registration for a subject that could not be found or created. No Subject
@@ -89,6 +165,62 @@ export function resolveSubjectStudyShortCode(
   return subject.studyShortCode ?? payloadStudyShortCode
 }
 
+interface RegisterSubjectsBatchResult {
+  results: OneSubjectResult[]
+  collectionsCreated: BulkCombinedCreatedCollection[]
+}
+
+function resolveCreatedCollectionsWithPaths(
+  database: Database,
+  collections: readonly CreatedCollection[],
+): BulkCombinedCreatedCollection[] {
+  const pathCache = new Map<number, string>()
+  const lookupLocationPath = (locationId: number | null | undefined): string => {
+    if (locationId == null) return ''
+    const cached = pathCache.get(locationId)
+    if (cached !== undefined) return cached
+    const resolved = getLocationPath(database, locationId) ?? ''
+    pathCache.set(locationId, resolved)
+    return resolved
+  }
+
+  return collections.map((col) => {
+    let locationId: number | null | undefined
+    if (col.type === 'sheet') {
+      const sheetRow = database
+        .select({ boxId: sheet.boxId, bagId: sheet.bagId })
+        .from(sheet)
+        .where(eq(sheet.id, col.id))
+        .get()
+      if (sheetRow?.boxId != null) {
+        locationId = database
+          .select({ locationId: PARENT_COLLECTION_TABLES.box.locationId })
+          .from(PARENT_COLLECTION_TABLES.box)
+          .where(eq(PARENT_COLLECTION_TABLES.box.id, sheetRow.boxId))
+          .get()?.locationId
+      } else if (sheetRow?.bagId != null) {
+        locationId = database
+          .select({ locationId: PARENT_COLLECTION_TABLES.bag.locationId })
+          .from(PARENT_COLLECTION_TABLES.bag)
+          .where(eq(PARENT_COLLECTION_TABLES.bag.id, sheetRow.bagId))
+          .get()?.locationId
+      }
+    } else {
+      const table = PHYSICAL_COLLECTION_TABLES[col.type]
+      locationId = database
+        .select({ locationId: table.locationId })
+        .from(table)
+        .where(eq(table.id, col.id))
+        .get()?.locationId
+    }
+    return {
+      type: col.type,
+      name: col.name,
+      locationPath: lookupLocationPath(locationId),
+    }
+  })
+}
+
 /**
  * Find or create each subject, then register all their specimens in one call. Runs inside the
  * caller's transaction and throws BulkCombinedRejected with every problem found.
@@ -99,7 +231,7 @@ async function registerSubjects(
   subjects: BulkCombinedSubjectInput[],
   userId: number | undefined,
   inputName?: string,
-): Promise<OneSubjectResult[]> {
+): Promise<RegisterSubjectsBatchResult> {
   const now = utcNow()
   const errors: BulkCombinedError[] = []
   const entries: RegistrationEntry[] = []
@@ -107,19 +239,103 @@ async function registerSubjects(
   const registered: Array<{ subject: typeof studySubject.$inferSelect; created: boolean } | null> = []
   const studyIds = new Map<string, Awaited<ReturnType<typeof validateStudyShortCode>>>()
   const specimenTypeIds = new Map<string, number | null>()
+  let allStudyShortCodes: string[] | null = null
+  let allSpecimenTypeNames: string[] | null = null
+
+  const getStudyShortCodes = (): string[] => {
+    allStudyShortCodes ??= database.select({ shortCode: studyTable.shortCode }).from(studyTable).all().map((r) => r.shortCode)
+    return allStudyShortCodes
+  }
+
+  const getSpecimenTypeNames = (): string[] => {
+    allSpecimenTypeNames ??= database.select({ name: specimenType.name }).from(specimenType).all().map((r) => r.name)
+    return allSpecimenTypeNames
+  }
+
+  const collectionCandidatesCache = new Map<string, string[]>()
+  const allowedUnitsCache = new Map<ContainerWriteType, string[]>()
+
+  const resolveSuggestions = (source: RegistrationSuggestionSource | undefined): string[] | undefined => {
+    if (!source) return undefined
+    if (source.type === 'unit') {
+      let symbols = allowedUnitsCache.get(source.containerType)
+      if (!symbols) {
+        symbols = database
+          .select({ symbol: unit.symbol })
+          .from(containerTypeUnit)
+          .innerJoin(unit, eq(containerTypeUnit.unitId, unit.id))
+          .where(eq(containerTypeUnit.containerType, source.containerType))
+          .all()
+          .map((r) => r.symbol)
+          .sort((a, b) => a.localeCompare(b))
+          .slice(0, DEFAULT_CLOSEST_MATCHES_LIMIT)
+        allowedUnitsCache.set(source.containerType, symbols)
+      }
+      return symbols.length > 0 ? symbols : undefined
+    }
+    const cacheKey = `${source.collectionType}:${source.by}`
+    let candidates = collectionCandidatesCache.get(cacheKey)
+    if (!candidates) {
+      if (source.by === 'barcode' && source.collectionType in GRID_COLLECTION_TABLES) {
+        const table = GRID_COLLECTION_TABLES[source.collectionType as GridCollectionType]
+        candidates = database
+          .select({ v: table.barcode })
+          .from(table)
+          .all()
+          .map((r) => r.v)
+          .filter((v): v is string => !!v)
+      } else {
+        const table = PHYSICAL_COLLECTION_TABLES[source.collectionType]
+        candidates = database.select({ v: table.name }).from(table).all().map((r) => r.v)
+      }
+      collectionCandidatesCache.set(cacheKey, candidates)
+    }
+    const matches = findClosestMatches(source.query, candidates)
+    return matches.length > 0 ? matches : undefined
+  }
+
+  type SubjectLookupError = {
+    kind: BulkImportProblemKind
+    column?: BulkImportColumnName
+    value?: string
+    suggestions?: string[]
+    message: string
+  }
 
   /** The subject's record, found or just created, or why there is none. */
   const findOrCreateSubject = async (
     subj: BulkCombinedSubjectInput,
-  ): Promise<{ subject: typeof studySubject.$inferSelect; created: boolean } | { error: string } | { conflict: string }> => {
+  ): Promise<
+    | { subject: typeof studySubject.$inferSelect; created: boolean }
+    | { error: SubjectLookupError }
+    | { conflict: SubjectLookupError }
+  > => {
     const code = resolveSubjectStudyShortCode(payloadStudyShortCode, subj)
-    if (!code) return { error: 'Study short code is required' }
+    if (!code) {
+      return {
+        error: {
+          kind: 'missing_required_value',
+          column: STUDY_COLUMN,
+          message: 'Study short code is required',
+        },
+      }
+    }
     let study = studyIds.get(code)
     if (!study) {
       study = await validateStudyShortCode(database, code)
       studyIds.set(code, study)
     }
-    if (!study.valid || !study.studyId) return { error: study.error ?? 'Invalid study' }
+    if (!study.valid || !study.studyId) {
+      return {
+        error: {
+          kind: 'unknown_study',
+          column: STUDY_COLUMN,
+          value: code,
+          suggestions: findClosestMatches(code, getStudyShortCodes()),
+          message: study.error ?? 'Invalid study',
+        },
+      }
+    }
     const studyId = study.studyId
 
     // Names are unique per study: a subject named again (in the database or earlier in this
@@ -133,7 +349,28 @@ async function registerSubjects(
     if (existing) return { subject: existing, created: false }
 
     const nameValidation = await validateSubjectName(database, studyId, name)
-    if (!nameValidation.valid) return { error: nameValidation.error ?? 'Invalid subject name' }
+    if (!nameValidation.valid) {
+      const msg = nameValidation.error ?? 'Invalid subject name'
+      if (name.length === 0) {
+        return {
+          error: {
+            kind: 'missing_required_value',
+            column: SUBJECT_COLUMN,
+            ...(subj.subjectName.length > 0 ? { value: subj.subjectName } : {}),
+            message: msg,
+          },
+        }
+      }
+      const isConflict = msg.includes('already exists') || msg.includes('differs only by case')
+      return {
+        error: {
+          kind: isConflict ? 'subject_name_conflict' : 'invalid_subject_name',
+          column: SUBJECT_COLUMN,
+          value: name,
+          message: msg,
+        },
+      }
+    }
     try {
       const subject = database
         .insert(studySubject)
@@ -146,9 +383,23 @@ async function registerSubjects(
       if (conflict === null) throw error
       const constraintCode = (error as { code?: unknown }).code
       if (constraintCode === 'SQLITE_CONSTRAINT_UNIQUE' || constraintCode === 'SQLITE_CONSTRAINT_PRIMARYKEY') {
-        return { conflict: `Subject '${name}' already exists in Study '${code}'.` }
+        return {
+          conflict: {
+            kind: 'subject_name_conflict',
+            column: SUBJECT_COLUMN,
+            value: name,
+            message: `Subject '${name}' already exists in Study '${code}'.`,
+          },
+        }
       }
-      return { conflict }
+      return {
+        conflict: {
+          kind: 'conflict',
+          column: SUBJECT_COLUMN,
+          value: name,
+          message: conflict,
+        },
+      }
     }
   }
 
@@ -163,11 +414,11 @@ async function registerSubjects(
     // reports every problem in its rows.
     let subjectId = UNREGISTERED_SUBJECT_ID
     if ('conflict' in found) {
-      errors.push({ ...subjectError, message: found.conflict })
+      errors.push(buildProblem(subjectError, found.conflict))
       registered.push(null)
     } else if ('error' in found) {
       hasValidationError = true
-      errors.push({ ...subjectError, message: found.error })
+      errors.push(buildProblem(subjectError, found.error))
       registered.push(null)
     } else {
       registered.push(found)
@@ -183,12 +434,18 @@ async function registerSubjects(
       }
       if (!specimenTypeId) {
         hasValidationError = true
-        errors.push({
-          subjectIndex,
-          specimenIndex,
-          rowIndex: spec.rowIndex,
-          message: `Specimen type '${spec.specimenTypeName}' not found`,
-        })
+        errors.push(
+          buildProblem(
+            { subjectIndex, specimenIndex, rowIndex: spec.rowIndex },
+            {
+              kind: 'unknown_specimen_type',
+              column: SPECIMEN_TYPE_COLUMN,
+              value: spec.specimenTypeName,
+              suggestions: findClosestMatches(spec.specimenTypeName, getSpecimenTypeNames()),
+              message: `Specimen type '${spec.specimenTypeName}' not found`,
+            },
+          ),
+        )
         continue
       }
       entries.push({
@@ -209,7 +466,15 @@ async function registerSubjects(
     const mapped = error.errors
       // A subject with no record has its own error already; registration repeats it as a missing Source.
       .filter((e) => !(e.field === 'source' && registered[entryRefs[e.entryIndex].subjectIndex] === null))
-      .map((e) => ({ ...entryRefs[e.entryIndex], message: e.message }))
+      .map((e) =>
+        buildProblem(entryRefs[e.entryIndex], {
+          kind: e.kind ?? (error.status === 409 ? 'conflict' : 'invalid_field_value'),
+          column: e.column,
+          value: e.value,
+          suggestions: resolveSuggestions(e.suggestionSource),
+          message: e.message,
+        }),
+      )
     if (error.status === 400 && mapped.length > 0) hasValidationError = true
     errors.push(...mapped)
   }
@@ -220,17 +485,30 @@ async function registerSubjects(
     throw new BulkCombinedRejected(hasValidationError ? 400 : 409, errors)
   }
 
+  const collectionsCreated = resolveCreatedCollectionsWithPaths(database, registration.collectionsCreated)
+
   const results: OneSubjectResult[] = registered.map((r) => {
     if (!r) throw new Error('Subject missing after a registration without errors')
     return {
       subject: r.subject,
       subjectCreated: r.created,
       specimens: [],
-      summary: { subjectsCreated: r.created ? 1 : 0, subjectsUpdated: r.created ? 0 : 1, specimensCreated: 0, containersCreated: 0 },
+      summary: {
+        subjectsCreated: r.created ? 1 : 0,
+        subjectsUpdated: r.created ? 0 : 1,
+        specimensCreated: 0,
+        specimensReused: 0,
+        containersCreated: 0,
+        collectionsCreated: [],
+      },
     }
   })
+  const createdSpecimenIdsBySubject = results.map(() => new Set<number>())
+  const reusedSpecimenIdsBySubject = results.map(() => new Set<number>())
+
   registration.entries.forEach((entry, i) => {
-    const result = results[entryRefs[i].subjectIndex]
+    const subjectIndex = entryRefs[i].subjectIndex
+    const result = results[subjectIndex]
     const containerId = entry.containerIds.at(0)
     result.specimens.push({
       specimen: entry.specimen,
@@ -238,22 +516,70 @@ async function registerSubjects(
       containerCreated: containerId !== undefined,
       containerId,
     })
-    if (!entry.reused) result.summary.specimensCreated += 1
+    if (!entry.reused) {
+      createdSpecimenIdsBySubject[subjectIndex].add(entry.specimen.id)
+    } else if (!createdSpecimenIdsBySubject[subjectIndex].has(entry.specimen.id)) {
+      reusedSpecimenIdsBySubject[subjectIndex].add(entry.specimen.id)
+    }
     if (containerId !== undefined) result.summary.containersCreated += 1
   })
-  return results
+  results.forEach((result, idx) => {
+    result.summary.specimensCreated = createdSpecimenIdsBySubject[idx].size
+    result.summary.specimensReused = reusedSpecimenIdsBySubject[idx].size
+  })
+  if (results.length === 1) {
+    results[0].summary.collectionsCreated = collectionsCreated
+  }
+  return { results, collectionsCreated }
 }
 
-function sumSummaries(results: OneSubjectResult[]): BulkCombinedSummary {
-  return results.reduce(
-    (acc, r) => ({
-      subjectsCreated: acc.subjectsCreated + r.summary.subjectsCreated,
-      subjectsUpdated: acc.subjectsUpdated + r.summary.subjectsUpdated,
-      specimensCreated: acc.specimensCreated + r.summary.specimensCreated,
-      containersCreated: acc.containersCreated + r.summary.containersCreated,
-    }),
-    { subjectsCreated: 0, subjectsUpdated: 0, specimensCreated: 0, containersCreated: 0 }
-  )
+function summarizeBatches(
+  results: OneSubjectResult[],
+  collectionsCreated: BulkCombinedCreatedCollection[],
+): BulkCombinedSummary {
+  const createdSpecimenIds = new Set<number>()
+  const reusedSpecimenIds = new Set<number>()
+  let subjectsCreated = 0
+  let subjectsUpdated = 0
+  let containersCreated = 0
+
+  for (const r of results) {
+    subjectsCreated += r.summary.subjectsCreated
+    subjectsUpdated += r.summary.subjectsUpdated
+    containersCreated += r.summary.containersCreated
+    for (const s of r.specimens) {
+      if (s.specimenCreated) {
+        createdSpecimenIds.add(s.specimen.id)
+      } else if (!createdSpecimenIds.has(s.specimen.id)) {
+        reusedSpecimenIds.add(s.specimen.id)
+      }
+    }
+  }
+
+  return {
+    subjectsCreated,
+    subjectsUpdated,
+    specimensCreated: createdSpecimenIds.size,
+    specimensReused: reusedSpecimenIds.size,
+    containersCreated,
+    collectionsCreated,
+  }
+}
+
+function buildValidateSummary(
+  results: OneSubjectResult[],
+  collectionsCreated: BulkCombinedCreatedCollection[],
+): BulkCombinedValidateSummary {
+  const base = summarizeBatches(results, collectionsCreated)
+  const newSubjectNames = results.filter((r) => r.subjectCreated).map((r) => r.subject.name)
+  return {
+    ...base,
+    newSubjects: {
+      names: newSubjectNames.slice(0, BULK_IMPORT_NEW_SUBJECTS_CAP),
+      total: newSubjectNames.length,
+      truncated: newSubjectNames.length > BULK_IMPORT_NEW_SUBJECTS_CAP,
+    },
+  }
 }
 
 export async function runOneSubjectWithSpecimens(
@@ -263,7 +589,7 @@ export async function runOneSubjectWithSpecimens(
 ): Promise<OneSubjectResult> {
   try {
     const [result] = await withWriteTransaction(database, async (tx) => {
-      const results = await registerSubjects(tx, payload.studyShortCode, [{ subjectName: payload.subjectName, specimens: payload.specimens }], userId)
+      const { results } = await registerSubjects(tx, payload.studyShortCode, [{ subjectName: payload.subjectName, specimens: payload.specimens }], userId)
       // Throwing here rolls the transaction back, so the specimens aren't added to the existing subject.
       if (payload.newSubjectOnly && !results[0].subjectCreated) {
         throw new ConflictError(`Subject name '${payload.subjectName.trim()}' already exists in this study`)
@@ -304,22 +630,28 @@ export async function runBulkCombinedImport(
 
   if (atomicMode === 'per_subject') {
     const results: OneSubjectResult[] = []
+    const collectionsCreated: BulkCombinedCreatedCollection[] = []
     const errors: Array<{ index: number; error: string }> = []
     for (let i = 0; i < subjects.length; i++) {
       try {
-        const [one] = await withWriteTransaction(database, (tx) => registerSubjects(tx, studyShortCode, [subjects[i]], userId, CSV_INPUT_NAME))
-        results.push(one)
+        const batch = await withWriteTransaction(database, (tx) => registerSubjects(tx, studyShortCode, [subjects[i]], userId, CSV_INPUT_NAME))
+        results.push(...batch.results)
+        collectionsCreated.push(...batch.collectionsCreated)
       } catch (error) {
         if (!(error instanceof BulkCombinedRejected)) throw error
         errors.push({ index: i, error: `Subject '${subjects[i].subjectName}': ${error.errors.map((e) => e.message).join('; ')}` })
       }
     }
-    return { summary: sumSummaries(results), results, errors: errors.length > 0 ? errors : undefined }
+    return {
+      summary: summarizeBatches(results, collectionsCreated),
+      results,
+      errors: errors.length > 0 ? errors : undefined,
+    }
   }
 
   try {
-    const results = await withWriteTransaction(database, (tx) => registerSubjects(tx, studyShortCode, subjects, userId, CSV_INPUT_NAME))
-    return { summary: sumSummaries(results), results }
+    const batch = await withWriteTransaction(database, (tx) => registerSubjects(tx, studyShortCode, subjects, userId, CSV_INPUT_NAME))
+    return { summary: summarizeBatches(batch.results, batch.collectionsCreated), results: batch.results }
   } catch (error) {
     if (!(error instanceof BulkCombinedRejected)) throw error
     const first = error.errors.at(0)
@@ -331,7 +663,8 @@ export async function runBulkCombinedImport(
 
 /**
  * Check a bulk combined import by running it and rolling it back, in the payload's atomicMode,
- * and report every problem. Validate passes exactly when the import would succeed.
+ * and report every problem plus the summary of what the import would create and reuse.
+ * Validate passes exactly when the import would succeed.
  *
  * per_subject runs each subject in its own savepoint, as the import does: a failed subject's
  * writes are rolled back before the next subject runs, so a subject that relies on a collection
@@ -340,21 +673,74 @@ export async function runBulkCombinedImport(
 export async function validateBulkCombinedPayload(
   database: Database,
   payload: BulkCombinedPayload
-): Promise<{ valid: boolean; errors: BulkCombinedError[] }> {
+): Promise<{ valid: boolean; errors: BulkCombinedError[]; summary: BulkCombinedValidateSummary }> {
   const { studyShortCode, atomicMode, subjects } = payload
   return withRolledBackTransaction(database, async (tx) => {
     const errors: BulkCombinedError[] = []
+    const results: OneSubjectResult[] = []
+    const collectionsCreated: BulkCombinedCreatedCollection[] = []
     const batches = atomicMode === 'per_subject' ? subjects.map((subject, i) => ({ first: i, subjects: [subject] })) : [{ first: 0, subjects }]
     for (const batch of batches) {
       try {
-        await withWriteTransaction(tx, (savepoint) => registerSubjects(savepoint, studyShortCode, batch.subjects, undefined, CSV_INPUT_NAME))
+        const succeeded = await withWriteTransaction(tx, (savepoint) => registerSubjects(savepoint, studyShortCode, batch.subjects, undefined, CSV_INPUT_NAME))
+        results.push(...succeeded.results)
+        collectionsCreated.push(...succeeded.collectionsCreated)
       } catch (error) {
         if (!(error instanceof BulkCombinedRejected)) throw error
         errors.push(...error.errors.map((e) => ({ ...e, subjectIndex: batch.first + e.subjectIndex })))
       }
     }
-    return { valid: errors.length === 0, errors }
+    return {
+      valid: errors.length === 0,
+      errors,
+      summary: buildValidateSummary(results, collectionsCreated),
+    }
   })
+}
+
+/**
+ * Parse and validate an inbound bulk-combined request (shared by POST /imports/bulk-combined/validate
+ * and the MCP validate_import tool). Row-level Zod issues are returned as structured validation errors
+ * alongside a zeroed summary; non-row schema issues throw ZodError and empty subject lists throw
+ * ValidationError.
+ */
+export async function validateBulkCombinedRequest(
+  database: Database,
+  rawBody: unknown,
+): Promise<{ valid: boolean; errors: BulkCombinedError[]; summary: BulkCombinedValidateSummary }> {
+  const parsed = bulkCombinedValidateRequestSchema.safeParse(rawBody)
+  if (!parsed.success) {
+    const rowErrors = mapBulkCombinedZodRowIssues(parsed.error, rawBody)
+    if (rowErrors) {
+      return {
+        valid: false,
+        errors: rowErrors,
+        summary: emptyBulkCombinedValidateSummary(),
+      }
+    }
+    throw parsed.error
+  }
+  const data = parsed.data
+  if (data.subjects.length === 0) {
+    throw new ValidationError('No subjects provided')
+  }
+  return validateBulkCombinedPayload(database, data)
+}
+
+/**
+ * Parse and execute an inbound bulk-combined import request (shared by POST /imports/bulk-combined
+ * and the MCP import tool).
+ */
+export async function executeBulkCombinedImport(
+  database: Database,
+  rawBody: unknown,
+  userId: number | undefined,
+): Promise<BulkCombinedResult> {
+  const data = bulkCombinedRequestSchema.parse(rawBody)
+  if (data.subjects.length === 0) {
+    throw new ValidationError('No subjects provided')
+  }
+  return runBulkCombinedImport(database, data, userId)
 }
 
 /** HTTP response shape for POST /subjects/with-specimens */

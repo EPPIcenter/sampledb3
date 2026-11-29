@@ -4,8 +4,16 @@ import type { Database } from '../db/client'
 import { unit, containerTypeUnit } from '../db/schema'
 import { eq, inArray, and } from 'drizzle-orm'
 import { createAdminMiddleware, createAuthMiddleware, createMemberMiddleware } from '../middleware/auth'
-import { UnauthorizedError, handleRouteError } from '../lib/error-handler'
+import { getRequestId } from '../middleware/request-context'
+import { UnauthorizedError, ValidationError, handleRouteError } from '../lib/error-handler'
+import { logInfo } from '../lib/observability'
 import { clearDefaultsCache } from '../lib/defaults'
+import {
+  getConfiguredPublicOrigin,
+  getMcpResourceUrl,
+  getPublicOrigin,
+} from '../lib/mcp/origin'
+import { listAllowedUnitsForContainerType } from '../lib/reference-data'
 import {
   getContainerDefaults,
   setContainerDefaults,
@@ -16,6 +24,8 @@ import {
   setPasswordRequirements,
   getSessionSettings,
   setSessionSettings,
+  getConnectedAppsSettings,
+  setConnectedAppsSettings,
   getExportConfigurations,
   getSharedExportConfigurations,
   getPersonalExportConfigurations,
@@ -31,11 +41,22 @@ import {
   type PaginationSettings,
   type PasswordRequirements,
   type SessionSettings,
+  type ConnectedAppsSettings,
   type ExportConfigurations,
   type ScannerConfigurations,
   type TableViewConfigurations,
 } from '../lib/settings'
 import { requireParam } from '../lib/common-validators'
+
+function formatConnectedAppsSetting(
+  setting: ConnectedAppsSettings,
+): ConnectedAppsSettings & { mcpUrl?: string } {
+  const publicOrigin = getPublicOrigin()
+  return {
+    enabled: setting.enabled,
+    ...(publicOrigin ? { mcpUrl: getMcpResourceUrl(publicOrigin) } : {}),
+  }
+}
 
 export function createSettingsRoutes(database: Database) {
   const settings = new Hono()
@@ -49,11 +70,12 @@ export function createSettingsRoutes(database: Database) {
       const user = c.get('user')
       const userId = user?.id
 
-      const [containerDefaults, paginationSettings, passwordRequirements, sessionSettings, exportConfigurations, scannerConfigurations, tableViewConfigurations] = await Promise.all([
+      const [containerDefaults, paginationSettings, passwordRequirements, sessionSettings, connectedApps, exportConfigurations, scannerConfigurations, tableViewConfigurations] = await Promise.all([
         getContainerDefaults(database),
         getPaginationSettings(database, userId),
         getPasswordRequirements(database),
         getSessionSettings(database),
+        getConnectedAppsSettings(database),
         getExportConfigurations(database, userId),
         getScannerConfigurations(database, userId),
         getTableViewConfigurations(database),
@@ -64,6 +86,7 @@ export function createSettingsRoutes(database: Database) {
       pagination_settings: paginationSettings,
       password_requirements: passwordRequirements,
       session_settings: sessionSettings,
+      connected_apps: formatConnectedAppsSetting(connectedApps),
       export_configurations: exportConfigurations,
       scanner_configurations: scannerConfigurations,
       table_view_configurations: tableViewConfigurations,
@@ -116,6 +139,12 @@ export function createSettingsRoutes(database: Database) {
             return c.json({ error: 'scope is only supported for export_configurations and scanner_configurations' }, 400)
           }
           value = await getSessionSettings(database)
+          break
+        case 'connected_apps':
+          if (scope !== 'effective') {
+            throw new ValidationError('scope is only supported for export_configurations and scanner_configurations')
+          }
+          value = formatConnectedAppsSetting(await getConnectedAppsSettings(database))
           break
         case 'export_configurations':
           if (scope === 'shared') {
@@ -206,6 +235,10 @@ const sessionSettingsSchema = z.object({
   maxAgeSeconds: z.number().int().positive(),
 })
 
+const connectedAppsSettingsSchema = z.object({
+  enabled: z.boolean(),
+})
+
 const exportConfigurationsSchema = z.object({
   configurations: z.array(z.object({
     name: z.string().min(1),
@@ -266,7 +299,7 @@ const tableViewConfigurationsSchema = z.object({
     delete actualBody.userId // Remove userId from body before validation
 
     // Admin-only settings
-    const adminOnlyKeys = ['container_defaults', 'password_requirements', 'session_settings', 'table_view_configurations']
+    const adminOnlyKeys = ['container_defaults', 'password_requirements', 'session_settings', 'connected_apps', 'table_view_configurations']
     if (adminOnlyKeys.includes(key) && !isAdmin) {
       return c.json({ error: 'Forbidden: Admin access required' }, 403)
     }
@@ -324,6 +357,26 @@ const tableViewConfigurationsSchema = z.object({
         await setSessionSettings(database, validated as SessionSettings)
         clearSettingsCache(database, 'session_settings')
         return c.json({ key, value: validated })
+      }
+      case 'connected_apps': {
+        const validated = connectedAppsSettingsSchema.parse(actualBody)
+        if (
+          validated.enabled &&
+          process.env.NODE_ENV === 'production' &&
+          !getConfiguredPublicOrigin()
+        ) {
+          throw new ValidationError(
+            'PUBLIC_ORIGIN must be configured in production before enabling Connected apps',
+          )
+        }
+        await setConnectedAppsSettings(database, validated as ConnectedAppsSettings)
+        clearSettingsCache(database, 'connected_apps')
+        logInfo('Connected apps setting updated', {
+          userId,
+          enabled: validated.enabled,
+          requestId: getRequestId(c),
+        })
+        return c.json({ key, value: formatConnectedAppsSetting(validated) })
       }
       case 'export_configurations': {
         const validated = exportConfigurationsSchema.parse(actualBody)
@@ -528,23 +581,12 @@ const containerTypeSchema = z.enum(['paper', 'cryovial_tube', 'micronix_tube', '
   // GET /api/settings/container-types/:containerType/units - Get allowed units for a container type
   settings.get('/container-types/:containerType/units', authMiddleware, async (c) => {
     try {
-      const containerType = requireParam(c, 'containerType')
-      
-      if (!containerTypeSchema.safeParse(containerType).success) {
-        return c.json({ error: 'Invalid container type' }, 400)
+      const parsed = containerTypeSchema.safeParse(requireParam(c, 'containerType'))
+      if (!parsed.success) {
+        throw new ValidationError('Invalid container type')
       }
 
-      const relationships = await database
-        .select({
-          id: unit.id,
-          symbol: unit.symbol,
-          name: unit.name,
-          category: unit.category,
-        })
-        .from(containerTypeUnit)
-        .innerJoin(unit, eq(containerTypeUnit.unitId, unit.id))
-        .where(eq(containerTypeUnit.containerType, containerType as any))
-
+      const relationships = await listAllowedUnitsForContainerType(database, parsed.data)
       return c.json({ units: relationships })
     } catch (error) {
       return handleRouteError(error, c)
@@ -616,23 +658,12 @@ const containerTypeSchema = z.enum(['paper', 'cryovial_tube', 'micronix_tube', '
   // GET /api/settings/units/container-types/:containerType - Get all units allowed for a container type (alias for above)
   settings.get('/units/container-types/:containerType', authMiddleware, async (c) => {
     try {
-      const containerType = requireParam(c, 'containerType')
-      
-      if (!containerTypeSchema.safeParse(containerType).success) {
-        return c.json({ error: 'Invalid container type' }, 400)
+      const parsed = containerTypeSchema.safeParse(requireParam(c, 'containerType'))
+      if (!parsed.success) {
+        throw new ValidationError('Invalid container type')
       }
 
-      const relationships = await database
-        .select({
-          id: unit.id,
-          symbol: unit.symbol,
-          name: unit.name,
-          category: unit.category,
-        })
-        .from(containerTypeUnit)
-        .innerJoin(unit, eq(containerTypeUnit.unitId, unit.id))
-        .where(eq(containerTypeUnit.containerType, containerType as any))
-
+      const relationships = await listAllowedUnitsForContainerType(database, parsed.data)
       return c.json({ units: relationships })
     } catch (error) {
       return handleRouteError(error, c)

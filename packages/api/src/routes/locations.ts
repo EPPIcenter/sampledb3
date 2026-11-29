@@ -2,13 +2,12 @@ import { Hono } from 'hono'
 import type { Database } from '../db/client'
 import type { Database as SQLiteDatabase } from 'bun:sqlite'
 import { location, micronixPlate, cryovialBox, box, bag, storageType } from '../db/schema'
-import { eq, and, sql, or, desc, isNull, inArray } from 'drizzle-orm'
+import { eq, and, sql, desc, isNull } from 'drizzle-orm'
 import { validatePage, validateLimit } from '../lib/constants'
 import { z } from 'zod'
 import {
   buildLocationPath,
   getLocationAncestors,
-  getLocationDescendants,
   getLocationChildren,
   validateLocationHierarchy,
   updateLocationPath,
@@ -16,12 +15,12 @@ import {
   getLocationHierarchyStats,
   countCollectionsAtLocation,
 } from '../lib/location-helpers'
+import { createLocation } from '../lib/location-creation'
 import { ConflictError, handleRouteError, NotFoundError, ValidationError } from '../lib/error-handler'
 import { createAdminMiddleware, createAuthMiddleware, createMemberMiddleware } from '../middleware/auth'
 import { utcNow } from '../lib/datetime'
 import { requireParam } from '../lib/common-validators'
-import { insertedRow } from '../lib/inserted-row'
-import { likeContains } from '../lib/sql-like'
+import { listLocations } from '../lib/locations/location-read'
 
 /**
  * Create locations routes with database injection
@@ -40,82 +39,10 @@ locations.get('/', authMiddleware, async (c) => {
     const search = c.req.query('search')
     // Make pagination optional: if neither page nor limit is provided, return all locations
     const hasPagination = c.req.query('page') !== undefined || c.req.query('limit') !== undefined
-    const page = hasPagination ? validatePage(c.req.query('page')) : 1
+    const page = hasPagination ? validatePage(c.req.query('page')) : undefined
     const limit = hasPagination ? await validateLimit(database, c.req.query('limit')) : undefined
-    const offset = hasPagination ? (page - 1) * limit! : undefined
-    
-    let query = database.select().from(location)
-    let countQuery = database.select({ count: sql<number>`COUNT(*)`.as('count') }).from(location)
-    
-    // Multi-word AND search: split by spaces, all words must match
-    if (search && search.trim()) {
-      const searchWords = search.trim().split(/\s+/).filter(word => word.length > 0)
-      
-      if (searchWords.length > 0) {
-        // Build conditions for each word - each word must match at least one field
-        // Note: storageTypeId is only on root locations, so we search it but it may be null
-        const wordConditions = searchWords.map(word => {
-          return or(
-            likeContains(location.name, word),
-            likeContains(location.path, word),
-            likeContains(location.storageTypeId, word), // storageTypeId is null on child locations
-            likeContains(location.description, word)
-          )!
-        })
-        
-        // All word conditions must be true (AND logic)
-        const searchCondition = and(...wordConditions) as any
-        query = query.where(searchCondition) as any
-        countQuery = countQuery.where(searchCondition) as any
-      }
-    }
-    
-    // Apply pagination only if requested
-    if (hasPagination && limit !== undefined) {
-      query = query.limit(limit).offset(offset!) as any
-    }
-    
-    const [locationsList, countResult] = await Promise.all([
-      query,
-      countQuery,
-    ])
-    
-    const total = countResult[0]?.count || 0
-    
-    // Get storage type names for all locations that have storageTypeId
-    const storageTypeIds = [...new Set(locationsList.map(l => l.storageTypeId).filter(Boolean) as string[])]
-    const storageTypes = storageTypeIds.length > 0
-      ? await database.select().from(storageType).where(inArray(storageType.id, storageTypeIds.map(id => parseInt(id))))
-      : []
-    const storageTypeMap = new Map(storageTypes.map(st => [String(st.id), st.name]))
-    
-    // Enrich locations with storage type names and effective storage types
-    const enrichedLocations = await Promise.all(
-      locationsList.map(async (loc) => {
-        // Get effective storage type (from root)
-        const effectiveStorageTypeId = await getLocationStorageTypeId(database, loc.id)
-        const effectiveStorageTypeName = effectiveStorageTypeId
-          ? storageTypeMap.get(effectiveStorageTypeId) || null
-          : null
-        
-        return {
-          ...loc,
-          storageTypeName: loc.storageTypeId ? storageTypeMap.get(loc.storageTypeId) || null : null,
-          effectiveStorageTypeId,
-          effectiveStorageTypeName,
-        }
-      })
-    )
-    
-    return c.json({
-      locations: enrichedLocations,
-      pagination: {
-        page,
-        limit: limit || total,
-        total,
-        totalPages: hasPagination && limit !== undefined ? Math.ceil(total / limit) : 1,
-      },
-    })
+
+    return c.json(await listLocations(database, { search, page, limit }))
   } catch (error) {
     return handleRouteError(error, c)
   }
@@ -296,60 +223,15 @@ locations.post('/', memberMiddleware, async (c) => {
     )
 
     const data = schema.parse(body)
-
-    // Validate parent exists and no circular reference
-    const validationError = await validateLocationHierarchy(database, sqliteDatabase, data.parentId ?? null)
-    if (validationError) {
-      throw new ValidationError(validationError)
-    }
-
-    // Check for duplicate name under same parent
-    const existing = await database
-      .select()
-      .from(location)
-      .where(
-        and(
-          eq(location.name, data.name),
-          data.parentId === null || data.parentId === undefined 
-            ? isNull(location.parentId) 
-            : eq(location.parentId, data.parentId)
-        )
-      )
-      .get()
-
-    if (existing) {
-      throw new ValidationError('Location with this name already exists under the same parent')
-    }
-
-    const now = utcNow()
     const user = c.get('user')
-    const result = await database
-      .insert(location)
-      .values({
-        parentId: data.parentId ?? null,
-        name: data.name,
-        // Only set for root locations; an omitted parentId also means root.
-        storageTypeId: data.parentId == null ? data.storageTypeId : null,
-        description: data.description,
-        canContainCollections: data.canContainCollections,
-        created: now,
-        lastUpdated: now,
-        createdBy: user?.id,
-        updatedBy: user?.id,
-      })
-      .returning()
-
-    const inserted = insertedRow(result, 'location')
-
-    // Update path for this location and descendants
-    await updateLocationPath(database, sqliteDatabase, inserted.id)
-
-    // Fetch the created location with updated path
-    const created = await database
-      .select()
-      .from(location)
-      .where(eq(location.id, inserted.id))
-      .get()
+    const created = await createLocation(database, {
+      parentId: data.parentId ?? null,
+      name: data.name,
+      storageTypeId: data.parentId == null ? (data.storageTypeId ?? null) : null,
+      description: data.description ?? null,
+      canContainCollections: data.canContainCollections,
+      createdBy: user?.id ?? null,
+    })
 
     return c.json({ location: created }, 201)
   } catch (error) {

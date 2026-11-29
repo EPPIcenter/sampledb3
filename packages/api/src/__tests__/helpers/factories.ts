@@ -27,6 +27,7 @@ import {
   containerTypeUnit,
 } from '../../db/schema'
 import type { ContainerType } from '../../lib/container-creation'
+import { computeLocationPath } from '../../lib/locations/location-path'
 import { utcNow } from '../../lib/datetime'
 
 /**
@@ -319,13 +320,16 @@ export async function createTestLocation(db: Database, data: {
   createdBy?: number
 }) {
   const now = utcNow()
+  const parentId = data.parentId ?? null
+  const materializedPath =
+    data.path !== undefined ? data.path : await computeLocationPath(db, parentId, data.name)
   const insertResult = await db.insert(location).values({
     name: data.name,
-    parentId: data.parentId ?? null,
+    parentId,
     storageTypeId: data.storageTypeId ?? null,
     description: data.description,
     canContainCollections: data.canContainCollections ?? false,
-    path: data.path ?? data.name,
+    path: materializedPath ?? data.name,
     createdBy: data.createdBy,
     created: now,
     lastUpdated: now,
@@ -359,12 +363,19 @@ export async function createTestControlDefinition(db: Database, data?: {
  */
 export async function createTestStudy(
   db: Database,
-  data: { title: string, shortCode: string, leadPerson?: string, description?: string, created?: string },
+  data: {
+    title: string
+    shortCode: string
+    leadPerson?: string
+    description?: string
+    isLongitudinal?: boolean
+    created?: string
+  },
 ) {
   const now = utcNow()
   const [result] = await db.insert(study).values({
     ...data,
-    isLongitudinal: false,
+    isLongitudinal: data.isLongitudinal ?? false,
     leadPerson: data.leadPerson ?? 'Test Person',
     created: data.created ?? now,
     lastUpdated: now,

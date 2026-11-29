@@ -76,6 +76,15 @@ export async function listStudies(database: Database, params: ListStudiesParams)
   }
 }
 
+/** Look up a single study by its primary key. */
+export async function getStudyById(
+  database: Database,
+  id: number,
+): Promise<typeof study.$inferSelect | null> {
+  const rows = await database.select().from(study).where(eq(study.id, id)).limit(1)
+  return rows.at(0) ?? null
+}
+
 /** Get lightweight batch summaries for multiple studies. */
 export async function getStudySummaries(
   database: Database,

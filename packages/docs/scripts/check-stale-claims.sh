@@ -42,6 +42,7 @@ check '"Execute Move"' 'paper move confirm button is Confirm Move'
 check '\[Barcode Export\]' 'sidebar and page heading are Micronix Barcode Export'
 check 'Only administrators (can )?create (or|and) edit locations' 'members create locations and delete empty ones'
 check 'Click \*\*Edit Location\*\*' 'the edit control is a pencil icon; Edit Location is the title of its form'
+check 'Collection names are unique across the (whole |entire )?instance' 'top-level Collection names are unique per Collection type, and Sheet names are scoped to their parent box or bag'
 
 if [ "$fail" -ne 0 ]; then
   echo

@@ -3,10 +3,12 @@ import { createHash, randomBytes } from 'node:crypto'
 import bcrypt from 'bcryptjs'
 import { nanoid } from 'nanoid'
 import type { Database } from '../../db/client'
-import { users, sessions, type users as usersTable } from '../../db/schema'
+import { withWriteTransaction } from '../../db/write-transaction'
+import { oauthAuthorizationCodes, sessions, users, type users as usersTable } from '../../db/schema'
 import { getSessionSettings } from '../settings'
 import { ConflictError, UnauthorizedError, ValidationError } from '../error-handler'
 import { utcNow } from '../datetime'
+import { revokeAllUserConnectedApps } from '../mcp/connected-apps'
 
 export type PublicUser = {
   id: number
@@ -136,19 +138,25 @@ export async function deleteSessionByToken(database: Database, sessionToken: str
 }
 
 /**
- * End all of a user's sessions, or all but the one a cookie token belongs to when `keepToken`
- * is given.
+ * End all of a user's sessions (or all but the one a cookie token belongs to when `keepToken`
+ * is given) and revoke all of the user's active Connected apps.
  */
 export async function deleteUserSessions(
   database: Database,
   userId: number,
   keepToken?: string
 ): Promise<void> {
-  await database
-    .delete(sessions)
-    .where(keepToken
-      ? and(eq(sessions.userId, userId), ne(sessions.tokenHash, hashSessionToken(keepToken)))
-      : eq(sessions.userId, userId))
+  await withWriteTransaction(database, async (tx) => {
+    await tx
+      .delete(sessions)
+      .where(keepToken
+        ? and(eq(sessions.userId, userId), ne(sessions.tokenHash, hashSessionToken(keepToken)))
+        : eq(sessions.userId, userId))
+    await tx
+      .delete(oauthAuthorizationCodes)
+      .where(and(eq(oauthAuthorizationCodes.userId, userId), isNull(oauthAuthorizationCodes.usedAt)))
+    await revokeAllUserConnectedApps(tx, userId)
+  })
 }
 
 /**

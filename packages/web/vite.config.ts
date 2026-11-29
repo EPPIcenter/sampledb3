@@ -24,6 +24,10 @@ export default defineConfig({
         target: process.env.API_TARGET || 'http://localhost:3000',
         changeOrigin: true,
       },
+      '/.well-known': {
+        target: process.env.API_TARGET || 'http://localhost:3000',
+        changeOrigin: true,
+      },
     },
   },
   optimizeDeps: {

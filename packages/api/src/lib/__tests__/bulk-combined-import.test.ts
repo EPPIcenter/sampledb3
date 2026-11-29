@@ -415,7 +415,17 @@ describe('bulk-combined-import', () => {
         subjects: [subject('A'), { subjectName: 'B', specimens: [{ specimenTypeName: 'NOPE', rowIndex: 7 }] }],
       })
 
-      expect(validation.errors).toEqual([{ subjectIndex: 1, specimenIndex: 0, rowIndex: 7, message: "Specimen type 'NOPE' not found" }])
+      expect(validation.errors).toEqual([
+        {
+          subjectIndex: 1,
+          specimenIndex: 0,
+          rowIndex: 7,
+          kind: 'unknown_specimen_type',
+          column: 'specimen_type_name',
+          value: 'NOPE',
+          message: "Specimen type 'NOPE' not found",
+        },
+      ])
     })
 
     describe('a subject that cannot be found or created', () => {
@@ -432,10 +442,41 @@ describe('bulk-combined-import', () => {
         subject('B', tube('T2', { name: 'P1', position: 'A01' })),
       ]
       const rowErrors = [
-        { subjectIndex: 0, specimenIndex: 0, rowIndex: 2, message: "Barcode 'TAKEN' already exists. Use a different barcode." },
-        { subjectIndex: 0, specimenIndex: 1, rowIndex: 3, message: expect.stringContaining('date') },
-        { subjectIndex: 0, specimenIndex: 2, rowIndex: 4, message: "Specimen type 'NOPE' not found" },
-        { subjectIndex: 1, specimenIndex: 0, message: expect.stringContaining('Position A01 is already used') },
+        {
+          subjectIndex: 0,
+          specimenIndex: 0,
+          rowIndex: 2,
+          kind: 'barcode_in_use',
+          column: 'barcode',
+          value: 'TAKEN',
+          message: "Barcode 'TAKEN' already exists. Use a different barcode.",
+        },
+        {
+          subjectIndex: 0,
+          specimenIndex: 1,
+          rowIndex: 3,
+          kind: 'invalid_collection_date',
+          column: 'collection_date',
+          value: 'not-a-date',
+          message: expect.stringContaining('date'),
+        },
+        {
+          subjectIndex: 0,
+          specimenIndex: 2,
+          rowIndex: 4,
+          kind: 'unknown_specimen_type',
+          column: 'specimen_type_name',
+          value: 'NOPE',
+          message: "Specimen type 'NOPE' not found",
+        },
+        {
+          subjectIndex: 1,
+          specimenIndex: 0,
+          kind: 'position_occupied',
+          column: 'position',
+          value: 'A01',
+          message: expect.stringContaining('Position A01 is already used'),
+        },
       ]
 
       it('still reports its specimens and containers when its study is not found', async () => {
@@ -445,7 +486,15 @@ describe('bulk-combined-import', () => {
         const imported = await runBulkCombinedImport(testDb, payload, undefined).catch((e: unknown) => e)
 
         expect(validation.errors).toEqual([
-          { subjectIndex: 0, specimenIndex: 0, rowIndex: 2, message: "Study short code 'NOPE' not found" },
+          {
+            subjectIndex: 0,
+            specimenIndex: 0,
+            rowIndex: 2,
+            kind: 'unknown_study',
+            column: 'study_short_code',
+            value: 'NOPE',
+            message: "Study short code 'NOPE' not found",
+          },
           ...rowErrors,
         ])
         expect(imported).toBeInstanceOf(ValidationError)
@@ -460,7 +509,15 @@ describe('bulk-combined-import', () => {
         })
 
         expect(validation.errors).toEqual([
-          { subjectIndex: 0, specimenIndex: 0, rowIndex: 2, message: 'Subject name cannot be empty' },
+          {
+            subjectIndex: 0,
+            specimenIndex: 0,
+            rowIndex: 2,
+            kind: 'missing_required_value',
+            column: 'subject_name',
+            value: '   ',
+            message: 'Subject name cannot be empty',
+          },
           ...rowErrors,
         ])
       })
@@ -510,7 +567,16 @@ describe('bulk-combined-import', () => {
 
         expect(imported).toBeInstanceOf(ConflictError)
         expect((imported as ConflictError).details).toEqual({
-          errors: [{ subjectIndex: 1, specimenIndex: 0, message: "Subject 'Raced' already exists in Study 'ST1'." }],
+          errors: [
+            {
+              subjectIndex: 1,
+              specimenIndex: 0,
+              kind: 'subject_name_conflict',
+              column: 'subject_name',
+              value: 'Raced',
+              message: "Subject 'Raced' already exists in Study 'ST1'.",
+            },
+          ],
         })
         expect((await testDb.select().from(specimen)).length).toBe(before)
       })
@@ -519,7 +585,14 @@ describe('bulk-combined-import', () => {
         const validation = await validateBulkCombinedPayload(testDb, { studyShortCode: 'ST1', atomicMode: 'per_subject', subjects: subjects() })
 
         expect(validation.errors).toEqual([
-          { subjectIndex: 1, specimenIndex: 0, message: "Subject 'Raced' already exists in Study 'ST1'." },
+          {
+            subjectIndex: 1,
+            specimenIndex: 0,
+            kind: 'subject_name_conflict',
+            column: 'subject_name',
+            value: 'Raced',
+            message: "Subject 'Raced' already exists in Study 'ST1'.",
+          },
         ])
       })
 
@@ -539,9 +612,30 @@ describe('bulk-combined-import', () => {
         expect(imported).toBeInstanceOf(ValidationError)
         expect((imported as ValidationError).details).toEqual({
           errors: [
-            { subjectIndex: 0, specimenIndex: 0, message: expect.stringContaining("Study short code 'NOPE' not found") },
-            { subjectIndex: 1, specimenIndex: 0, message: expect.stringContaining('already exists') },
-            { subjectIndex: 2, specimenIndex: 0, message: expect.stringContaining("Study short code 'ALSO-NOPE' not found") },
+            {
+              subjectIndex: 0,
+              specimenIndex: 0,
+              kind: 'unknown_study',
+              column: 'study_short_code',
+              value: 'NOPE',
+              message: expect.stringContaining("Study short code 'NOPE' not found"),
+            },
+            {
+              subjectIndex: 1,
+              specimenIndex: 0,
+              kind: 'subject_name_conflict',
+              column: 'subject_name',
+              value: 'Raced',
+              message: expect.stringContaining('already exists'),
+            },
+            {
+              subjectIndex: 2,
+              specimenIndex: 0,
+              kind: 'unknown_study',
+              column: 'study_short_code',
+              value: 'ALSO-NOPE',
+              message: expect.stringContaining("Study short code 'ALSO-NOPE' not found"),
+            },
           ],
         })
       })
@@ -564,8 +658,20 @@ describe('bulk-combined-import', () => {
         expect(imported).toBeInstanceOf(ValidationError)
         expect((imported as ValidationError).details).toEqual({
           errors: [
-            { subjectIndex: 0, specimenIndex: 0, message: "Specimen type 'MissingType' not found" },
-            { subjectIndex: 1, specimenIndex: 0, message: expect.stringContaining('already exists') },
+            {
+              subjectIndex: 0,
+              specimenIndex: 0,
+              kind: 'unknown_specimen_type',
+              column: 'specimen_type_name',
+              value: 'MissingType',
+              message: "Specimen type 'MissingType' not found",
+            },
+            {
+              subjectIndex: 1,
+              specimenIndex: 0,
+              kind: 'conflict',
+              message: expect.stringContaining('already exists'),
+            },
           ],
         })
       })

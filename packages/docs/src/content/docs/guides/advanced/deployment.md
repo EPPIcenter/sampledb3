@@ -37,6 +37,10 @@ The API serves the frontend and uses SPA fallback: reloading or opening subpages
 | `PORT` | `3000` | Host port to expose. Use when 3000 is already in use. |
 | `DATABASE_PATH` | `/data/sampledb.sqlite` | Path to SQLite inside the container. Must match the mount path. |
 | `ALLOWED_ORIGINS` | `http://localhost:3000` | **Required in production.** Comma-separated CORS origins (e.g. `https://your-domain.com`). If unset, CORS rejects all cross-origin requests. |
+| `PUBLIC_ORIGIN` | `http://localhost:<PORT>` (dev); unset in prod | **Required in production to enable Connected apps.** The public origin where users and MCP clients reach SampleDB (scheme + host + optional port, no path, e.g. `https://sampledb.example.com`). Used for OAuth metadata documents, `WWW-Authenticate` headers, and transfer links; SampleDB never reads the origin from request headers. In production, the Connected apps setting cannot be turned on until `PUBLIC_ORIGIN` is set. |
+| `INSTANCE_NAME` | `SampleDB` | Optional display name for this SampleDB instance returned to connected MCP clients (for example by `whoami`), useful when distinguishing production and staging instances. |
+| `TRANSFER_STAGING_DIR` | `<dirname(DATABASE_PATH)>/transfers` (e.g. `/data/transfers`) | Directory on disk where short-lived Connected apps transfer files (export downloads and uploads) are staged. Files are never stored inside SQLite and are deleted automatically when they expire. |
+| `TRANSFER_MAX_UPLOAD_BYTES` | `10485760` (10 MiB) | Maximum size in bytes of a single file uploaded to a Connected apps transfer link (Export filter files and bulk import CSVs). Larger uploads are refused with HTTP `413`. |
 | `TRUST_PROXY` | `true` (compose, fly.toml); `false` otherwise | Rate limiting (login, registration, imports) keys on the last `X-Forwarded-For` hop, which your reverse proxy appends. Set to `false` only if clients reach SampleDB directly; then the socket address is used and forwarded headers are ignored. |
 | `ERROR_LOG_ENABLED` | `true` | Enable error logging to the database. Set to `false` or `0` to disable. If disabled, a startup warning is logged. |
 | `ERROR_LOG_LEVEL` | `error` | Minimum level: `info`, `warning`, `error`. |
@@ -51,6 +55,39 @@ The database lives at `$HOST_DATA_DIR/sampledb.sqlite` on the host, so your back
 **Upgrades and schema migrations:** when a new image starts on a database with an older schema, it first copies the database next to it (for example `$HOST_DATA_DIR/sampledb.sqlite.pre-v11-20261101T143005123Z.bak`), then migrates. If the copy can't be written, the app stops without migrating. Copies are not deleted automatically; see [Copy before schema migrations](/docs/guides/advanced/backup-and-restore/#copy-before-schema-migrations) for when to remove them.
 
 For existing databases created before the error-logging feature, the `error_logs` table is created automatically on startup when missing. No manual migration is needed.
+
+### Reverse proxy and Connected apps
+
+Connected apps are off by default on fresh and upgraded installs. To enable them in production, set `PUBLIC_ORIGIN` to the external origin of your instance, with scheme, host, and optional port and no path, query string, or credentials, for example `https://sampledb.example.com`. Then sign in as an administrator, open **Application Settings → Security Settings → Connected Apps**, turn on **Enable Connected Apps**, and click **Save Changes**. SampleDB publishes OAuth 2.1 discovery metadata and transfer links using `PUBLIC_ORIGIN` and never trusts `Host` or `X-Forwarded-*` headers for it. For privacy considerations and the user workflow, see [Application Settings](/docs/guides/advanced/settings/) and [Use SampleDB from Claude Code](/docs/guides/features/claude-code/).
+
+Your reverse proxy must forward these paths to the SampleDB container without intercepting or rewriting them:
+
+- `/.well-known/oauth-protected-resource`
+- `/.well-known/oauth-protected-resource/api/mcp`
+- `/.well-known/oauth-authorization-server`
+- `/api/mcp`
+- `/api/transfers/*` (short-lived single-file export download and upload transfer links)
+- `/api/oauth/*` (client registration, approval API, and token exchange)
+- `/oauth/authorize` (the browser approval page)
+
+A catch-all reverse proxy, such as Caddy's `reverse_proxy 127.0.0.1:3000`, forwards all of these automatically. If your proxy has a dedicated `/.well-known/` rule, for example to serve ACME HTTP-01 challenges, scope that rule to `/.well-known/acme-challenge/` so the OAuth well-known paths still reach SampleDB.
+
+### Transfer staging directory
+
+When **Connected Apps** is enabled, bulk files (exported CSV, XLSX, and JSON files, and uploaded filter and import files) are written to a staging directory on disk beside the SQLite database rather than stored in the database:
+
+- **Default location.** `<database directory>/transfers`, for example `/data/transfers` inside the container, `$HOST_DATA_DIR/transfers` on the host with Docker Compose, or `/data/transfers` on a fly.io volume. Override with `TRANSFER_STAGING_DIR` to place transient files on a separate mount or tmpfs.
+- **Retention and cleanup.** Export download links expire after **10 minutes** and upload links for export filter files and bulk import CSVs expire after **30 minutes**. Uploading again to an active upload link replaces the staged file. A successful bulk import deletes its staged file immediately. Expired files are deleted automatically on a 5-minute background timer, at server startup including any orphaned files left after an unclean stop, and immediately if an expired link or reference is used.
+- **Upload size limit.** Single uploaded files are capped by `TRANSFER_MAX_UPLOAD_BYTES`, which defaults to **10 MiB** (`10485760` bytes). Uploads larger than this limit are refused with HTTP `413`. If you raise `TRANSFER_MAX_UPLOAD_BYTES` for larger lab files, also ensure your reverse proxy allows request bodies at least that large, for example `client_max_body_size` in nginx.
+- **Permissions and backups.** The SampleDB process must be able to create and write to the staging directory, which is created automatically on first transfer. Because `ops/backup/backup-db-restic.sh` backs up only `sampledb.sqlite`, staged transfer files are excluded automatically. If you back up the entire `$HOST_DATA_DIR` directory, exclude `transfers/`.
+
+### What SampleDB logs
+
+SampleDB writes structured JSON logs to stdout (or pretty output on an interactive terminal) and persists backend errors in the `error_logs` table, which administrators can review on the **Error Logs** page.
+
+- **Admin Error Logs page.** For Connected apps, unexpected MCP tool failures are recorded at level `error` with the tool name, user ID, connection ID, and request ID (matching the reference ID returned to the client). Security and transfer anomalies—reused rotated refresh tokens (which automatically revoke the connection) and refused transfers (oversized, expired, invalid/consumed token, or wrong user)—are recorded at level `warning` (set `ERROR_LOG_LEVEL=warning` to persist warnings alongside errors in **Error Logs**; they are always emitted to stdout).
+- **Stdout operational logs.** Every HTTP request logs its method, path (with transfer tokens redacted), status, duration, request ID, and `connectedAppId` when authenticated as a Connected app. MCP tool calls emit one `info` line per call with tool name, outcome, duration, user ID, connection ID, request ID, and numeric result counts. OAuth client registrations (redirect `host:port` only), authorization allow/deny decisions, token issuance/refresh, connection revocations, `connected_apps` setting changes, transfer issuance/upload/download events, and background prune counts are also logged at `info`.
+- **Never logged.** Tool inputs and arguments, result contents (Subject names, barcodes, row data), access and refresh tokens, authorization codes, PKCE verifiers and challenges, OAuth `state` values, transfer tokens, and uploaded or exported file contents are never written to stdout or `error_logs`.
 
 ### Seeding a demo database (Docker)
 
@@ -71,7 +108,7 @@ See `fly.toml` in the repo root for a reference configuration. To deploy:
 
 1. Run `fly launch --no-deploy` to create the app
 2. Create a volume: `fly volumes create sampledb_data -r <region>`
-3. Update `ALLOWED_ORIGINS` in `fly.toml` to your app URL (e.g. `https://<app-name>.fly.dev`)
+3. Update `ALLOWED_ORIGINS` in `fly.toml` to your app URL, for example `https://<app-name>.fly.dev`. If you plan to turn on Connected apps, also set `PUBLIC_ORIGIN` to the same app URL in `[env]`.
 4. Deploy: `fly deploy`
 
 ### fly.io secrets

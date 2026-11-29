@@ -6,12 +6,13 @@ import Login from '../Login'
 
 // Mock react-router-dom
 const mockNavigate = vi.fn()
+let mockLocationState: unknown = null
 vi.mock('react-router-dom', async () => {
   const actual = await vi.importActual('react-router-dom')
   return {
     ...actual,
     useNavigate: () => mockNavigate,
-    useLocation: () => ({ state: null }),
+    useLocation: () => ({ state: mockLocationState }),
   }
 })
 
@@ -51,6 +52,7 @@ import { addRecentUser } from '../../lib/localUserHistory'
 describe('Login Page', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    mockLocationState = null
   })
 
   describe('Username/Email Login', () => {
@@ -273,6 +275,63 @@ describe('Login Page', () => {
 
       await waitFor(() => {
         expect(mockSetUser).toHaveBeenCalled()
+      })
+    })
+
+    it('returns to the full approval address including query string after login', async () => {
+      const user = userEvent.setup()
+      const search =
+        '?response_type=code&client_id=client_123&redirect_uri=http%3A%2F%2F127.0.0.1%3A43210%2Fcallback&code_challenge=abc&code_challenge_method=S256&state=xyz'
+      mockLocationState = {
+        from: {
+          pathname: '/oauth/authorize',
+          search,
+          hash: '',
+        },
+      }
+      vi.mocked(authApi.login).mockResolvedValueOnce({
+        user: {
+          id: 1,
+          email: 'test@example.com',
+          name: 'Test User',
+          role: 'member',
+        },
+      } as any)
+
+      await render(<Login />)
+      await user.type(screen.getByLabelText(/email or username/i), 'test@example.com')
+      await user.type(screen.getByLabelText(/password/i), 'password123')
+      await user.click(screen.getByRole('button', { name: /sign in/i }))
+
+      await waitFor(() => {
+        expect(mockNavigate).toHaveBeenCalledWith(`/oauth/authorize${search}`, { replace: true })
+      })
+    })
+
+    it('falls back to / when from pathname is protocol-relative', async () => {
+      const user = userEvent.setup()
+      mockLocationState = {
+        from: {
+          pathname: '//evil.example.com/phish',
+          search: '?x=1',
+        },
+      }
+      vi.mocked(authApi.login).mockResolvedValueOnce({
+        user: {
+          id: 1,
+          email: 'test@example.com',
+          name: 'Test User',
+          role: 'member',
+        },
+      } as any)
+
+      await render(<Login />)
+      await user.type(screen.getByLabelText(/email or username/i), 'test@example.com')
+      await user.type(screen.getByLabelText(/password/i), 'password123')
+      await user.click(screen.getByRole('button', { name: /sign in/i }))
+
+      await waitFor(() => {
+        expect(mockNavigate).toHaveBeenCalledWith('/', { replace: true })
       })
     })
   })

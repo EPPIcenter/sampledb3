@@ -3,7 +3,12 @@ import type { ContentfulStatusCode } from 'hono/utils/http-status'
 import { z } from 'zod'
 import { logBackendError, logError, type ErrorLogContext } from './error-logger'
 import { getRequestDatabase } from './db-context'
-import { logError as logObservabilityError, logWarn } from './observability'
+import {
+  logError as logObservabilityError,
+  logWarn,
+  redactTransferPath,
+  redactTransferUrl,
+} from './observability'
 import { getRequestId } from '../middleware/request-context'
 
 function logPersistFailure(logErr: unknown): void {
@@ -63,7 +68,7 @@ function logInternalError(error: unknown, c: Context): void {
   logObservabilityError('Unhandled error in request', err, {
     requestId: getRequestId(c),
     method: c.req.method,
-    path: new URL(c.req.url).pathname,
+    path: redactTransferPath(new URL(c.req.url).pathname),
   })
 }
 
@@ -72,7 +77,8 @@ export function handleRouteError(error: unknown, c: Context): Response {
   
   // Extract context for error logging
   const user = c.get('user') as { id: number } | undefined
-  const url = c.req.url
+  const url = redactTransferUrl(c.req.url)
+  const pathname = redactTransferPath(new URL(c.req.url).pathname)
   const userAgent = c.req.header('user-agent')
   
   const errorContext: ErrorLogContext = {
@@ -82,7 +88,7 @@ export function handleRouteError(error: unknown, c: Context): Response {
     requestId: getRequestId(c),
     additionalContext: {
       method: c.req.method,
-      path: new URL(url).pathname,
+      path: pathname,
     },
   }
   
@@ -148,7 +154,7 @@ export function handleRouteError(error: unknown, c: Context): Response {
     // hono's bodyLimit raises BodyLimitError (not exported) when it finds the excess while the
     // route reads a body sent without Content-Length.
     if (error instanceof PayloadTooLargeError || error.name === 'BodyLimitError') {
-      logWarn('Request body too large', { requestId: getRequestId(c), method: c.req.method, path: new URL(url).pathname })
+      logWarn('Request body too large', { requestId: getRequestId(c), method: c.req.method, path: pathname })
       return c.json({
         error: error instanceof PayloadTooLargeError ? error.message : 'Request body too large',
         errorCode: 'PAYLOAD_TOO_LARGE',

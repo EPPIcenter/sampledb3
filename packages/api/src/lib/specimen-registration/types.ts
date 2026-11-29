@@ -1,4 +1,9 @@
-import type { ContainerWriteInput } from '@sampledb/contract'
+import type {
+  BulkImportColumnName,
+  BulkImportProblemKind,
+  ContainerWriteInput,
+  ContainerWriteType,
+} from '@sampledb/contract'
 import type { Specimen } from '../../db/schema'
 import type { GridCollectionType, ParentCollectionType } from './tables'
 
@@ -44,6 +49,10 @@ export type RegistrationError = {
   containerIndex?: number
   field?: string
   message: string
+  kind?: BulkImportProblemKind
+  column?: BulkImportColumnName
+  value?: string
+  suggestionSource?: RegistrationSuggestionSource
 }
 
 const storedDataClashes = new WeakSet<RegistrationError>()
@@ -61,6 +70,25 @@ export function markStoredDataClash(error: RegistrationError): RegistrationError
 /** True for an error the plan marked as a clash with stored data, not a fault in the input alone. */
 export function isStoredDataClash(error: RegistrationError | undefined): boolean {
   return error !== undefined && storedDataClashes.has(error)
+}
+
+export type RegistrationSuggestionSource =
+  | {
+      type: 'collection'
+      collectionType: GridCollectionType | ParentCollectionType
+      by: 'name' | 'barcode'
+      query: string
+    }
+  | {
+      type: 'unit'
+      containerType: ContainerWriteType
+    }
+
+export type RegistrationErrorMeta = {
+  kind: BulkImportProblemKind
+  column?: BulkImportColumnName
+  value?: string
+  suggestionSource?: RegistrationSuggestionSource
 }
 
 export type RegisteredEntry = {

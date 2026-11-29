@@ -58,6 +58,39 @@ describe('Locations API', () => {
       expect(Array.isArray(data.locations)).toBe(true)
     })
 
+    it('projects explicit wire fields and omits audit columns', async () => {
+      const st = await createTestStorageType(ctx.db, { name: 'Freezer' })
+      const created = await ctx.request('/api/locations', {
+        method: 'POST',
+        cookie: ctx.cookies.admin,
+        json: {
+          name: 'Freezer A',
+          storageTypeId: String(st.id),
+          description: 'Main freezer',
+          canContainCollections: false,
+        },
+      })
+      expect(created.status).toBe(201)
+
+      const res = await ctx.request('/api/locations', { method: 'GET' })
+      expect(res.status).toBe(200)
+      const data = (await res.json()) as { locations: Array<Record<string, unknown>> }
+      const item = data.locations.find((loc) => loc.name === 'Freezer A')
+      expect(item).toBeDefined()
+      expect(item).toMatchObject({
+        name: 'Freezer A',
+        storageTypeId: String(st.id),
+        storageTypeName: 'Freezer',
+        effectiveStorageTypeId: String(st.id),
+        effectiveStorageTypeName: 'Freezer',
+        description: 'Main freezer',
+        canContainCollections: false,
+        path: 'Freezer A',
+      })
+      expect(item).not.toHaveProperty('createdBy')
+      expect(item).not.toHaveProperty('updatedBy')
+    })
+
     it('returns 401 when not authenticated', async () => {
       const res = await authenticatedRequest(ctx.createRequestApp(), '/api/locations', { method: 'GET' })
       expect(res.status).toBe(401)

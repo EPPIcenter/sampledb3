@@ -9,10 +9,14 @@ export interface ExportFilters {
   container_types?: string[]
   date_from?: string
   date_to?: string
+  specimen_created_from?: string
+  specimen_created_to?: string
   created_from?: string
   created_to?: string
   /** Containers must have every selected tag (AND semantics). */
   tag_ids?: number[]
+  /** Containers stored in this Location or any Location under it. */
+  location_id?: number
   subject_ids?: number[]
   /** Global tolerance for exact subject collection dates (defaults to 0). */
   date_tolerance?: number

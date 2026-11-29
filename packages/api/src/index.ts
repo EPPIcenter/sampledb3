@@ -38,11 +38,27 @@ import { createSettingsRoutes } from './routes/settings'
 import { createErrorLogsRoutes } from './routes/error-logs'
 import { createDataAuditRoutes } from './routes/data-audit'
 import { createQpcrExperimentsRoutes } from './routes/qpcr-experiments'
+import { createMcpRoutes } from './routes/mcp'
+import { createOAuthRoutes, createOAuthWellKnownRoutes } from './routes/oauth'
+import { createTransferRoutes } from './routes/transfers'
+import { getAllowedOrigins, isMcpEndpointPath } from './lib/mcp/origin'
+import { pruneOAuthArtifacts } from './lib/oauth/oauth-service'
+import {
+  TRANSFER_CLEANUP_INTERVAL_MS,
+  pruneExpiredTransfers,
+  resolveTransferStagingDir,
+} from './lib/transfers/transfer-service'
+import { isConnectedAppsEnabled } from './lib/settings'
+import { logWarn } from './lib/observability'
 import { handleRouteError } from './lib/error-handler'
 import { requestContextMiddleware } from './middleware/request-context'
 import { getAppBuildId } from './lib/app-build-id'
 import { omitOnWireMiddleware } from './middleware/omit-on-wire'
-import { shouldServeSpaFallback } from './lib/spa-fallback-path'
+import {
+  isOAuthAuthorizePath,
+  oauthAuthorizeFrameHeadersMiddleware,
+  shouldServeSpaFallback,
+} from './lib/spa-fallback-path'
 import type { Context } from 'hono'
 
 const __filename = fileURLToPath(import.meta.url)
@@ -71,13 +87,19 @@ app.use('*', async (c, next) => {
   await next()
 })
 app.use('*', requestContextMiddleware())
+app.use('*', oauthAuthorizeFrameHeadersMiddleware())
 app.use('*', secureHeaders())
-app.use('*', cors({
-  origin: process.env.NODE_ENV === 'production' 
-    ? process.env.ALLOWED_ORIGINS?.split(',') || []
-    : ['http://localhost:5173', 'http://localhost:3000'],
+const apiCors = cors({
+  origin: getAllowedOrigins(),
   credentials: true,
-}))
+})
+app.use('*', async (c, next) => {
+  // The MCP endpoint grants browsers no CORS access; it validates Origin itself.
+  if (isMcpEndpointPath(new URL(c.req.url).pathname)) {
+    return next()
+  }
+  return apiCors(c, next)
+})
 app.use('*', omitOnWireMiddleware)
 
 // Global error handler - catches all unhandled errors
@@ -195,6 +217,11 @@ app.route('/api/units', createUnitsRoutes(db))
 app.route('/api/error-logs', createErrorLogsRoutes(db))
 app.route('/api/admin/data-audit', createDataAuditRoutes(db))
 app.route('/api/qpcr-experiments', createQpcrExperimentsRoutes(db))
+const transferStagingDir = resolveTransferStagingDir()
+app.route('/api/mcp', createMcpRoutes(db, { stagingDir: transferStagingDir }))
+app.route('/api/transfers', createTransferRoutes(db, { stagingDir: transferStagingDir }))
+app.route('/api/oauth', createOAuthRoutes(db))
+app.route('/.well-known', createOAuthWellKnownRoutes(db))
 
 // Serve static files from web build in production; SPA fallback for client routes
 if (process.env.NODE_ENV === 'production') {
@@ -234,7 +261,10 @@ if (process.env.NODE_ENV === 'production') {
   // SPA fallback: serve index.html when no static file found so React Router handles routing on reload
   app.get('*', async (c) => {
     const pathOnly = new URL(c.req.url).pathname
-    if (!shouldServeSpaFallback(pathOnly)) {
+    const connectedAppsEnabled = isOAuthAuthorizePath(pathOnly)
+      ? await isConnectedAppsEnabled(db)
+      : true
+    if (!shouldServeSpaFallback(pathOnly, { connectedAppsEnabled })) {
       return c.text('Not Found', 404)
     }
     const html = await readFile(join(webStaticPath, 'index.html'), 'utf-8')
@@ -261,6 +291,36 @@ console.log(`📁 Database: ${process.env.DATABASE_PATH || './sampledb_dev.sqlit
 if (process.env.ERROR_LOG_ENABLED === 'false' || process.env.ERROR_LOG_ENABLED === '0') {
   console.warn('⚠️  ERROR_LOG_ENABLED is off - errors will not be logged to the database')
 }
+
+// Prune unattached OAuth clients and expired authorization codes on startup and hourly
+const runOAuthPrune = () => {
+  pruneOAuthArtifacts(db).catch((err: unknown) => {
+    logWarn(
+      'Failed to prune OAuth artifacts',
+      { component: 'oauth-prune' },
+      err instanceof Error ? err : new Error(String(err)),
+    )
+  })
+}
+runOAuthPrune()
+const oauthPruneTimer = setInterval(runOAuthPrune, 60 * 60 * 1000)
+oauthPruneTimer.unref()
+
+// Remove expired transfer links and staged files on startup (including crash orphans) and periodically
+const runTransferPrune = (isStartup: boolean) => {
+  pruneExpiredTransfers(db, transferStagingDir, {
+    minOrphanAgeMs: isStartup ? 0 : undefined,
+  }).catch((err: unknown) => {
+    logWarn(
+      'Failed to prune expired transfer files',
+      { component: 'transfer-prune' },
+      err instanceof Error ? err : new Error(String(err)),
+    )
+  })
+}
+runTransferPrune(true)
+const transferPruneTimer = setInterval(() => runTransferPrune(false), TRANSFER_CLEANUP_INTERVAL_MS)
+transferPruneTimer.unref()
 
 // @ts-expect-error - Bun global is available at runtime
 Bun.serve({

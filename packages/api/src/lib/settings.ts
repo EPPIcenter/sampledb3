@@ -24,6 +24,14 @@ export interface SessionSettings {
   maxAgeSeconds: number
 }
 
+export interface ConnectedAppsSettings {
+  enabled: boolean
+}
+
+export const DEFAULT_CONNECTED_APPS_SETTINGS: ConnectedAppsSettings = {
+  enabled: false,
+}
+
 export interface ExportConfiguration {
   name: string
   columns: string[]
@@ -32,6 +40,13 @@ export interface ExportConfiguration {
 
 export interface ExportConfigurations {
   configurations: ExportConfiguration[]
+}
+
+export interface EffectiveExportConfiguration {
+  name: string
+  columns: string[]
+  isDefault: boolean
+  scope: 'shared' | 'personal'
 }
 
 export interface ScannerConfiguration {
@@ -273,6 +288,29 @@ export async function setSessionSettings(db: Database, config: SessionSettings):
 }
 
 /**
+ * Get Connected apps settings (defaults to off when unset).
+ */
+export async function getConnectedAppsSettings(db: Database): Promise<ConnectedAppsSettings> {
+  const stored = await getSetting<ConnectedAppsSettings>(db, 'connected_apps', null)
+  return { enabled: stored?.enabled === true }
+}
+
+/**
+ * Set Connected apps settings (system-wide, admin only).
+ */
+export async function setConnectedAppsSettings(db: Database, config: ConnectedAppsSettings): Promise<void> {
+  return setSetting(db, 'connected_apps', { enabled: config.enabled }, null)
+}
+
+/**
+ * True when Connected apps and the MCP endpoint are turned on for this instance.
+ */
+export async function isConnectedAppsEnabled(db: Database): Promise<boolean> {
+  const settings = await getConnectedAppsSettings(db)
+  return settings.enabled
+}
+
+/**
  * Load export configurations for a scope, migrating retired column keys on read.
  */
 async function loadExportConfigurationsScope(
@@ -288,6 +326,28 @@ async function loadExportConfigurationsScope(
   return configs
 }
 
+function mergeExportConfigurationLists(
+  sharedList: readonly ExportConfiguration[],
+  personalList: readonly ExportConfiguration[],
+): EffectiveExportConfiguration[] {
+  const hasPersonalDefault = personalList.some((c) => c.isDefault === true)
+
+  return [
+    ...sharedList.map((c) => ({
+      name: c.name,
+      columns: c.columns,
+      isDefault: hasPersonalDefault ? false : c.isDefault === true,
+      scope: 'shared' as const,
+    })),
+    ...personalList.map((c) => ({
+      name: c.name,
+      columns: c.columns,
+      isDefault: c.isDefault === true,
+      scope: 'personal' as const,
+    })),
+  ]
+}
+
 /**
  * Get export configurations (merged: system shared + user personal)
  * @param db - Database instance
@@ -301,18 +361,10 @@ export async function getExportConfigurations(db: Database, userId?: number | nu
     
     // Merge: system configs + user personal configs
     if (systemConfigs && userConfigs) {
-      // Check if user has a personal default
-      const hasPersonalDefault = userConfigs.configurations.some(c => c.isDefault === true)
-      
-      // Merge configs: shared first, then personal
-      const mergedConfigs = [
-        // Remove default flag from shared configs if user has a personal default
-        ...systemConfigs.configurations.map(c => ({
-          ...c,
-          isDefault: hasPersonalDefault ? false : c.isDefault,
-        })),
-        ...userConfigs.configurations,
-      ]
+      const mergedConfigs = mergeExportConfigurationLists(
+        systemConfigs.configurations,
+        userConfigs.configurations,
+      ).map(({ name, columns, isDefault }) => ({ name, columns, isDefault }))
       
       return {
         configurations: mergedConfigs,
@@ -323,6 +375,33 @@ export async function getExportConfigurations(db: Database, userId?: number | nu
   }
   
   return systemConfigs
+}
+
+/**
+ * Load shared and personal Export configurations with scope metadata for a user,
+ * reusing the personal-overrides-shared default merge.
+ */
+export async function listEffectiveExportConfigurations(
+  db: Database,
+  userId: number,
+): Promise<{
+  configurations: EffectiveExportConfiguration[]
+  defaultConfiguration?: string
+}> {
+  const [sharedConfigs, personalConfigs] = await Promise.all([
+    loadExportConfigurationsScope(db, null),
+    loadExportConfigurationsScope(db, userId),
+  ])
+
+  const configurations = mergeExportConfigurationLists(
+    sharedConfigs?.configurations ?? [],
+    personalConfigs?.configurations ?? [],
+  )
+  const defaultConfig = configurations.find((c) => c.isDefault)
+  return {
+    configurations,
+    ...(defaultConfig ? { defaultConfiguration: defaultConfig.name } : {}),
+  }
 }
 
 /**

@@ -10,10 +10,16 @@ import {
   createTestStudySubject,
   createTestSpecimenType,
   createTestLocation,
+  createTestMicronixPlate,
   createTestStorageType,
   createTestUnit,
 } from '../../__tests__/helpers/factories'
-import { studySubject, specimen, specimenTypeContainerType, containerTypeUnit, micronixPlate, micronixTube, cryovialBox, settings, storageContainer } from '../../db/schema'
+import { studySubject, specimen, specimenTypeContainerType, containerTypeUnit, micronixPlate, micronixTube, cryovialBox, box, sheet, settings, storageContainer } from '../../db/schema'
+import {
+  BULK_IMPORT_NEW_SUBJECTS_CAP,
+  bulkCombinedImportResponseSchema,
+  bulkCombinedValidateResponseSchema,
+} from '@sampledb/contract'
 import { setContainerDefaults } from '../../lib/settings'
 import { eq } from 'drizzle-orm'
 import { failInsertsWithUniqueViolation } from '../../__tests__/helpers/constraint-race'
@@ -715,6 +721,862 @@ describe('Imports API', () => {
         json: { atomicMode: 'invalid_mode', subjects: [] },
       })
       expect(res.status).toBe(400)
+    })
+
+    describe('richer validation problems (#147)', () => {
+      it('returns kind, rowIndex, column, value, and closest matches for misspelled specimen type and Study short code', async () => {
+        await createTestStudy(ctx.db, { title: 'Study 1', shortCode: 'ST1' })
+        await createTestStudy(ctx.db, { title: 'Malaria', shortCode: 'MALARIA' })
+        await createTestSpecimenType(ctx.db, { name: 'Whole Blood' })
+        await createTestSpecimenType(ctx.db, { name: 'Plasma' })
+        await createTestSpecimenType(ctx.db, { name: 'Serum' })
+
+        const res = await ctx.request('/api/imports/bulk-combined/validate', {
+          method: 'POST',
+          json: {
+            atomicMode: 'full_file',
+            subjects: [
+              {
+                studyShortCode: 'ST1',
+                subjectName: 'S1',
+                specimens: [{ specimenTypeName: 'Whol Blood', collectionDate: '2025-01-01', rowIndex: 2 }],
+              },
+              {
+                studyShortCode: 'ST01',
+                subjectName: 'S2',
+                specimens: [{ specimenTypeName: 'Whole Blood', collectionDate: '2025-01-01', rowIndex: 3 }],
+              },
+            ],
+          },
+        })
+
+        expect(res.status).toBe(200)
+        const data = (await res.json()) as {
+          valid: boolean
+          errors: Array<{
+            subjectIndex: number
+            specimenIndex?: number
+            rowIndex?: number
+            kind?: string
+            column?: string
+            value?: string
+            suggestions?: string[]
+            message: string
+          }>
+        }
+        expect(bulkCombinedValidateResponseSchema.safeParse(data).success).toBe(true)
+        expect(data.valid).toBe(false)
+        expect(data.errors).toEqual([
+          {
+            subjectIndex: 0,
+            specimenIndex: 0,
+            rowIndex: 2,
+            kind: 'unknown_specimen_type',
+            column: 'specimen_type_name',
+            value: 'Whol Blood',
+            suggestions: ['Whole Blood'],
+            message: "Specimen type 'Whol Blood' not found",
+          },
+          {
+            subjectIndex: 1,
+            specimenIndex: 0,
+            rowIndex: 3,
+            kind: 'unknown_study',
+            column: 'study_short_code',
+            value: 'ST01',
+            suggestions: ['ST1'],
+            message: "Study short code 'ST01' not found",
+          },
+        ])
+      })
+
+      it('returns kind, column, and value for a Subject name differing only by case', async () => {
+        const study = await createTestStudy(ctx.db, { title: 'Case Study', shortCode: 'CASE' })
+        await createTestStudySubject(ctx.db, { studyId: study.id, name: 'ABC-1' })
+        await createTestSpecimenType(ctx.db, { name: 'Whole Blood' })
+
+        const res = await ctx.request('/api/imports/bulk-combined/validate', {
+          method: 'POST',
+          json: {
+            studyShortCode: 'CASE',
+            atomicMode: 'full_file',
+            subjects: [
+              {
+                subjectName: 'abc-1',
+                specimens: [{ specimenTypeName: 'Whole Blood', rowIndex: 4 }],
+              },
+            ],
+          },
+        })
+
+        expect(res.status).toBe(200)
+        const data = (await res.json()) as {
+          valid: boolean
+          errors: Array<{ kind?: string; column?: string; value?: string; rowIndex?: number; message: string }>
+        }
+        expect(data.valid).toBe(false)
+        expect(data.errors).toEqual([
+          expect.objectContaining({
+            rowIndex: 4,
+            kind: 'subject_name_conflict',
+            column: 'subject_name',
+            value: 'abc-1',
+            message: expect.stringContaining("differs only by case from Subject 'ABC-1'"),
+          }),
+        ])
+      })
+
+      it('returns kind, column, value, and suggestions across date, position, barcode, collection, location, unit, and quantity problems', async () => {
+        const study = await createTestStudy(ctx.db, { title: 'Rich Study', shortCode: 'RICH' })
+        const blood = await createTestSpecimenType(ctx.db, { name: 'Whole Blood' })
+        const storageType = await createTestStorageType(ctx.db, { name: 'Freezer', description: 'Test' })
+        const freezer = await createTestLocation(ctx.db, {
+          name: 'Freezer 1',
+          parentId: null,
+          storageTypeId: String(storageType.id),
+          canContainCollections: false,
+        })
+        const shelf = await createTestLocation(ctx.db, {
+          name: 'Shelf A',
+          parentId: freezer.id,
+          canContainCollections: true,
+        })
+        const ul = await createTestUnit(ctx.db, { symbol: 'uL', name: 'microliter', category: 'volume' })
+        const mg = await createTestUnit(ctx.db, { symbol: 'mg', name: 'milligram', category: 'mass' })
+        await ctx.db.insert(specimenTypeContainerType).values({
+          specimenTypeId: blood.id,
+          containerType: 'micronix_tube',
+        })
+        await ctx.db.insert(containerTypeUnit).values({ containerType: 'micronix_tube', unitId: ul.id })
+        await setContainerDefaults(ctx.db, {
+          micronix_tube: { totalQuantity: 100, remainingQuantity: 100, defaultUnitSymbol: 'uL' },
+        })
+        const existingPlate = await createTestMicronixPlate(ctx.db, {
+          name: 'Plate-01',
+          barcode: 'PLT-01',
+          locationId: shelf.id,
+        })
+
+        // Seed one existing tube occupying Plate-01 A01 with barcode EXIST-BC
+        const seedRes = await ctx.request('/api/imports/bulk-combined', {
+          method: 'POST',
+          json: {
+            studyShortCode: study.shortCode,
+            atomicMode: 'full_file',
+            subjects: [
+              {
+                subjectName: 'SEED',
+                specimens: [
+                  {
+                    specimenTypeName: 'Whole Blood',
+                    collectionDate: '2025-01-01',
+                    container: {
+                      containerType: 'micronix_tube',
+                      barcode: 'EXIST-BC',
+                      collection: { type: 'micronix_plate', name: existingPlate.name, position: 'A01' },
+                    },
+                  },
+                ],
+              },
+            ],
+          },
+        })
+        expect(seedRes.status).toBe(201)
+
+        const res = await ctx.request('/api/imports/bulk-combined/validate', {
+          method: 'POST',
+          json: {
+            studyShortCode: study.shortCode,
+            atomicMode: 'full_file',
+            subjects: [
+              {
+                subjectName: 'S1',
+                specimens: [
+                  // Row 2: invalid date + invalid position
+                  {
+                    rowIndex: 2,
+                    specimenTypeName: 'Whole Blood',
+                    collectionDate: 'not-a-date',
+                    container: {
+                      containerType: 'micronix_tube',
+                      barcode: 'BC-R2',
+                      collection: { type: 'micronix_plate', name: 'Plate-01', position: 'Z99' },
+                    },
+                  },
+                  // Row 3: occupied position + existing barcode
+                  {
+                    rowIndex: 3,
+                    specimenTypeName: 'Whole Blood',
+                    collectionDate: '2025-01-02',
+                    container: {
+                      containerType: 'micronix_tube',
+                      barcode: 'EXIST-BC',
+                      collection: { type: 'micronix_plate', name: 'Plate-01', position: 'A01' },
+                    },
+                  },
+                  // Row 4: valid anchor for in-file duplicate checks
+                  {
+                    rowIndex: 4,
+                    specimenTypeName: 'Whole Blood',
+                    collectionDate: '2025-01-03',
+                    container: {
+                      containerType: 'micronix_tube',
+                      barcode: 'DUP-BC',
+                      collection: { type: 'micronix_plate', name: 'Plate-01', position: 'B02' },
+                    },
+                  },
+                  // Row 5: duplicate position & duplicate barcode in file
+                  {
+                    rowIndex: 5,
+                    specimenTypeName: 'Whole Blood',
+                    collectionDate: '2025-01-04',
+                    container: {
+                      containerType: 'micronix_tube',
+                      barcode: 'DUP-BC',
+                      collection: { type: 'micronix_plate', name: 'Plate-01', position: 'b2' },
+                    },
+                  },
+                  // Row 6: misspelled missing plate name (no locationId) -> suggestions
+                  {
+                    rowIndex: 6,
+                    specimenTypeName: 'Whole Blood',
+                    collectionDate: '2025-01-05',
+                    container: {
+                      containerType: 'micronix_tube',
+                      barcode: 'BC-R6',
+                      collection: { type: 'micronix_plate', name: 'Plate-0l', position: 'A02' },
+                    },
+                  },
+                  // Row 7: collection barcode mismatch on existing plate
+                  {
+                    rowIndex: 7,
+                    specimenTypeName: 'Whole Blood',
+                    collectionDate: '2025-01-06',
+                    container: {
+                      containerType: 'micronix_tube',
+                      barcode: 'BC-R7',
+                      collection: { type: 'micronix_plate', name: 'Plate-01', barcode: 'WRONG-BC', position: 'A03' },
+                    },
+                  },
+                  // Row 8: location not found
+                  {
+                    rowIndex: 8,
+                    specimenTypeName: 'Whole Blood',
+                    collectionDate: '2025-01-07',
+                    container: {
+                      containerType: 'micronix_tube',
+                      barcode: 'BC-R8',
+                      collection: { type: 'micronix_plate', name: 'BrandNew1', locationId: 99999, position: 'A01' },
+                    },
+                  },
+                  // Row 9: location cannot contain collections
+                  {
+                    rowIndex: 9,
+                    specimenTypeName: 'Whole Blood',
+                    collectionDate: '2025-01-08',
+                    container: {
+                      containerType: 'micronix_tube',
+                      barcode: 'BC-R9',
+                      collection: { type: 'micronix_plate', name: 'BrandNew2', locationId: freezer.id, position: 'A01' },
+                    },
+                  },
+                  // Row 10: disallowed unit + invalid quantity
+                  {
+                    rowIndex: 10,
+                    specimenTypeName: 'Whole Blood',
+                    collectionDate: '2025-01-09',
+                    container: {
+                      containerType: 'micronix_tube',
+                      barcode: 'BC-R10',
+                      unitId: mg.id,
+                      totalQuantity: -5,
+                      collection: { type: 'micronix_plate', name: 'Plate-01', position: 'A04' },
+                    },
+                  },
+                  // Row 11: disallowed container type (cryovial not configured for Whole Blood) + unknown unit
+                  {
+                    rowIndex: 11,
+                    specimenTypeName: 'Whole Blood',
+                    collectionDate: '2025-01-10',
+                    container: {
+                      containerType: 'cryovial_tube',
+                      unitId: 99999,
+                      collection: { type: 'cryovial_box', name: 'Cryo-1', locationId: shelf.id, position: 'A01' },
+                    },
+                  },
+                ],
+              },
+            ],
+          },
+        })
+
+        expect(res.status).toBe(200)
+        const data = (await res.json()) as {
+          valid: boolean
+          errors: Array<{
+            rowIndex?: number
+            kind?: string
+            column?: string
+            value?: string
+            suggestions?: string[]
+            message: string
+          }>
+        }
+        expect(data.valid).toBe(false)
+        expect(data.errors).toEqual(
+          expect.arrayContaining([
+            expect.objectContaining({ rowIndex: 2, kind: 'invalid_collection_date', column: 'collection_date', value: 'not-a-date' }),
+            expect.objectContaining({ rowIndex: 2, kind: 'invalid_position', column: 'position', value: 'Z99' }),
+            expect.objectContaining({ rowIndex: 3, kind: 'position_occupied', column: 'position', value: 'A01' }),
+            expect.objectContaining({ rowIndex: 3, kind: 'barcode_in_use', column: 'barcode', value: 'EXIST-BC' }),
+            expect.objectContaining({ rowIndex: 5, kind: 'duplicate_position', column: 'position', value: 'b2' }),
+            expect.objectContaining({ rowIndex: 5, kind: 'duplicate_barcode', column: 'barcode', value: 'DUP-BC' }),
+            expect.objectContaining({
+              rowIndex: 6,
+              kind: 'missing_collection',
+              column: 'plate_name',
+              value: 'Plate-0l',
+              suggestions: ['Plate-01'],
+            }),
+            expect.objectContaining({ rowIndex: 7, kind: 'collection_conflict', column: 'collection_barcode', value: 'WRONG-BC' }),
+            expect.objectContaining({ rowIndex: 8, kind: 'location_not_found', value: '99999' }),
+            expect.objectContaining({ rowIndex: 9, kind: 'location_cannot_contain_collections', value: 'Freezer 1' }),
+            expect.objectContaining({ rowIndex: 10, kind: 'disallowed_unit', value: 'mg', suggestions: ['uL'] }),
+            expect.objectContaining({ rowIndex: 10, kind: 'invalid_quantity', value: '-5' }),
+            expect.objectContaining({ rowIndex: 11, kind: 'disallowed_container_type', value: 'cryovial_tube' }),
+            expect.objectContaining({ rowIndex: 11, kind: 'unknown_unit', value: '99999' }),
+          ]),
+        )
+        // Problems without a template column omit `column`
+        const locErr = data.errors.find((e) => e.rowIndex === 8)
+        expect(locErr).not.toHaveProperty('column')
+        const unitErr = data.errors.find((e) => e.rowIndex === 10 && e.kind === 'disallowed_unit')
+        expect(unitErr).not.toHaveProperty('column')
+      })
+
+      it('returns sublabel_in_use and duplicate_sublabel with column sublabel for papers', async () => {
+        const study = await createTestStudy(ctx.db, { title: 'Paper Study', shortCode: 'PAP' })
+        const dbs = await createTestSpecimenType(ctx.db, { name: 'DBS' })
+        const storageType = await createTestStorageType(ctx.db, { name: 'Bench', description: 'Test' })
+        const loc = await createTestLocation(ctx.db, {
+          name: 'Bench 1',
+          parentId: null,
+          storageTypeId: String(storageType.id),
+          canContainCollections: true,
+        })
+        const spots = await createTestUnit(ctx.db, { symbol: 'spots', name: 'spots', category: 'count' })
+        await ctx.db.insert(specimenTypeContainerType).values({ specimenTypeId: dbs.id, containerType: 'paper' })
+        await ctx.db.insert(containerTypeUnit).values({ containerType: 'paper', unitId: spots.id })
+        await setContainerDefaults(ctx.db, {
+          paper: { totalQuantity: 1, remainingQuantity: 1, defaultUnitSymbol: 'spots' },
+        })
+
+        // Seed existing paper with sublabel Spot-1 on Sheet-A in Bag-1
+        const seedRes = await ctx.request('/api/imports/bulk-combined', {
+          method: 'POST',
+          json: {
+            studyShortCode: study.shortCode,
+            atomicMode: 'full_file',
+            subjects: [
+              {
+                subjectName: 'P0',
+                specimens: [
+                  {
+                    specimenTypeName: 'DBS',
+                    container: {
+                      containerType: 'paper',
+                      sublabel: 'Spot-1',
+                      collection: { type: 'sheet', name: 'Sheet-A', parent: { type: 'bag', name: 'Bag-1', locationId: loc.id } },
+                    },
+                  },
+                ],
+              },
+            ],
+          },
+        })
+        expect(seedRes.status).toBe(201)
+
+        const res = await ctx.request('/api/imports/bulk-combined/validate', {
+          method: 'POST',
+          json: {
+            studyShortCode: study.shortCode,
+            atomicMode: 'full_file',
+            subjects: [
+              {
+                subjectName: 'P1',
+                specimens: [
+                  {
+                    rowIndex: 2,
+                    specimenTypeName: 'DBS',
+                    container: {
+                      containerType: 'paper',
+                      sublabel: 'Spot-1',
+                      collection: { type: 'sheet', name: 'Sheet-A', parent: { type: 'bag', name: 'Bag-1' } },
+                    },
+                  },
+                  {
+                    rowIndex: 3,
+                    specimenTypeName: 'DBS',
+                    container: {
+                      containerType: 'paper',
+                      sublabel: 'Spot-2',
+                      collection: { type: 'sheet', name: 'Sheet-A', parent: { type: 'bag', name: 'Bag-1' } },
+                    },
+                  },
+                  {
+                    rowIndex: 4,
+                    specimenTypeName: 'DBS',
+                    container: {
+                      containerType: 'paper',
+                      sublabel: 'Spot-2',
+                      collection: { type: 'sheet', name: 'Sheet-A', parent: { type: 'bag', name: 'Bag-1' } },
+                    },
+                  },
+                ],
+              },
+            ],
+          },
+        })
+
+        expect(res.status).toBe(200)
+        const data = (await res.json()) as {
+          valid: boolean
+          errors: Array<{ rowIndex?: number; kind?: string; column?: string; value?: string; message: string }>
+        }
+        expect(data.valid).toBe(false)
+        expect(data.errors).toEqual([
+          expect.objectContaining({ rowIndex: 2, kind: 'sublabel_in_use', column: 'sublabel', value: 'Spot-1' }),
+          expect.objectContaining({ rowIndex: 4, kind: 'duplicate_sublabel', column: 'sublabel', value: 'Spot-2' }),
+        ])
+      })
+
+      it('includes kind, column, and value on row-level Zod schema validation errors', async () => {
+        const res = await ctx.request('/api/imports/bulk-combined/validate', {
+          method: 'POST',
+          json: {
+            atomicMode: 'full_file',
+            subjects: [
+              {
+                subjectName: 'S1',
+                specimens: [
+                  {
+                    rowIndex: 2,
+                    specimenTypeName: 'Blood',
+                    container: {
+                      containerType: 'micronix_tube',
+                      barcode: '',
+                      collection: { type: 'micronix_plate', name: 'P1', position: 'A01' },
+                    },
+                  },
+                  {
+                    rowIndex: 3,
+                    specimenTypeName: 'Blood',
+                    container: {
+                      containerType: 'paper',
+                      barcode: 'BAD-PAPER-BC',
+                      collection: { type: 'sheet', name: 'Sheet-1', parent: { type: 'box', name: 'Box-1' } },
+                    },
+                  },
+                ],
+              },
+            ],
+          },
+        })
+
+        expect(res.status).toBe(200)
+        const data = (await res.json()) as {
+          valid: boolean
+          errors: Array<{
+            rowIndex?: number
+            kind?: string
+            column?: string
+            value?: string
+            message: string
+          }>
+        }
+        expect(data.valid).toBe(false)
+        expect(data.errors).toEqual(
+          expect.arrayContaining([
+            expect.objectContaining({
+              rowIndex: 2,
+              kind: 'missing_required_value',
+              column: 'study_short_code',
+              message: expect.stringContaining('studyShortCode'),
+            }),
+            expect.objectContaining({
+              rowIndex: 2,
+              kind: 'missing_required_value',
+              column: 'barcode',
+              message: expect.stringContaining('container.barcode'),
+            }),
+            expect.objectContaining({
+              rowIndex: 3,
+              kind: 'invalid_field_value',
+              column: 'barcode',
+              value: 'BAD-PAPER-BC',
+              message: expect.stringContaining('sublabel'),
+            }),
+          ]),
+        )
+      })
+
+      it('returns full validate summary with reused/created counts, newSubjects, and collectionsCreated (and writes nothing), matching import summary', async () => {
+        const study = await createTestStudy(ctx.db, { title: 'Summary Study', shortCode: 'SUM' })
+        const blood = await createTestSpecimenType(ctx.db, { name: 'Whole Blood' })
+        const dbs = await createTestSpecimenType(ctx.db, { name: 'DBS' })
+        const storageType = await createTestStorageType(ctx.db, { name: 'Freezer', description: 'Test' })
+        const freezer = await createTestLocation(ctx.db, {
+          name: 'Freezer 1',
+          parentId: null,
+          storageTypeId: String(storageType.id),
+          canContainCollections: false,
+        })
+        const shelf = await createTestLocation(ctx.db, {
+          name: 'Shelf A',
+          parentId: freezer.id,
+          canContainCollections: true,
+        })
+        const ul = await createTestUnit(ctx.db, { symbol: 'uL', name: 'microliter', category: 'volume' })
+        const spots = await createTestUnit(ctx.db, { symbol: 'spots', name: 'spots', category: 'count' })
+        await ctx.db.insert(specimenTypeContainerType).values([
+          { specimenTypeId: blood.id, containerType: 'micronix_tube' },
+          { specimenTypeId: dbs.id, containerType: 'paper' },
+        ])
+        await ctx.db.insert(containerTypeUnit).values([
+          { containerType: 'micronix_tube', unitId: ul.id },
+          { containerType: 'paper', unitId: spots.id },
+        ])
+        await setContainerDefaults(ctx.db, {
+          micronix_tube: { totalQuantity: 100, remainingQuantity: 100, defaultUnitSymbol: 'uL' },
+          paper: { totalQuantity: 1, remainingQuantity: 1, defaultUnitSymbol: 'spots' },
+        })
+        const oldPlate = await createTestMicronixPlate(ctx.db, { name: 'OLD-PLATE', locationId: shelf.id })
+
+        // Seed EXISTING-SUBJ with one pre-existing Whole Blood 2025-01-01 Specimen
+        const seedRes = await ctx.request('/api/imports/bulk-combined', {
+          method: 'POST',
+          json: {
+            studyShortCode: study.shortCode,
+            atomicMode: 'full_file',
+            subjects: [
+              {
+                subjectName: 'EXISTING-SUBJ',
+                specimens: [{ specimenTypeName: 'Whole Blood', collectionDate: '2025-01-01' }],
+              },
+            ],
+          },
+        })
+        expect(seedRes.status).toBe(201)
+
+        const payload = {
+          studyShortCode: study.shortCode,
+          atomicMode: 'full_file' as const,
+          subjects: [
+            {
+              subjectName: 'EXISTING-SUBJ',
+              specimens: [
+                {
+                  rowIndex: 2,
+                  specimenTypeName: 'Whole Blood',
+                  collectionDate: '2025-01-01',
+                  container: {
+                    containerType: 'micronix_tube' as const,
+                    barcode: 'BC-EX-1',
+                    collection: { type: 'micronix_plate' as const, name: oldPlate.name, position: 'A01' },
+                  },
+                },
+                {
+                  rowIndex: 3,
+                  specimenTypeName: 'Whole Blood',
+                  collectionDate: '2025-01-01',
+                  container: {
+                    containerType: 'micronix_tube' as const,
+                    barcode: 'BC-EX-2',
+                    collection: { type: 'micronix_plate' as const, name: oldPlate.name, position: 'A02' },
+                  },
+                },
+              ],
+            },
+            {
+              subjectName: 'NEW-SUBJ-1',
+              specimens: [
+                {
+                  rowIndex: 4,
+                  specimenTypeName: 'Whole Blood',
+                  collectionDate: '2025-02-01',
+                  container: {
+                    containerType: 'micronix_tube' as const,
+                    barcode: 'BC-NEW-1',
+                    collection: { type: 'micronix_plate' as const, name: 'NEW-PLATE', locationId: shelf.id, position: 'A01' },
+                  },
+                },
+                {
+                  rowIndex: 5,
+                  specimenTypeName: 'Whole Blood',
+                  collectionDate: '2025-02-01',
+                  container: {
+                    containerType: 'micronix_tube' as const,
+                    barcode: 'BC-NEW-2',
+                    collection: { type: 'micronix_plate' as const, name: 'NEW-PLATE', locationId: shelf.id, position: 'A02' },
+                  },
+                },
+              ],
+            },
+            {
+              subjectName: 'NEW-SUBJ-2',
+              specimens: [
+                {
+                  rowIndex: 6,
+                  specimenTypeName: 'DBS',
+                  collectionDate: '2025-02-02',
+                  container: {
+                    containerType: 'paper' as const,
+                    sublabel: 'Spot-1',
+                    collection: {
+                      type: 'sheet' as const,
+                      name: 'Sheet-1',
+                      parent: { type: 'box' as const, name: 'NEW-BOX', locationId: shelf.id },
+                    },
+                  },
+                },
+              ],
+            },
+          ],
+        }
+
+        const expectedCollections = [
+          { type: 'micronix_plate', name: 'NEW-PLATE', locationPath: 'Freezer 1 → Shelf A' },
+          { type: 'box', name: 'NEW-BOX', locationPath: 'Freezer 1 → Shelf A' },
+          { type: 'sheet', name: 'Sheet-1', locationPath: 'Freezer 1 → Shelf A' },
+        ]
+
+        const validateRes = await ctx.request('/api/imports/bulk-combined/validate', {
+          method: 'POST',
+          json: payload,
+        })
+        expect(validateRes.status).toBe(200)
+        const validateData = (await validateRes.json()) as {
+          valid: boolean
+          errors: unknown[]
+          summary?: {
+            subjectsCreated: number
+            subjectsUpdated: number
+            specimensCreated: number
+            specimensReused: number
+            containersCreated: number
+            collectionsCreated: Array<{ type: string; name: string; locationPath: string }>
+            newSubjects: { names: string[]; total: number; truncated: boolean }
+          }
+        }
+        expect(bulkCombinedValidateResponseSchema.safeParse(validateData).success).toBe(true)
+        expect(validateData.valid).toBe(true)
+        expect(validateData.errors).toEqual([])
+        expect(validateData.summary).toEqual({
+          subjectsCreated: 2,
+          subjectsUpdated: 1,
+          specimensCreated: 2,
+          specimensReused: 1,
+          containersCreated: 5,
+          collectionsCreated: expectedCollections,
+          newSubjects: {
+            names: ['NEW-SUBJ-1', 'NEW-SUBJ-2'],
+            total: 2,
+            truncated: false,
+          },
+        })
+
+        // Validation must still write nothing
+        expect(await ctx.db.select().from(studySubject)).toHaveLength(1)
+        expect(await ctx.db.select().from(specimen)).toHaveLength(1)
+        expect(await ctx.db.select().from(storageContainer)).toHaveLength(0)
+        expect(await ctx.db.select().from(micronixPlate)).toHaveLength(1)
+        expect(await ctx.db.select().from(box)).toHaveLength(0)
+        expect(await ctx.db.select().from(sheet)).toHaveLength(0)
+
+        // Running the actual import produces the matching import summary including collectionsCreated
+        const importRes = await ctx.request('/api/imports/bulk-combined', {
+          method: 'POST',
+          json: payload,
+        })
+        expect(importRes.status).toBe(201)
+        const importData = (await importRes.json()) as {
+          summary: {
+            subjectsCreated: number
+            subjectsUpdated: number
+            specimensCreated: number
+            specimensReused: number
+            containersCreated: number
+            collectionsCreated: Array<{ type: string; name: string; locationPath: string }>
+          }
+        }
+        expect(bulkCombinedImportResponseSchema.safeParse(importData).success).toBe(true)
+        expect(importData.summary).toEqual({
+          subjectsCreated: 2,
+          subjectsUpdated: 1,
+          specimensCreated: 2,
+          specimensReused: 1,
+          containersCreated: 5,
+          collectionsCreated: expectedCollections,
+        })
+      })
+
+      it('caps newSubjects.names at BULK_IMPORT_NEW_SUBJECTS_CAP with total and truncated flag', async () => {
+        await createTestStudy(ctx.db, { title: 'Cap Study', shortCode: 'CAP' })
+        await createTestSpecimenType(ctx.db, { name: 'Whole Blood' })
+        const total = BULK_IMPORT_NEW_SUBJECTS_CAP + 5
+        const subjects = Array.from({ length: total }, (_, i) => ({
+          subjectName: `SUBJ-${String(i + 1).padStart(3, '0')}`,
+          specimens: [{ specimenTypeName: 'Whole Blood', collectionDate: '2025-01-01', rowIndex: i + 2 }],
+        }))
+
+        const res = await ctx.request('/api/imports/bulk-combined/validate', {
+          method: 'POST',
+          json: { studyShortCode: 'CAP', atomicMode: 'full_file', subjects },
+        })
+        expect(res.status).toBe(200)
+        const data = (await res.json()) as {
+          valid: boolean
+          summary: { newSubjects: { names: string[]; total: number; truncated: boolean } }
+        }
+        expect(data.valid).toBe(true)
+        expect(data.summary.newSubjects.names).toHaveLength(BULK_IMPORT_NEW_SUBJECTS_CAP)
+        expect(data.summary.newSubjects.names[0]).toBe('SUBJ-001')
+        expect(data.summary.newSubjects.names[BULK_IMPORT_NEW_SUBJECTS_CAP - 1]).toBe(
+          `SUBJ-${String(BULK_IMPORT_NEW_SUBJECTS_CAP).padStart(3, '0')}`,
+        )
+        expect(data.summary.newSubjects.total).toBe(total)
+        expect(data.summary.newSubjects.truncated).toBe(true)
+        expect(await ctx.db.select().from(studySubject)).toHaveLength(0)
+      })
+
+      it('reports only succeeding subjects and collections in per_subject validate and import summaries', async () => {
+        const study = await createTestStudy(ctx.db, { title: 'Per Subj Study', shortCode: 'PERSUB' })
+        const blood = await createTestSpecimenType(ctx.db, { name: 'Whole Blood' })
+        const storageType = await createTestStorageType(ctx.db, { name: 'Freezer', description: 'Test' })
+        const freezer = await createTestLocation(ctx.db, {
+          name: 'Freezer 2',
+          parentId: null,
+          storageTypeId: String(storageType.id),
+          canContainCollections: false,
+        })
+        const shelf = await createTestLocation(ctx.db, {
+          name: 'Shelf B',
+          parentId: freezer.id,
+          canContainCollections: true,
+        })
+        const ul = await createTestUnit(ctx.db, { symbol: 'uL', name: 'microliter', category: 'volume' })
+        await ctx.db.insert(specimenTypeContainerType).values({ specimenTypeId: blood.id, containerType: 'micronix_tube' })
+        await ctx.db.insert(containerTypeUnit).values({ containerType: 'micronix_tube', unitId: ul.id })
+        await setContainerDefaults(ctx.db, {
+          micronix_tube: { totalQuantity: 100, remainingQuantity: 100, defaultUnitSymbol: 'uL' },
+        })
+
+        const payload = {
+          studyShortCode: study.shortCode,
+          atomicMode: 'per_subject' as const,
+          subjects: [
+            {
+              subjectName: 'Good1',
+              specimens: [
+                {
+                  rowIndex: 2,
+                  specimenTypeName: 'Whole Blood',
+                  container: {
+                    containerType: 'micronix_tube' as const,
+                    barcode: 'PS-1',
+                    collection: { type: 'micronix_plate' as const, name: 'Plate-OK', locationId: shelf.id, position: 'A01' },
+                  },
+                },
+              ],
+            },
+            {
+              subjectName: 'BadSubj',
+              specimens: [
+                {
+                  rowIndex: 3,
+                  specimenTypeName: 'Whol Blood',
+                  container: {
+                    containerType: 'micronix_tube' as const,
+                    barcode: 'PS-BAD',
+                    collection: { type: 'micronix_plate' as const, name: 'Plate-FAIL', locationId: shelf.id, position: 'A01' },
+                  },
+                },
+              ],
+            },
+            {
+              subjectName: 'Good2',
+              specimens: [
+                {
+                  rowIndex: 4,
+                  specimenTypeName: 'Whole Blood',
+                  container: {
+                    containerType: 'micronix_tube' as const,
+                    barcode: 'PS-2',
+                    collection: { type: 'micronix_plate' as const, name: 'Plate-OK', locationId: shelf.id, position: 'A02' },
+                  },
+                },
+              ],
+            },
+          ],
+        }
+
+        const validateRes = await ctx.request('/api/imports/bulk-combined/validate', {
+          method: 'POST',
+          json: payload,
+        })
+        expect(validateRes.status).toBe(200)
+        const validateData = (await validateRes.json()) as {
+          valid: boolean
+          errors: Array<{ rowIndex?: number; kind?: string }>
+          summary: {
+            subjectsCreated: number
+            subjectsUpdated: number
+            specimensCreated: number
+            specimensReused: number
+            containersCreated: number
+            collectionsCreated: Array<{ type: string; name: string; locationPath: string }>
+            newSubjects: { names: string[]; total: number; truncated: boolean }
+          }
+        }
+        expect(validateData.valid).toBe(false)
+        expect(validateData.errors).toEqual([
+          expect.objectContaining({ rowIndex: 3, kind: 'unknown_specimen_type' }),
+        ])
+        expect(validateData.summary).toEqual({
+          subjectsCreated: 2,
+          subjectsUpdated: 0,
+          specimensCreated: 2,
+          specimensReused: 0,
+          containersCreated: 2,
+          collectionsCreated: [{ type: 'micronix_plate', name: 'Plate-OK', locationPath: 'Freezer 2 → Shelf B' }],
+          newSubjects: { names: ['Good1', 'Good2'], total: 2, truncated: false },
+        })
+        expect(await ctx.db.select().from(micronixPlate)).toHaveLength(0)
+
+        const importRes = await ctx.request('/api/imports/bulk-combined', {
+          method: 'POST',
+          json: payload,
+        })
+        expect(importRes.status).toBe(201)
+        const importData = (await importRes.json()) as {
+          summary: {
+            subjectsCreated: number
+            subjectsUpdated: number
+            specimensCreated: number
+            specimensReused: number
+            containersCreated: number
+            collectionsCreated: Array<{ type: string; name: string; locationPath: string }>
+          }
+        }
+        expect(importData.summary).toEqual({
+          subjectsCreated: 2,
+          subjectsUpdated: 0,
+          specimensCreated: 2,
+          specimensReused: 0,
+          containersCreated: 2,
+          collectionsCreated: [{ type: 'micronix_plate', name: 'Plate-OK', locationPath: 'Freezer 2 → Shelf B' }],
+        })
+      })
     })
   })
 })

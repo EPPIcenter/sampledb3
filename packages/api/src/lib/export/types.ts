@@ -36,3 +36,43 @@ export interface MultiStudyExportSummary {
   invalid_study_codes: string[]
   errors?: string[]
 }
+
+export interface StudyExportSummary {
+  total_containers: number
+  study_code: string
+  study_title: string
+  study_lead_person: string
+}
+
+export interface BarcodeExportSummary {
+  total_containers: number
+  barcodes_found: string[]
+  barcodes_not_found: string[]
+}
+
+export type ContainerExportSelectionFilters = Omit<
+  import('@sampledb/contract').ExportFilters,
+  'study' | 'subject_ids' | 'subject_dates'
+>
+
+export type ContainerExportSelection =
+  | {
+      kind: 'study'
+      studyCode: string
+      filters: ContainerExportSelectionFilters
+    }
+  | {
+      kind: 'subjects'
+      entries: MultiStudyExportEntry[]
+      filters: ContainerExportSelectionFilters
+      dateTolerance?: number
+    }
+  | {
+      kind: 'micronix_barcodes'
+      barcodes: string[]
+    }
+
+export type ContainerExportSelectionSummary =
+  | ({ kind: 'study' } & StudyExportSummary)
+  | ({ kind: 'subjects' } & MultiStudyExportSummary)
+  | ({ kind: 'micronix_barcodes' } & BarcodeExportSummary)

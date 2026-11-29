@@ -2,11 +2,15 @@ import { describe, it, expect } from 'vitest'
 import { Hono } from 'hono'
 import type { Context } from 'hono'
 import { serveStatic } from 'hono/bun'
+import { secureHeaders } from 'hono/secure-headers'
 import { readFile } from 'fs/promises'
 import { join } from 'path'
 import { fileURLToPath } from 'url'
 import { dirname } from 'path'
-import { shouldServeSpaFallback } from '../lib/spa-fallback-path'
+import {
+  oauthAuthorizeFrameHeadersMiddleware,
+  shouldServeSpaFallback,
+} from '../lib/spa-fallback-path'
 
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = dirname(__filename)
@@ -21,9 +25,30 @@ describe('shouldServeSpaFallback', () => {
     expect(shouldServeSpaFallback('/assets/chunk-abc')).toBe(false)
   })
 
+  it('treats /.well-known/* and /api/* as non-SPA', () => {
+    expect(shouldServeSpaFallback('/.well-known/oauth-protected-resource')).toBe(false)
+    expect(shouldServeSpaFallback('/.well-known/oauth-protected-resource/api/mcp')).toBe(false)
+    expect(shouldServeSpaFallback('/.well-known/oauth-authorization-server')).toBe(false)
+    expect(shouldServeSpaFallback('/api/oauth/register')).toBe(false)
+    expect(shouldServeSpaFallback('/api')).toBe(false)
+  })
+
   it('treats client routes as SPA', () => {
     expect(shouldServeSpaFallback('/locations/123')).toBe(true)
+    expect(shouldServeSpaFallback('/oauth/authorize')).toBe(true)
+    expect(shouldServeSpaFallback('/oauth/authorize/')).toBe(true)
     expect(shouldServeSpaFallback('/')).toBe(true)
+  })
+
+  it('rejects /oauth/authorize with or without trailing slashes when connected apps is disabled', () => {
+    expect(shouldServeSpaFallback('/oauth/authorize', { connectedAppsEnabled: false })).toBe(false)
+    expect(shouldServeSpaFallback('/oauth/authorize/', { connectedAppsEnabled: false })).toBe(false)
+    expect(shouldServeSpaFallback('/oauth/authorize///', { connectedAppsEnabled: false })).toBe(false)
+    expect(
+      shouldServeSpaFallback('/oauth/authorize/?client_id=abc', { connectedAppsEnabled: false }),
+    ).toBe(false)
+    expect(shouldServeSpaFallback('/oauth/authorize/', { connectedAppsEnabled: true })).toBe(true)
+    expect(shouldServeSpaFallback('/locations/123', { connectedAppsEnabled: false })).toBe(true)
   })
 })
 
@@ -89,5 +114,24 @@ describe('SPA fallback', () => {
     const body = await res.text()
     expect(body).toBe('Not Found')
     expect(body).not.toContain('id="root"')
+  })
+
+  it('sends X-Frame-Options: DENY and CSP frame-ancestors none on /oauth/authorize and /oauth/authorize/ (A12)', async () => {
+    const app = new Hono()
+    app.use('*', oauthAuthorizeFrameHeadersMiddleware())
+    app.use('*', secureHeaders())
+    app.get('*', spaFallbackHandler)
+
+    for (const path of ['/oauth/authorize', '/oauth/authorize/?client_id=abc']) {
+      const res = await app.request(path)
+      expect(res.status).toBe(200)
+      expect(res.headers.get('x-frame-options')).toBe('DENY')
+      expect(res.headers.get('content-security-policy')).toBe("frame-ancestors 'none'")
+    }
+
+    const otherRes = await app.request('/locations/123')
+    expect(otherRes.status).toBe(200)
+    expect(otherRes.headers.get('x-frame-options')).toBe('SAMEORIGIN')
+    expect(otherRes.headers.get('content-security-policy')).toBeNull()
   })
 })

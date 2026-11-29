@@ -67,3 +67,5 @@ Invalid study codes are listed separately.
 ## Empty or incomplete exports
 
 Check the summary first. If every subject is **No Results**, filters or dates may be excluding everything. If some names are **Not Found**, fix spelling. Invalid study codes block the export until you correct the CSV and upload again.
+
+If your administrator has enabled Connected apps, you can also run container exports from Claude Code, including filtering by storage location, as well as specimen and inventory exports. For setup and workflow details, see [Use SampleDB from Claude Code](/docs/guides/features/claude-code/).

@@ -145,7 +145,11 @@ export async function writeRegistration(
     return { entries, collectionsCreated }
   } catch (error) {
     const conflict = error instanceof Error ? sqliteConstraintConflict(error) : null
-    if (conflict) throw new SpecimenRegistrationError(409, [{ ...current, message: conflict }])
+    if (conflict) {
+      throw new SpecimenRegistrationError(409, [
+        { ...current, kind: 'conflict', message: conflict },
+      ])
+    }
     throw error
   }
 }

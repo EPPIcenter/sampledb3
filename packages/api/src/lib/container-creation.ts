@@ -53,7 +53,15 @@ export async function createContainerForSpecimen(
     return { success: true, containerId: result.entries[0]?.containerIds[0] }
   } catch (error) {
     if (error instanceof SpecimenRegistrationError) {
-      if (error.status === 409) throw new ConflictError(error.message, { errors: error.errors })
+      if (error.status === 409) {
+        const wireErrors = error.errors.map(({ entryIndex, containerIndex, field, message }) => ({
+          entryIndex,
+          ...(containerIndex !== undefined ? { containerIndex } : {}),
+          ...(field !== undefined ? { field } : {}),
+          message,
+        }))
+        throw new ConflictError(error.message, { errors: wireErrors })
+      }
       // error.message is the first problem's, so the clash mark is read from the same problem.
       return { success: false, error: error.message, ...(isStoredDataClash(error.errors[0]) && { conflict: true as const }) }
     }

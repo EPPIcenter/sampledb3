@@ -67,5 +67,21 @@ describe('request-context middleware', () => {
 
       expect(res.headers.get(REQUEST_ID_HEADER)).toBe(clientId)
     })
+
+    it('redacts the token segment of transfer link paths in request logs', async () => {
+      const app = new Hono()
+      app.use('*', requestContextMiddleware())
+      app.get('/api/transfers/:id/:token', (c) => c.text('ok'))
+
+      const secretToken = 'secret_transfer_token_256bit_example_value'
+      const res = await app.request(`http://localhost/api/transfers/xfer_abc123/${secretToken}`)
+      expect(res.status).toBe(200)
+
+      expect(consoleLog).toHaveBeenCalled()
+      const rawLine = String(consoleLog.mock.calls[0][0])
+      expect(rawLine).not.toContain(secretToken)
+      const payload = JSON.parse(rawLine)
+      expect(payload.context?.path).toBe('/api/transfers/xfer_abc123/[redacted]')
+    })
   })
 })

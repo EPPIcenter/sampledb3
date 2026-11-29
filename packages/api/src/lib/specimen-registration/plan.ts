@@ -3,7 +3,13 @@
  * every problem. Reads only; the write step trusts the plan.
  */
 import { and, eq, isNull } from 'drizzle-orm'
-import { containerQuantityBoundsError } from '@sampledb/contract'
+import {
+  BULK_IMPORT_BASE_TEMPLATE_COLUMNS,
+  containerQuantityBoundsError,
+  getBulkImportCollectionNameColumn,
+  parseGridPosition,
+  type BulkImportColumnName,
+} from '@sampledb/contract'
 import type { Database } from '../../db/client'
 import {
   controlBatch,
@@ -11,6 +17,7 @@ import {
   specimen,
   specimenType,
   studySubject,
+  unit,
   type Specimen,
 } from '../../db/schema'
 import {
@@ -19,7 +26,6 @@ import {
   getDefaultTotalQuantity,
   getDefaultUnit,
 } from '../defaults'
-import { parseGridPosition } from '@sampledb/contract'
 import { checkGridPositionOccupancy, occupiedGridPositionMessage } from '../container-occupancy'
 import {
   validateCollectionDate,
@@ -29,14 +35,17 @@ import {
 import { GRID_COLLECTION_OF } from './tables'
 import { findTubesUsingBarcode } from '../identifier-resolution'
 import { CollectionPlanner, targetKey, type CollectionTarget, type GridCollectionType, type PlannedCollection, type Resolution } from './collections'
-import { validateContainerWriteFields } from './container-fields'
+import { validateContainerWriteFields, type ContainerWriteField } from './container-fields'
 import {
   markStoredDataClash,
   type RegistrationContainer,
   type RegistrationEntry,
   type RegistrationError,
+  type RegistrationErrorMeta,
   type RegistrationSource,
 } from './types'
+
+const COLLECTION_DATE_COLUMN: BulkImportColumnName = BULK_IMPORT_BASE_TEMPLATE_COLUMNS[3]
 
 export type PlannedSpecimen =
   | { existing: Specimen }
@@ -158,7 +167,9 @@ export async function planRegistration(
 
   for (let entryIndex = 0; entryIndex < entries.length; entryIndex++) {
     const entry = entries[entryIndex]
-    const entryError = (field: string, message: string) => errors.push({ entryIndex, field, message })
+    const entryError = (field: string, message: string, meta?: RegistrationErrorMeta) => {
+      errors.push({ entryIndex, field, message, ...meta })
+    }
     let specimenTypeId: number | null = null
 
     if ('specimenId' in entry) {
@@ -191,10 +202,16 @@ export async function planRegistration(
         .where(eq(specimenType.id, entry.specimenTypeId))
         .get()
       if (typeExists) specimenTypeId = entry.specimenTypeId
-      else entryError('specimenTypeId', 'Specimen type not found')
+      else entryError('specimenTypeId', 'Specimen type not found', { kind: 'unknown_specimen_type', column: BULK_IMPORT_BASE_TEMPLATE_COLUMNS[2] })
 
       const date = validateCollectionDate(entry.collectionDate)
-      if (!date.valid) entryError('collectionDate', date.error)
+      if (!date.valid) {
+        entryError('collectionDate', date.error, {
+          kind: 'invalid_collection_date',
+          column: COLLECTION_DATE_COLUMN,
+          ...(entry.collectionDate !== undefined ? { value: entry.collectionDate } : {}),
+        })
+      }
 
       if (sourceOk && specimenTypeId !== null && date.valid) {
         const identity = {
@@ -218,8 +235,8 @@ export async function planRegistration(
     for (let containerIndex = 0; containerIndex < entry.containers.length; containerIndex++) {
       const planned = await planContainer(database, planner, claims, entry.containers[containerIndex], specimenTypeId)
       if ('errors' in planned) {
-        for (const { clash, ...problem } of planned.errors) {
-          const error = { entryIndex, containerIndex, ...problem }
+        for (const { clash, meta, ...problem } of planned.errors) {
+          const error: RegistrationError = { entryIndex, containerIndex, ...problem, ...meta }
           errors.push(clash ? markStoredDataClash(error) : error)
         }
       } else {
@@ -232,7 +249,21 @@ export async function planRegistration(
 }
 
 /** `clash` marks a problem with stored data (an occupied position, a barcode in use), not with the input alone. */
-type ContainerProblem = { field: string; message: string; clash?: true }
+type ContainerProblem = { field: string; message: string; clash?: true; meta?: RegistrationErrorMeta }
+
+function missingFieldColumn(input: RegistrationContainer, field: ContainerWriteField): BulkImportColumnName {
+  if (field === 'barcode') return 'barcode'
+  if (field === 'position') return 'position'
+  if (field === 'sublabel') return 'sublabel'
+  if (input.containerType === 'paper') {
+    const col = input.collection
+    if (!col || (col.id == null && (!col.parent || (col.parent.id == null && !col.parent.name?.trim())))) {
+      return getBulkImportCollectionNameColumn(col?.parent?.type === 'bag' ? 'bag' : 'box')
+    }
+    return getBulkImportCollectionNameColumn('sheet')
+  }
+  return getBulkImportCollectionNameColumn(GRID_COLLECTION_OF[input.containerType])
+}
 
 async function planContainer(
   database: Database,
@@ -246,12 +277,26 @@ async function planContainer(
 
   const fields = validateContainerWriteFields(input)
   if (!fields.valid) {
-    return { errors: [{ field: fields.field, message: fields.error }] }
+    return {
+      errors: [
+        {
+          field: fields.field,
+          message: fields.error,
+          meta: { kind: 'missing_required_value', column: missingFieldColumn(input, fields.field) },
+        },
+      ],
+    }
   }
 
   if (specimenTypeId !== null) {
     const allowed = await validateContainerTypeForSpecimenType(database, specimenTypeId, containerType)
-    if (!allowed.valid) problems.push({ field: 'containerType', message: allowed.error ?? 'Container type not allowed' })
+    if (!allowed.valid) {
+      problems.push({
+        field: 'containerType',
+        message: allowed.error ?? 'Container type not allowed',
+        meta: { kind: 'disallowed_container_type', value: containerType },
+      })
+    }
   }
 
   let unitId = input.unitId ?? null
@@ -260,7 +305,24 @@ async function planContainer(
   try {
     unitId ??= await getDefaultUnit(database, containerType)
     const unitAllowed = await validateUnitForContainerType(database, containerType, unitId)
-    if (!unitAllowed.valid) problems.push({ field: 'unitId', message: unitAllowed.error ?? 'Unit not allowed' })
+    if (!unitAllowed.valid) {
+      const unitRecord = database.select({ symbol: unit.symbol }).from(unit).where(eq(unit.id, unitId)).get()
+      problems.push({
+        field: 'unitId',
+        message: unitAllowed.error ?? 'Unit not allowed',
+        meta: unitRecord
+          ? {
+              kind: 'disallowed_unit',
+              value: unitRecord.symbol,
+              suggestionSource: { type: 'unit', containerType },
+            }
+          : {
+              kind: 'unknown_unit',
+              value: String(unitId),
+              suggestionSource: { type: 'unit', containerType },
+            },
+      })
+    }
     totalQuantity = input.totalQuantity ?? (await getDefaultTotalQuantity(database, containerType))
     remainingQuantity =
       input.remainingQuantity ?? input.totalQuantity ?? (await getDefaultRemainingQuantity(database, containerType))
@@ -268,11 +330,25 @@ async function planContainer(
     if (quantityError) {
       // The rule checks the total first, so an error is about the total when the total is out of bounds.
       const totalOutOfBounds = !Number.isFinite(totalQuantity) || totalQuantity < 0
-      problems.push({ field: totalOutOfBounds ? 'totalQuantity' : 'remainingQuantity', message: quantityError })
+      problems.push({
+        field: totalOutOfBounds ? 'totalQuantity' : 'remainingQuantity',
+        message: quantityError,
+        meta: {
+          kind: 'invalid_quantity',
+          value: String(totalOutOfBounds ? totalQuantity : remainingQuantity),
+        },
+      })
     }
   } catch (error) {
     if (error instanceof ContainerDefaultsNotConfiguredError) {
-      problems.push({ field: 'unitId', message: error.message })
+      problems.push({
+        field: 'unitId',
+        message: error.message,
+        meta: {
+          kind: 'unknown_unit',
+          suggestionSource: { type: 'unit', containerType },
+        },
+      })
     } else {
       throw error
     }
@@ -285,9 +361,17 @@ async function planContainer(
     // validateContainerWriteFields guarantees a collection.
     const resolved: Resolution = input.collection
       ? await planner.resolveSheet(input.collection)
-      : { error: 'Collection is required for paper containers' }
+      : {
+          error: 'Collection is required for paper containers',
+          meta: { kind: 'missing_required_value', column: getBulkImportCollectionNameColumn('box') },
+        }
     if ('error' in resolved) {
-      problems.push({ field: 'collection', message: resolved.error, ...(resolved.clash && { clash: true as const }) })
+      problems.push({
+        field: 'collection',
+        message: resolved.error,
+        ...(resolved.clash && { clash: true as const }),
+        ...(resolved.meta && { meta: resolved.meta }),
+      })
     } else {
       collection = resolved.target
       const sublabel = input.sublabel?.trim()
@@ -298,10 +382,21 @@ async function planContainer(
             .from(paper)
             .where(and(eq(paper.sheetId, collection.existingId), eq(paper.sublabel, sublabel)))
             .get()
-          if (taken) problems.push({ field: 'sublabel', message: `Sublabel '${sublabel}' is already used on this sheet.`, clash: true })
+          if (taken) {
+            problems.push({
+              field: 'sublabel',
+              message: `Sublabel '${sublabel}' is already used on this sheet.`,
+              clash: true,
+              meta: { kind: 'sublabel_in_use', column: 'sublabel', value: sublabel },
+            })
+          }
         }
         if (!claims.take({ kind: 'sublabel', sheet: collection, sublabel })) {
-          problems.push({ field: 'sublabel', message: `Sublabel '${sublabel}' is used more than once on this sheet in ${claims.inputName}.` })
+          problems.push({
+            field: 'sublabel',
+            message: `Sublabel '${sublabel}' is used more than once on this sheet in ${claims.inputName}.`,
+            meta: { kind: 'duplicate_sublabel', column: 'sublabel', value: sublabel },
+          })
         }
       }
     }
@@ -309,14 +404,28 @@ async function planContainer(
     const gridType = GRID_COLLECTION_OF[input.containerType]
     const resolved: Resolution = input.collection
       ? await planner.resolveGrid(gridType, input.collection)
-      : { error: 'Collection name or barcode is required' }
+      : {
+          error: 'Collection name or barcode is required',
+          meta: { kind: 'missing_required_value', column: getBulkImportCollectionNameColumn(gridType) },
+        }
     if ('error' in resolved) {
-      problems.push({ field: 'collection', message: resolved.error, ...(resolved.clash && { clash: true as const }) })
+      problems.push({
+        field: 'collection',
+        message: resolved.error,
+        ...(resolved.clash && { clash: true as const }),
+        ...(resolved.meta && { meta: resolved.meta }),
+      })
     } else {
       collection = resolved.target
       const rawPosition = input.collection?.position?.trim()
       const parsed = rawPosition ? parseGridPosition(rawPosition, gridType) : null
-      if (parsed && !parsed.ok) problems.push({ field: 'position', message: parsed.error })
+      if (parsed && !parsed.ok) {
+        problems.push({
+          field: 'position',
+          message: parsed.error,
+          meta: { kind: 'invalid_position', column: 'position', value: rawPosition },
+        })
+      }
       position = parsed?.ok ? parsed.position : null
       if (position) {
         if ('existingId' in collection) {
@@ -326,13 +435,19 @@ async function planContainer(
             position,
           })
           if (occupancy.occupied) {
-            problems.push({ field: 'position', message: occupiedGridPositionMessage(position, gridType), clash: true })
+            problems.push({
+              field: 'position',
+              message: occupiedGridPositionMessage(position, gridType),
+              clash: true,
+              meta: { kind: 'position_occupied', column: 'position', value: rawPosition ?? position },
+            })
           }
         }
         if (!claims.take({ kind: 'position', gridType, collection, position })) {
           problems.push({
             field: 'position',
             message: `Position ${position} in this plate/box is used more than once in ${claims.inputName}. Each position can only be used once.`,
+            meta: { kind: 'duplicate_position', column: 'position', value: rawPosition ?? position },
           })
         }
       }
@@ -348,12 +463,14 @@ async function planContainer(
           field: 'barcode',
           message: `Barcode '${barcode}' already exists${asVariant}. Use a different barcode.`,
           clash: true,
+          meta: { kind: 'barcode_in_use', column: 'barcode', value: barcode },
         })
       }
       if (!claims.take({ kind: 'barcode', barcode })) {
         problems.push({
           field: 'barcode',
           message: `Barcode '${barcode}' is used more than once in ${claims.inputName}. Each barcode must be unique.`,
+          meta: { kind: 'duplicate_barcode', column: 'barcode', value: barcode },
         })
       }
     }
