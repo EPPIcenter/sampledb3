@@ -7,8 +7,7 @@ import {
   bag,
   location,
 } from '../db/schema'
-import { eq, and } from 'drizzle-orm'
-import { sql } from 'drizzle-orm'
+import { eq, and, inArray, sql } from 'drizzle-orm'
 import {
   resolveCollectionByName,
   resolveCollectionByBarcode,
@@ -16,6 +15,7 @@ import {
 } from './collections/collection-resolve'
 import { utcNow } from './datetime'
 import { formatLocationPath } from './container-enrichment'
+import { recordActivity, type ActivityEntityType, type ActivityTarget, type CollectionRef } from './activity'
 
 export type MoveableCollectionType = 'micronix_plate' | 'cryovial_box' | 'box' | 'bag'
 
@@ -567,6 +567,106 @@ export async function executeCollectionMoves(
           break
       }
     }
+
+    const sourceLocationIds = new Set<number>()
+    const sourceLocationPaths = new Set<string | null>()
+    const targetLocationIds = new Set<number>()
+    const collectionTypes = new Set<MoveableCollectionType>()
+
+    for (const { collectionInfo, targetLocationId } of validMoves) {
+      collectionTypes.add(collectionInfo.collectionType)
+      if (collectionInfo.currentLocationId !== null) {
+        sourceLocationIds.add(collectionInfo.currentLocationId)
+      }
+      sourceLocationPaths.add(collectionInfo.currentLocationPath)
+      targetLocationIds.add(targetLocationId)
+    }
+
+    const targetLocationPathById = new Map<number, string | null>()
+    if (targetLocationIds.size > 0) {
+      const targetLocRows = tx
+        .select()
+        .from(location)
+        .where(inArray(location.id, [...targetLocationIds]))
+        .all()
+      for (const loc of targetLocRows) {
+        targetLocationPathById.set(loc.id, formatLocationPath(loc) ?? null)
+      }
+    }
+
+    const MAX_SUMMARY_COLLECTIONS = 25
+    const collectionsSummary: CollectionRef[] = validMoves
+      .slice(0, MAX_SUMMARY_COLLECTIONS)
+      .map(({ collectionInfo }) => ({
+        type: collectionInfo.collectionType,
+        id: collectionInfo.collectionId,
+        name: collectionInfo.name,
+      }))
+
+    const singleSourcePath =
+      sourceLocationPaths.size === 1 ? [...sourceLocationPaths][0] : undefined
+    const singleTargetId =
+      targetLocationIds.size === 1 ? [...targetLocationIds][0] : undefined
+    const singleTargetPath =
+      singleTargetId !== undefined ? (targetLocationPathById.get(singleTargetId) ?? null) : undefined
+
+    const collectionTypeSummary =
+      collectionTypes.size === 1 ? [...collectionTypes][0] : 'mixed'
+
+    let targetType: ActivityEntityType | null = null
+    let targetId: number | null = null
+    let targetLabel: string | null = null
+    if (validMoves.length === 1) {
+      const only = validMoves[0]!.collectionInfo
+      targetType = only.collectionType
+      targetId = only.collectionId
+      targetLabel = only.name
+    } else if (singleTargetId !== undefined) {
+      targetType = 'location'
+      targetId = singleTargetId
+      targetLabel = singleTargetPath ?? null
+    }
+
+    const targets: ActivityTarget[] = [
+      ...validMoves.map(
+        ({ collectionInfo }): ActivityTarget => ({
+          entityType: collectionInfo.collectionType,
+          entityId: collectionInfo.collectionId,
+          relation: 'moved',
+        }),
+      ),
+      ...[...sourceLocationIds].map(
+        (id): ActivityTarget => ({
+          entityType: 'location',
+          entityId: id,
+          relation: 'source_location',
+        }),
+      ),
+      ...[...targetLocationIds].map(
+        (id): ActivityTarget => ({
+          entityType: 'location',
+          entityId: id,
+          relation: 'target_location',
+        }),
+      ),
+    ]
+
+    await recordActivity(tx, {
+      action: 'collection.moved',
+      outcome: errors.length === 0 ? 'succeeded' : 'partial',
+      targetType,
+      targetId,
+      targetLabel,
+      summary: {
+        collectionType: collectionTypeSummary,
+        movedCount: validMoves.length,
+        ...(errors.length > 0 ? { errorCount: errors.length } : {}),
+        ...(singleSourcePath !== undefined ? { fromLocationPath: singleSourcePath } : {}),
+        ...(singleTargetPath !== undefined ? { toLocationPath: singleTargetPath } : {}),
+        ...(collectionsSummary.length > 0 ? { collections: collectionsSummary } : {}),
+      },
+      targets,
+    })
   })
 
   return {
