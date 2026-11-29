@@ -72,6 +72,8 @@ export const ACTIVITY_ACTION_REGISTRY = {
     summarySchema: z
       .object({
         studyShortCode: z.string().min(1).optional(),
+        studyShortCodes: z.array(z.string().min(1)).optional(),
+        containerType: z.string().min(1).optional(),
         specimensCreated: nonNegInt,
         specimensReused: nonNegInt.optional(),
         containersCreated: nonNegInt,
@@ -85,9 +87,26 @@ export const ACTIVITY_ACTION_REGISTRY = {
     summarySchema: z
       .object({
         studyShortCode: z.string().min(1).optional(),
+        studyShortCodes: z.array(z.string().min(1)).optional(),
         subjectsCreated: nonNegInt,
         subjectsSkipped: nonNegInt.optional(),
         fileName: z.string().min(1).optional(),
+      })
+      .strict(),
+  },
+  'import.subjects_with_specimens': {
+    category: 'import',
+    summarySchema: z
+      .object({
+        studyShortCode: z.string().min(1).optional(),
+        studyShortCodes: z.array(z.string().min(1)).optional(),
+        containerType: z.string().min(1).optional(),
+        subjectsCreated: nonNegInt,
+        subjectsReused: nonNegInt.optional(),
+        specimensCreated: nonNegInt,
+        specimensReused: nonNegInt.optional(),
+        containersCreated: nonNegInt,
+        collectionsCreated: z.array(collectionRefSchema).optional(),
       })
       .strict(),
   },
@@ -120,7 +139,7 @@ export const ACTIVITY_ACTION_REGISTRY = {
     category: 'move',
     summarySchema: z
       .object({
-        collectionType: z.enum(['micronix_plate', 'cryovial_box']),
+        collectionType: z.enum(['micronix_plate', 'cryovial_box', 'sheet']),
         atomicMode: z.enum(['all_or_nothing', 'best_effort']).optional(),
         movedCount: nonNegInt,
         errorCount: nonNegInt.optional(),

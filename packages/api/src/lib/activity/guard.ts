@@ -217,28 +217,16 @@ export const ACTIVITY_GUARD_EXCEPTIONS: readonly ActivityGuardException[] = [
  * Brand-new write routes must NEVER be added here; they must record an Activity event.
  */
 export const DEFERRED_ACTIVITY_ROUTES: readonly DeferredActivityRoute[] = [
-  // --- #170: Import, move, and Location events ---
-  { method: 'POST', path: '/api/imports/bulk-combined' },
+  // --- #172: Data edits, deletes, reference data, and redaction ---
   { method: 'POST', path: '/api/imports/derivations-csv' },
-  { method: 'POST', path: '/api/specimens/bulk' },
-  { method: 'POST', path: '/api/subjects/bulk' },
-  { method: 'POST', path: '/api/subjects/with-specimens' },
-  { method: 'POST', path: '/api/collections/containers/move' },
-  { method: 'POST', path: '/api/collections/move' },
-  { method: 'POST', path: '/api/collections/sheets/move' },
-  { method: 'POST', path: '/api/locations' },
   { method: 'PUT', path: '/api/locations/:id' },
   { method: 'DELETE', path: '/api/locations/:id' },
-
-  // --- #172: Data edits, deletes, reference data, and redaction ---
   { method: 'POST', path: '/api/studies' },
   { method: 'PUT', path: '/api/studies/:id' },
   { method: 'DELETE', path: '/api/studies/:id' },
   { method: 'POST', path: '/api/subjects' },
   { method: 'PUT', path: '/api/subjects/:id' },
   { method: 'POST', path: '/api/subjects/:targetId/merge' },
-  { method: 'POST', path: '/api/specimens' },
-  { method: 'POST', path: '/api/specimens/:id/containers' },
   { method: 'PATCH', path: '/api/containers/:id' },
   { method: 'POST', path: '/api/containers/:id/tags' },
   { method: 'DELETE', path: '/api/containers/:id/tags/:tagId' },
@@ -308,13 +296,9 @@ export const MCP_WRITE_TOOL_EXCEPTIONS: readonly McpWriteToolException[] = [
 
 /**
  * Temporary rollout list of existing MCP `write` tools not yet wired to `recordActivity`.
- * Grouped by ticket; #170 removes both entries and #174 deletes the list.
+ * All #170 MCP write tools (`import`, `create_location`) are wired; #174 deletes this list.
  */
-export const DEFERRED_ACTIVITY_MCP_TOOLS: readonly string[] = [
-  // --- #170: Import, move, and Location events ---
-  'import',
-  'create_location',
-] as const
+export const DEFERRED_ACTIVITY_MCP_TOOLS: readonly string[] = [] as const
 
 function normalizeRoutePath(routePath: string): string {
   if (routePath.length > 1 && routePath.endsWith('/')) {

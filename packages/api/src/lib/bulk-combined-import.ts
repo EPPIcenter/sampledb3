@@ -14,7 +14,7 @@ import {
   unit,
   type specimen,
 } from '../db/schema'
-import { and, eq } from 'drizzle-orm'
+import { and, eq, inArray } from 'drizzle-orm'
 import {
   BULK_IMPORT_BASE_TEMPLATE_COLUMNS,
   BULK_IMPORT_NEW_SUBJECTS_CAP,
@@ -40,6 +40,7 @@ import {
 import { DEFAULT_CLOSEST_MATCHES_LIMIT, findClosestMatches } from './closest-matches'
 import { ConflictError, sqliteConstraintConflict, ValidationError } from './error-handler'
 import { withRolledBackTransaction, withWriteTransaction } from '../db/write-transaction'
+import { withActivityScope, type ActivityEntityType, type CollectionRef } from './activity'
 import {
   RefusedWithErrors,
   registerSpecimens,
@@ -168,6 +169,7 @@ export function resolveSubjectStudyShortCode(
 interface RegisterSubjectsBatchResult {
   results: OneSubjectResult[]
   collectionsCreated: BulkCombinedCreatedCollection[]
+  createdCollectionRefs: CreatedCollection[]
 }
 
 function resolveCreatedCollectionsWithPaths(
@@ -460,7 +462,11 @@ async function registerSubjects(
 
   let registration: RegistrationResult | null = null
   try {
-    registration = await registerSpecimens(database, entries, { userId, inputName })
+    registration = await registerSpecimens(database, entries, {
+      userId,
+      inputName,
+      skipSubjectTargets: true,
+    })
   } catch (error) {
     if (!(error instanceof SpecimenRegistrationError)) throw error
     const mapped = error.errors
@@ -530,7 +536,7 @@ async function registerSubjects(
   if (results.length === 1) {
     results[0].summary.collectionsCreated = collectionsCreated
   }
-  return { results, collectionsCreated }
+  return { results, collectionsCreated, createdCollectionRefs: registration.collectionsCreated }
 }
 
 function summarizeBatches(
@@ -582,20 +588,116 @@ function buildValidateSummary(
   }
 }
 
+const MAX_SUMMARY_COLLECTIONS = 25
+
+function inferImportContainerType(
+  subjects: readonly BulkCombinedSubjectInput[],
+  explicit?: string,
+): string {
+  if (explicit) return explicit
+  const types = new Set<string>()
+  for (const subj of subjects) {
+    for (const spec of subj.specimens) {
+      if (spec.container?.containerType) {
+        types.add(spec.container.containerType)
+      }
+    }
+  }
+  if (types.size === 0) return 'none'
+  if (types.size === 1) return [...types][0]!
+  return 'mixed'
+}
+
+function deduplicateCollectionRefs(collections: readonly CreatedCollection[]): CollectionRef[] {
+  const seen = new Set<string>()
+  const out: CollectionRef[] = []
+  for (const col of collections) {
+    const key = `${col.type}:${col.id}`
+    if (seen.has(key)) continue
+    seen.add(key)
+    out.push({ type: col.type, id: col.id, name: col.name })
+    if (out.length >= MAX_SUMMARY_COLLECTIONS) break
+  }
+  return out
+}
+
+function loadCommittedStudies(
+  database: Database,
+  results: readonly OneSubjectResult[],
+): Map<number, string> {
+  const studyIds = [...new Set(results.map((r) => r.subject.studyId))]
+  const map = new Map<number, string>()
+  if (studyIds.length === 0) return map
+  const rows = database
+    .select({ id: studyTable.id, shortCode: studyTable.shortCode })
+    .from(studyTable)
+    .where(inArray(studyTable.id, studyIds))
+    .all()
+  for (const row of rows) {
+    map.set(row.id, row.shortCode)
+  }
+  return map
+}
+
 export async function runOneSubjectWithSpecimens(
   database: Database,
   payload: WithSpecimensPayload,
   userId: number | undefined
 ): Promise<OneSubjectResult> {
   try {
-    const [result] = await withWriteTransaction(database, async (tx) => {
-      const { results } = await registerSubjects(tx, payload.studyShortCode, [{ subjectName: payload.subjectName, specimens: payload.specimens }], userId)
-      // Throwing here rolls the transaction back, so the specimens aren't added to the existing subject.
-      if (payload.newSubjectOnly && !results[0].subjectCreated) {
-        throw new ConflictError(`Subject name '${payload.subjectName.trim()}' already exists in this study`)
-      }
-      return results
-    })
+    const [result] = await withWriteTransaction(database, (tx) =>
+      withActivityScope(tx, { action: 'import.subjects_with_specimens' }, async (scope) => {
+        const subjectInput: BulkCombinedSubjectInput = {
+          subjectName: payload.subjectName,
+          specimens: payload.specimens,
+        }
+        const { results, createdCollectionRefs } = await registerSubjects(
+          tx,
+          payload.studyShortCode,
+          [subjectInput],
+          userId,
+        )
+        const one = results[0]!
+        // Throwing here rolls the transaction back, so the specimens aren't added to the existing subject.
+        if (payload.newSubjectOnly && !one.subjectCreated) {
+          throw new ConflictError(`Subject name '${payload.subjectName.trim()}' already exists in this study`)
+        }
+
+        scope.addTarget({
+          entityType: 'subject',
+          entityId: one.subject.id,
+          relation: one.subjectCreated ? 'created' : 'subject',
+        })
+        scope.addTarget({
+          entityType: 'study',
+          entityId: one.subject.studyId,
+          relation: 'study',
+        })
+
+        const studyMap = loadCommittedStudies(tx, results)
+        const canonicalShortCode = studyMap.get(one.subject.studyId) ?? payload.studyShortCode
+        const collectionsCreated = deduplicateCollectionRefs(createdCollectionRefs)
+
+        scope.setTarget({
+          targetType: 'subject',
+          targetId: one.subject.id,
+          targetLabel: one.subject.name,
+        })
+        scope.setSummary({
+          studyShortCode: canonicalShortCode,
+          studyShortCodes: [canonicalShortCode],
+          containerType: inferImportContainerType([subjectInput]),
+          subjectsCreated: one.subjectCreated ? 1 : 0,
+          subjectsReused: one.subjectCreated ? 0 : 1,
+          specimensCreated: one.summary.specimensCreated,
+          specimensReused: one.summary.specimensReused,
+          containersCreated: one.summary.containersCreated,
+          ...(collectionsCreated.length > 0 ? { collectionsCreated } : {}),
+        })
+
+        return results
+      }),
+    )
     return result
   } catch (error) {
     if (!(error instanceof BulkCombinedRejected)) throw error
@@ -612,7 +714,15 @@ export interface BulkCombinedPayload {
   /** Default study for subjects that do not set their own studyShortCode. */
   studyShortCode?: string
   atomicMode: 'full_file' | 'per_subject'
+  /** Optional uploaded CSV file name for Activity event summaries. */
+  fileName?: string
   subjects: BulkCombinedSubjectInput[]
+}
+
+export interface BulkCombinedImportOptions {
+  fileName?: string
+  transferId?: string
+  containerType?: string
 }
 
 export interface BulkCombinedResult {
@@ -621,37 +731,151 @@ export interface BulkCombinedResult {
   errors?: Array<{ index: number; error: string }>
 }
 
+function finalizeBulkCombinedActivityScope(
+  database: Database,
+  scope: Parameters<Parameters<typeof withActivityScope>[2]>[0],
+  params: {
+    payload: BulkCombinedPayload
+    options?: BulkCombinedImportOptions
+    results: OneSubjectResult[]
+    summary: BulkCombinedSummary
+    createdCollectionRefs: CreatedCollection[]
+    failedSubjectsCount: number
+  },
+): void {
+  const { payload, options, results, summary, createdCollectionRefs, failedSubjectsCount } = params
+  const studyMap = loadCommittedStudies(database, results)
+  const studyShortCodes = [...studyMap.values()].sort((a, b) => a.localeCompare(b))
+  const fileName = (options?.fileName ?? payload.fileName)?.trim() || undefined
+  const transferId = options?.transferId?.trim() || undefined
+  const containerType = inferImportContainerType(payload.subjects, options?.containerType)
+  const collectionsCreated = deduplicateCollectionRefs(createdCollectionRefs)
+
+  let targetType: ActivityEntityType | null = null
+  let targetId: number | null = null
+  let targetLabel: string | null = fileName ?? null
+
+  if (studyMap.size === 1) {
+    const [onlyStudyId, onlyShortCode] = [...studyMap.entries()][0]!
+    targetType = 'study'
+    targetId = onlyStudyId
+    targetLabel = onlyShortCode
+  } else if (studyMap.size > 1) {
+    targetLabel = fileName ?? studyShortCodes.join(', ')
+  } else if (!targetLabel && payload.studyShortCode) {
+    targetLabel = payload.studyShortCode
+  }
+
+  scope.setOutcome(
+    failedSubjectsCount === 0 ? 'succeeded' : results.length > 0 ? 'partial' : 'failed',
+  )
+  scope.setTarget({ targetType, targetId, targetLabel })
+  scope.setSummary({
+    atomicMode: payload.atomicMode,
+    containerType,
+    ...(studyShortCodes.length > 0 ? { studyShortCodes } : {}),
+    subjectsCreated: summary.subjectsCreated,
+    subjectsReused: summary.subjectsUpdated,
+    subjectsUpdated: summary.subjectsUpdated,
+    specimensCreated: summary.specimensCreated,
+    specimensReused: summary.specimensReused,
+    containersCreated: summary.containersCreated,
+    ...(collectionsCreated.length > 0 ? { collectionsCreated } : {}),
+    ...(failedSubjectsCount > 0 ? { failedSubjectsCount } : {}),
+    ...(fileName !== undefined ? { fileName } : {}),
+    ...(transferId !== undefined ? { transferId } : {}),
+  })
+}
+
 export async function runBulkCombinedImport(
   database: Database,
   payload: BulkCombinedPayload,
-  userId: number | undefined
+  userId: number | undefined,
+  options?: BulkCombinedImportOptions,
 ): Promise<BulkCombinedResult> {
   const { studyShortCode, atomicMode, subjects } = payload
 
   if (atomicMode === 'per_subject') {
-    const results: OneSubjectResult[] = []
-    const collectionsCreated: BulkCombinedCreatedCollection[] = []
-    const errors: Array<{ index: number; error: string }> = []
-    for (let i = 0; i < subjects.length; i++) {
-      try {
-        const batch = await withWriteTransaction(database, (tx) => registerSubjects(tx, studyShortCode, [subjects[i]], userId, CSV_INPUT_NAME))
-        results.push(...batch.results)
-        collectionsCreated.push(...batch.collectionsCreated)
-      } catch (error) {
-        if (!(error instanceof BulkCombinedRejected)) throw error
-        errors.push({ index: i, error: `Subject '${subjects[i].subjectName}': ${error.errors.map((e) => e.message).join('; ')}` })
+    return withActivityScope(database, { action: 'import.bulk_combined' }, async (scope) => {
+      const results: OneSubjectResult[] = []
+      const collectionsCreated: BulkCombinedCreatedCollection[] = []
+      const createdCollectionRefs: CreatedCollection[] = []
+      const errors: Array<{ index: number; error: string }> = []
+
+      for (let i = 0; i < subjects.length; i++) {
+        try {
+          const batch = await scope.runAtomicStep(() =>
+            withWriteTransaction(database, (tx) =>
+              registerSubjects(tx, studyShortCode, [subjects[i]], userId, CSV_INPUT_NAME),
+            ),
+          )
+          results.push(...batch.results)
+          collectionsCreated.push(...batch.collectionsCreated)
+          createdCollectionRefs.push(...batch.createdCollectionRefs)
+          for (const r of batch.results) {
+            scope.addTarget({
+              entityType: 'subject',
+              entityId: r.subject.id,
+              relation: r.subjectCreated ? 'created' : 'subject',
+            })
+            scope.addTarget({
+              entityType: 'study',
+              entityId: r.subject.studyId,
+              relation: 'study',
+            })
+          }
+        } catch (error) {
+          if (!(error instanceof BulkCombinedRejected)) throw error
+          errors.push({ index: i, error: `Subject '${subjects[i].subjectName}': ${error.errors.map((e) => e.message).join('; ')}` })
+        }
       }
-    }
-    return {
-      summary: summarizeBatches(results, collectionsCreated),
-      results,
-      errors: errors.length > 0 ? errors : undefined,
-    }
+
+      const summary = summarizeBatches(results, collectionsCreated)
+      finalizeBulkCombinedActivityScope(database, scope, {
+        payload,
+        options,
+        results,
+        summary,
+        createdCollectionRefs,
+        failedSubjectsCount: errors.length,
+      })
+
+      return {
+        summary,
+        results,
+        errors: errors.length > 0 ? errors : undefined,
+      }
+    })
   }
 
   try {
-    const batch = await withWriteTransaction(database, (tx) => registerSubjects(tx, studyShortCode, subjects, userId, CSV_INPUT_NAME))
-    return { summary: summarizeBatches(batch.results, batch.collectionsCreated), results: batch.results }
+    return await withWriteTransaction(database, (tx) =>
+      withActivityScope(tx, { action: 'import.bulk_combined' }, async (scope) => {
+        const batch = await registerSubjects(tx, studyShortCode, subjects, userId, CSV_INPUT_NAME)
+        for (const r of batch.results) {
+          scope.addTarget({
+            entityType: 'subject',
+            entityId: r.subject.id,
+            relation: r.subjectCreated ? 'created' : 'subject',
+          })
+          scope.addTarget({
+            entityType: 'study',
+            entityId: r.subject.studyId,
+            relation: 'study',
+          })
+        }
+        const summary = summarizeBatches(batch.results, batch.collectionsCreated)
+        finalizeBulkCombinedActivityScope(tx, scope, {
+          payload,
+          options,
+          results: batch.results,
+          summary,
+          createdCollectionRefs: batch.createdCollectionRefs,
+          failedSubjectsCount: 0,
+        })
+        return { summary, results: batch.results }
+      }),
+    )
   } catch (error) {
     if (!(error instanceof BulkCombinedRejected)) throw error
     const first = error.errors.at(0)
@@ -735,12 +959,13 @@ export async function executeBulkCombinedImport(
   database: Database,
   rawBody: unknown,
   userId: number | undefined,
+  options?: BulkCombinedImportOptions,
 ): Promise<BulkCombinedResult> {
   const data = bulkCombinedRequestSchema.parse(rawBody)
   if (data.subjects.length === 0) {
     throw new ValidationError('No subjects provided')
   }
-  return runBulkCombinedImport(database, data, userId)
+  return runBulkCombinedImport(database, data, userId, options)
 }
 
 /** HTTP response shape for POST /subjects/with-specimens */

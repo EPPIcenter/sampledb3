@@ -29,6 +29,7 @@ export type CreateContainerResult = { success: boolean; containerId?: number; er
 export type CreateContainerForSpecimenOptions = {
   userId?: number
   quantity?: ContainerQuantity
+  newlyCreatedSpecimen?: boolean
 }
 
 /**
@@ -48,7 +49,7 @@ export async function createContainerForSpecimen(
     const result = await registerSpecimens(
       database as Database,
       [{ specimenId, containers: [{ ...data, ...opts.quantity }] }],
-      { userId: opts.userId }
+      { userId: opts.userId, newlyCreatedSpecimen: opts.newlyCreatedSpecimen }
     )
     return { success: true, containerId: result.entries[0]?.containerIds[0] }
   } catch (error) {

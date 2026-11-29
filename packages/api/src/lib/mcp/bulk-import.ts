@@ -1009,6 +1009,12 @@ export async function executeStagedImport(
     now,
   }
 
+  const importActivityOptions = {
+    fileName: transfer.fileName,
+    transferId: transfer.id,
+    containerType: stagedMeta.containerType,
+  }
+
   let result: Awaited<ReturnType<typeof executeBulkCombinedImport>>
   let storageKey: string
 
@@ -1018,7 +1024,12 @@ export async function executeStagedImport(
       if (claim.status !== 'claimed') {
         throwClaimFailure(claim.status)
       }
-      const importResult = await executeBulkCombinedImport(tx, mapped.importRequest, ctx.user.id)
+      const importResult = await executeBulkCombinedImport(
+        tx,
+        mapped.importRequest,
+        ctx.user.id,
+        importActivityOptions,
+      )
       return { importResult, storageKey: claim.storageKey }
     })
     result = committed.importResult
@@ -1029,7 +1040,12 @@ export async function executeStagedImport(
       throwClaimFailure(claim.status)
     }
     storageKey = claim.storageKey
-    result = await executeBulkCombinedImport(ctx.db, mapped.importRequest, ctx.user.id)
+    result = await executeBulkCombinedImport(
+      ctx.db,
+      mapped.importRequest,
+      ctx.user.id,
+      importActivityOptions,
+    )
   }
 
   const fileDeleted = await deleteStagedTransferFile(ctx.stagingDir, storageKey)

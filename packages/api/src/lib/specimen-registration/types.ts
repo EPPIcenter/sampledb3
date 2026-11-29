@@ -41,6 +41,16 @@ export type RegistrationOptions = {
    * for a CSV import. Defaults to 'this request'.
    */
   inputName?: string
+  /**
+   * Internal flag used by outer import scopes (e.g. bulk combined import) that emit their own
+   * created/reused Subject target links so newly created Subjects are not linked twice.
+   */
+  skipSubjectTargets?: boolean
+  /**
+   * Internal flag used by `POST /specimens` when registering a container for a Specimen that
+   * was just inserted in the same outer `withActivityScope`.
+   */
+  newlyCreatedSpecimen?: boolean
 }
 
 /** Keyed to the input: entries[entryIndex].containers[containerIndex]. */

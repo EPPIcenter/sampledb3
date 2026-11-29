@@ -1,11 +1,28 @@
 import { and, eq, isNull, sql } from 'drizzle-orm'
 import type { Database } from '../db/client'
-import { location, type Location } from '../db/schema'
+import { location, storageType, type Location } from '../db/schema'
 import { withWriteTransaction } from '../db/write-transaction'
+import {
+  exemptCurrentRequestFromActivityGuard,
+  recordActivity,
+  withActivityScope,
+  type ActivityTarget,
+} from './activity'
 import { utcNow } from './datetime'
 import { ValidationError } from './error-handler'
 import { insertedRow } from './inserted-row'
 import { computeLocationPath, MAX_LOCATION_PATH_DEPTH } from './locations/location-path'
+
+function lookupStorageTypeName(database: Database, storageTypeId: string | null): string | undefined {
+  if (!storageTypeId) return undefined
+  const numericId = Number.parseInt(storageTypeId, 10)
+  if (Number.isNaN(numericId)) return undefined
+  return database
+    .select({ name: storageType.name })
+    .from(storageType)
+    .where(eq(storageType.id, numericId))
+    .get()?.name
+}
 
 export interface CreateLocationInput {
   parentId?: number | null
@@ -47,65 +64,96 @@ export async function createLocation(
     )
   }
 
-  if (parentId !== null) {
-    let currentParentId: number | null = parentId
-    let ancestorDepth = 0
-    while (currentParentId !== null) {
-      const parent = await database
-        .select({ id: location.id, parentId: location.parentId })
-        .from(location)
-        .where(eq(location.id, currentParentId))
-        .get()
-      if (!parent) {
-        if (ancestorDepth === 0) {
-          throw new ValidationError('Parent location not found')
+  return withWriteTransaction(database, async (tx) => {
+    let parentPath: string | undefined
+    if (parentId !== null) {
+      let currentParentId: number | null = parentId
+      let ancestorDepth = 0
+      while (currentParentId !== null) {
+        const parent = await tx
+          .select({ id: location.id, parentId: location.parentId, name: location.name, path: location.path })
+          .from(location)
+          .where(eq(location.id, currentParentId))
+          .get()
+        if (!parent) {
+          if (ancestorDepth === 0) {
+            throw new ValidationError('Parent location not found')
+          }
+          break
         }
-        break
+        if (ancestorDepth === 0) {
+          parentPath = parent.path ?? parent.name
+        }
+        ancestorDepth += 1
+        if (ancestorDepth >= MAX_LOCATION_PATH_DEPTH) {
+          throw new ValidationError(
+            `Location path cannot exceed ${MAX_LOCATION_PATH_DEPTH} levels`,
+          )
+        }
+        currentParentId = parent.parentId
       }
-      ancestorDepth += 1
-      if (ancestorDepth >= MAX_LOCATION_PATH_DEPTH) {
-        throw new ValidationError(
-          `Location path cannot exceed ${MAX_LOCATION_PATH_DEPTH} levels`,
-        )
-      }
-      currentParentId = parent.parentId
     }
-  }
 
-  const existing = await database
-    .select({ id: location.id })
-    .from(location)
-    .where(
-      and(
-        eq(location.name, input.name),
-        parentId === null ? isNull(location.parentId) : eq(location.parentId, parentId),
-      ),
-    )
-    .get()
+    const existing = await tx
+      .select({ id: location.id })
+      .from(location)
+      .where(
+        and(
+          eq(location.name, input.name),
+          parentId === null ? isNull(location.parentId) : eq(location.parentId, parentId),
+        ),
+      )
+      .get()
 
-  if (existing) {
-    throw new ValidationError('Location with this name already exists under the same parent')
-  }
+    if (existing) {
+      throw new ValidationError('Location with this name already exists under the same parent')
+    }
 
-  const path = await computeLocationPath(database, parentId, input.name)
-  const now = utcNow()
-  const result = await database
-    .insert(location)
-    .values({
-      parentId,
-      name: input.name,
-      storageTypeId: parentId === null ? normalizedStorageTypeId : null,
-      description: input.description ?? null,
-      canContainCollections: input.canContainCollections ?? false,
-      path,
-      created: now,
-      lastUpdated: now,
-      createdBy: input.createdBy ?? null,
-      updatedBy: input.createdBy ?? null,
+    const path = await computeLocationPath(tx, parentId, input.name)
+    const now = utcNow()
+    const result = await tx
+      .insert(location)
+      .values({
+        parentId,
+        name: input.name,
+        storageTypeId: parentId === null ? normalizedStorageTypeId : null,
+        description: input.description ?? null,
+        canContainCollections: input.canContainCollections ?? false,
+        path,
+        created: now,
+        lastUpdated: now,
+        createdBy: input.createdBy ?? null,
+        updatedBy: input.createdBy ?? null,
+      })
+      .returning()
+
+    const created = insertedRow(result, 'location')
+    const storageTypeName =
+      parentId === null ? lookupStorageTypeName(tx, normalizedStorageTypeId) : undefined
+    const targets: ActivityTarget[] = [
+      { entityType: 'location', entityId: created.id, relation: 'created' },
+      ...(parentId !== null
+        ? [{ entityType: 'location' as const, entityId: parentId, relation: 'parent' as const }]
+        : []),
+    ]
+
+    await recordActivity(tx, {
+      action: 'location.created',
+      targetType: 'location',
+      targetId: created.id,
+      targetLabel: created.path ?? created.name,
+      summary: {
+        path: created.path ?? created.name,
+        ...(storageTypeName !== undefined ? { storageType: storageTypeName } : {}),
+        canContainCollections: created.canContainCollections,
+        ...(parentPath !== undefined ? { parentPath } : {}),
+        createdCount: 1,
+      },
+      targets,
     })
-    .returning()
 
-  return insertedRow(result, 'location')
+    return created
+  })
 }
 
 export interface CreateLocationPathInput {
@@ -182,57 +230,85 @@ export async function createLocationPath(
     }
   }
 
-  return withWriteTransaction(database, async (txDb) => {
-    const existing: Location[] = []
-    const created: Location[] = []
-    let parentId: number | null = null
-    let lastLocation!: Location
+  return withWriteTransaction(database, (txDb) =>
+    withActivityScope(txDb, { action: 'location.created' }, async (scope) => {
+      const existing: Location[] = []
+      const created: Location[] = []
+      let parentId: number | null = null
+      let lastLocation!: Location
 
-    for (let i = 0; i < input.segments.length; i++) {
-      const name = input.segments[i]!
-      const isRoot = i === 0
-      const isLast = i === input.segments.length - 1
+      for (let i = 0; i < input.segments.length; i++) {
+        const name = input.segments[i]!
+        const isRoot = i === 0
+        const isLast = i === input.segments.length - 1
 
-      const found = await findChildLocationByName(txDb, parentId, name)
-      if (found) {
-        existing.push(found)
-        parentId = found.id
-        lastLocation = found
-        continue
+        const found = await findChildLocationByName(txDb, parentId, name)
+        if (found) {
+          existing.push(found)
+          parentId = found.id
+          lastLocation = found
+          continue
+        }
+
+        let rootStorageTypeId: string | null = null
+        if (isRoot) {
+          if (typeof input.storageTypeId === 'function') {
+            rootStorageTypeId = await input.storageTypeId(txDb, name)
+          } else {
+            rootStorageTypeId = input.storageTypeId ?? null
+          }
+          if (!rootStorageTypeId) {
+            throw new ValidationError(
+              `Storage type is required when creating a new root Location ("${name}").`,
+            )
+          }
+        }
+
+        const inserted = await createLocation(txDb, {
+          parentId,
+          name,
+          storageTypeId: isRoot ? rootStorageTypeId : null,
+          canContainCollections: isLast ? (input.canContainCollections ?? false) : false,
+          description: isLast ? (input.description ?? null) : null,
+          createdBy: input.createdBy ?? null,
+        })
+
+        created.push(inserted)
+        parentId = inserted.id
+        lastLocation = inserted
       }
 
-      let rootStorageTypeId: string | null = null
-      if (isRoot) {
-        if (typeof input.storageTypeId === 'function') {
-          rootStorageTypeId = await input.storageTypeId(txDb, name)
-        } else {
-          rootStorageTypeId = input.storageTypeId ?? null
-        }
-        if (!rootStorageTypeId) {
-          throw new ValidationError(
-            `Storage type is required when creating a new root Location ("${name}").`,
-          )
-        }
+      if (created.length === 0) {
+        scope.skip()
+        exemptCurrentRequestFromActivityGuard(
+          'Idempotent create_location: all Location levels already existed',
+        )
+      } else {
+        const lastExisting = existing.at(-1)
+        const parentPath = lastExisting ? (lastExisting.path ?? lastExisting.name) : undefined
+        const rootStorageTypeName = created[0]?.storageTypeId
+          ? lookupStorageTypeName(txDb, created[0].storageTypeId)
+          : undefined
+
+        scope.setTarget({
+          targetType: 'location',
+          targetId: lastLocation.id,
+          targetLabel: lastLocation.path ?? lastLocation.name,
+        })
+        scope.setSummary({
+          path: lastLocation.path ?? lastLocation.name,
+          ...(rootStorageTypeName !== undefined ? { storageType: rootStorageTypeName } : {}),
+          canContainCollections: lastLocation.canContainCollections,
+          ...(parentPath !== undefined ? { parentPath } : {}),
+          createdCount: created.length,
+        })
       }
 
-      const inserted = await createLocation(txDb, {
-        parentId,
-        name,
-        storageTypeId: isRoot ? rootStorageTypeId : null,
-        canContainCollections: isLast ? (input.canContainCollections ?? false) : false,
-        description: isLast ? (input.description ?? null) : null,
-        createdBy: input.createdBy ?? null,
-      })
-
-      created.push(inserted)
-      parentId = inserted.id
-      lastLocation = inserted
-    }
-
-    return {
-      location: lastLocation,
-      created,
-      existing,
-    }
-  })
+      return {
+        location: lastLocation,
+        created,
+        existing,
+      }
+    }),
+  )
 }

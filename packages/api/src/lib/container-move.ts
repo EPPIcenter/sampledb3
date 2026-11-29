@@ -12,8 +12,9 @@ import {
   sheet,
   storageContainer,
 } from '../db/schema'
-import { eq, and, isNull } from 'drizzle-orm'
+import { eq, and, inArray, isNull } from 'drizzle-orm'
 import { utcNow } from './datetime'
+import { recordActivity, type ActivityTarget, type CollectionRef } from './activity'
 import { resolveCollection, resolveSheetsByName, type CollectionType } from './collections/collection-resolve'
 import { checkGridPositionOccupancy } from './container-occupancy'
 import { normalizePosition } from './normalize-position'
@@ -554,6 +555,104 @@ export async function executeMoves(
           .set({ lastUpdated: now, updatedBy: actor.userId })
           .where(eq(storageContainer.id, info.containerId))
           .run()
+      }
+
+      if (
+        collectionType === 'micronix_plate' ||
+        collectionType === 'cryovial_box' ||
+        collectionType === 'sheet'
+      ) {
+        const sourceMap = new Map<number, string>()
+        const targetIds = new Set<number>()
+        for (const { info, targetCollectionId } of finalMoves) {
+          if (info.currentCollectionId != null) {
+            sourceMap.set(
+              info.currentCollectionId,
+              info.currentCollectionName ?? `${collectionType} #${info.currentCollectionId}`,
+            )
+          }
+          if (targetCollectionId != null) {
+            targetIds.add(targetCollectionId)
+          }
+        }
+
+        const targetMap = new Map<number, string>()
+        if (targetIds.size > 0) {
+          const targetIdList = [...targetIds]
+          const rows =
+            collectionType === 'micronix_plate'
+              ? tx
+                  .select({ id: micronixPlate.id, name: micronixPlate.name })
+                  .from(micronixPlate)
+                  .where(inArray(micronixPlate.id, targetIdList))
+                  .all()
+              : collectionType === 'cryovial_box'
+                ? tx
+                    .select({ id: cryovialBox.id, name: cryovialBox.name })
+                    .from(cryovialBox)
+                    .where(inArray(cryovialBox.id, targetIdList))
+                    .all()
+                : tx
+                    .select({ id: sheet.id, name: sheet.name })
+                    .from(sheet)
+                    .where(inArray(sheet.id, targetIdList))
+                    .all()
+          for (const row of rows) {
+            targetMap.set(row.id, row.name)
+          }
+        }
+
+        const MAX_SUMMARY_COLLECTIONS = 25
+        const sourceCollections: CollectionRef[] = [...sourceMap.entries()]
+          .slice(0, MAX_SUMMARY_COLLECTIONS)
+          .map(([id, name]) => ({ type: collectionType, id, name }))
+        const targetCollections: CollectionRef[] = [...targetMap.entries()]
+          .slice(0, MAX_SUMMARY_COLLECTIONS)
+          .map(([id, name]) => ({ type: collectionType, id, name }))
+
+        const targets: ActivityTarget[] = [
+          ...finalMoves.map(
+            ({ info }): ActivityTarget => ({
+              entityType: 'container',
+              entityId: info.containerId,
+              relation: 'moved',
+            }),
+          ),
+          ...[...sourceMap.keys()].map(
+            (id): ActivityTarget => ({
+              entityType: collectionType,
+              entityId: id,
+              relation: 'source_collection',
+            }),
+          ),
+          ...[...targetMap.keys()].map(
+            (id): ActivityTarget => ({
+              entityType: collectionType,
+              entityId: id,
+              relation: 'target_collection',
+            }),
+          ),
+        ]
+
+        const singleTarget =
+          targetMap.size === 1 ? [...targetMap.entries()][0] : undefined
+
+        await recordActivity(tx, {
+          action: 'scan_move.executed',
+          outcome: errors.length === 0 ? 'succeeded' : 'partial',
+          targetType: singleTarget ? collectionType : null,
+          targetId: singleTarget ? singleTarget[0] : null,
+          targetLabel: singleTarget ? singleTarget[1] : null,
+          summary: {
+            collectionType,
+            atomicMode,
+            movedCount: finalMoves.length,
+            ...(errors.length > 0 ? { errorCount: errors.length } : {}),
+            ...(sourceCollections.length > 0 ? { sourceCollections } : {}),
+            ...(targetCollections.length > 0 ? { targetCollections } : {}),
+          },
+          targets,
+        })
       }
     })
 

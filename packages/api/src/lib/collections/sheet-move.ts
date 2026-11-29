@@ -2,6 +2,12 @@ import { eq, inArray } from 'drizzle-orm'
 import type { Database } from '../../db/client'
 import { box, bag, sheet } from '../../db/schema'
 import { withWriteTransaction } from '../../db/write-transaction'
+import {
+  exemptCurrentRequestFromActivityGuard,
+  recordActivity,
+  type ActivityTarget,
+  type CollectionRef,
+} from '../activity'
 import { utcNow } from '../datetime'
 import { ConflictError } from '../error-handler'
 
@@ -42,16 +48,23 @@ export async function moveSheetsToCollection(
   await withWriteTransaction(database, async (tx) => {
     const target =
       targetCollectionType === 'box'
-        ? tx.select({ id: box.id }).from(box).where(eq(box.id, targetCollectionId)).get()
-        : tx.select({ id: bag.id }).from(bag).where(eq(bag.id, targetCollectionId)).get()
+        ? tx.select({ id: box.id, name: box.name }).from(box).where(eq(box.id, targetCollectionId)).get()
+        : tx.select({ id: bag.id, name: bag.name }).from(bag).where(eq(bag.id, targetCollectionId)).get()
     if (!target) throw new SheetMoveTargetNotFoundError(targetCollectionType)
+
+    if (uniqueSheetIds.length === 0) {
+      exemptCurrentRequestFromActivityGuard('No-op sheet move: empty sheetIds')
+      return
+    }
+
+    const moving = tx
+      .select({ id: sheet.id, name: sheet.name, boxId: sheet.boxId, bagId: sheet.bagId })
+      .from(sheet)
+      .where(inArray(sheet.id, uniqueSheetIds))
+      .all()
 
     if (targetCollectionType === 'box') {
       // Sheet names are unique within a box (bags still allow repeated legacy names).
-      const moving =
-        uniqueSheetIds.length > 0
-          ? tx.select({ id: sheet.id, name: sheet.name }).from(sheet).where(inArray(sheet.id, uniqueSheetIds)).all()
-          : []
       const staying = tx
         .select({ id: sheet.id, name: sheet.name })
         .from(sheet)
@@ -82,6 +95,68 @@ export async function moveSheetsToCollection(
         throw new SheetNotFoundError(sheetId)
       }
     }
+
+    const sourceBoxIds = [...new Set(moving.map((s) => s.boxId).filter((id): id is number => id !== null))]
+    const sourceBagIds = [...new Set(moving.map((s) => s.bagId).filter((id): id is number => id !== null))]
+    const sourceBoxes =
+      sourceBoxIds.length > 0
+        ? tx.select({ id: box.id, name: box.name }).from(box).where(inArray(box.id, sourceBoxIds)).all()
+        : []
+    const sourceBags =
+      sourceBagIds.length > 0
+        ? tx.select({ id: bag.id, name: bag.name }).from(bag).where(inArray(bag.id, sourceBagIds)).all()
+        : []
+
+    const MAX_SUMMARY_COLLECTIONS = 25
+    const sourceCollections: CollectionRef[] = [
+      ...sourceBoxes.map((b): CollectionRef => ({ type: 'box', id: b.id, name: b.name })),
+      ...sourceBags.map((b): CollectionRef => ({ type: 'bag', id: b.id, name: b.name })),
+    ].slice(0, MAX_SUMMARY_COLLECTIONS)
+
+    const targets: ActivityTarget[] = [
+      ...uniqueSheetIds.map(
+        (sheetId): ActivityTarget => ({
+          entityType: 'sheet',
+          entityId: sheetId,
+          relation: 'moved',
+        }),
+      ),
+      ...sourceBoxes.map(
+        (b): ActivityTarget => ({
+          entityType: 'box',
+          entityId: b.id,
+          relation: 'source_collection',
+        }),
+      ),
+      ...sourceBags.map(
+        (b): ActivityTarget => ({
+          entityType: 'bag',
+          entityId: b.id,
+          relation: 'source_collection',
+        }),
+      ),
+      {
+        entityType: targetCollectionType,
+        entityId: targetCollectionId,
+        relation: 'target_collection',
+      },
+    ]
+
+    const singleSheet = moving.length === 1 ? moving[0] : undefined
+
+    await recordActivity(tx, {
+      action: 'sheet.moved',
+      targetType: singleSheet ? 'sheet' : targetCollectionType,
+      targetId: singleSheet ? singleSheet.id : targetCollectionId,
+      targetLabel: singleSheet ? singleSheet.name : target.name,
+      summary: {
+        movedCount: uniqueSheetIds.length,
+        targetCollectionType,
+        targetCollectionName: target.name,
+        ...(sourceCollections.length > 0 ? { sourceCollections } : {}),
+      },
+      targets,
+    })
   })
 
   return { moved: uniqueSheetIds.length }
