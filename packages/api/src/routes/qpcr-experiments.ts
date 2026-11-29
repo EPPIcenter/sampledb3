@@ -31,6 +31,12 @@ import { stripRawAuditColumns } from '../lib/user-attribution'
 import { withWriteTransaction } from '../db/write-transaction'
 import { recordQpcrResults } from '../lib/qpcr-results-write'
 import { serializeCsv, type CsvCellValue, type CSVExportOptions } from '@sampledb/contract'
+import {
+  buildFieldChanges,
+  exemptCurrentRequestFromActivityGuard,
+  recordActivity,
+  type ActivityTarget,
+} from '../lib/activity'
 
 /**
  * Attach the Source (subject vs control provenance) to each well, resolving
@@ -172,25 +178,40 @@ export function createQpcrExperimentsRoutes(database: Database): Hono {
       const data = createSchema.parse(body)
       const user = c.get('user') as { id: number } | undefined
       const now = utcNow()
-      const [inserted] = await database
-        .insert(qpcrExperiment)
-        .values({
-          name: data.name ?? null,
-          templateFormat: data.templateFormat,
-          status: 'setup',
-          standardLayout: data.standardLayout ?? null,
-          created: now,
-          lastUpdated: now,
-          createdBy: user?.id ?? null,
-          updatedBy: user?.id ?? null,
+      const inserted = await withWriteTransaction(database, async (tx) => {
+        const [created] = await tx
+          .insert(qpcrExperiment)
+          .values({
+            name: data.name ?? null,
+            templateFormat: data.templateFormat,
+            status: 'setup',
+            standardLayout: data.standardLayout ?? null,
+            created: now,
+            lastUpdated: now,
+            createdBy: user?.id ?? null,
+            updatedBy: user?.id ?? null,
+          })
+          .returning()
+        await tx.insert(qpcrExperimentTarget).values({
+          qpcrExperimentId: created.id,
+          targetName: 'varATS',
+          fluorophore: 'FAM',
+          reporter: 'FAM',
+          sortOrder: 0,
         })
-        .returning()
-      await database.insert(qpcrExperimentTarget).values({
-        qpcrExperimentId: inserted.id,
-        targetName: 'varATS',
-        fluorophore: 'FAM',
-        reporter: 'FAM',
-        sortOrder: 0,
+        await recordActivity(tx, {
+          action: 'qpcr_experiment.created',
+          targetType: 'qpcr_experiment',
+          targetId: created.id,
+          targetLabel: created.name || 'qPCR experiment',
+          summary: {
+            templateFormat: created.templateFormat,
+            status: created.status,
+            targetCount: 1,
+          },
+          targets: [{ entityType: 'qpcr_experiment', entityId: created.id, relation: 'created' }],
+        })
+        return created
       })
       return c.json(stripRawAuditColumns(inserted), 201)
     } catch (error) {
@@ -244,6 +265,19 @@ export function createQpcrExperimentsRoutes(database: Database): Hono {
 
       // Subqueries rather than id lists, so an experiment with many runs stays under the parameter limit.
       const deleted = await withWriteTransaction(database, async (tx) => {
+        const runsCountRow = await tx
+          .select({ count: sql<number>`COUNT(*)`.as('count') })
+          .from(qpcrRun)
+          .where(eq(qpcrRun.qpcrExperimentId, id))
+          .get()
+        const wellsCountRow = await tx
+          .select({ count: sql<number>`COUNT(*)`.as('count') })
+          .from(qpcrExperimentWell)
+          .where(eq(qpcrExperimentWell.qpcrExperimentId, id))
+          .get()
+        const runsDeleted = runsCountRow?.count ?? 0
+        const wellsDeleted = wellsCountRow?.count ?? 0
+
         const runIds = tx
           .select({ id: qpcrRun.id })
           .from(qpcrRun)
@@ -258,7 +292,22 @@ export function createQpcrExperimentsRoutes(database: Database): Hono {
         await tx.delete(qpcrWellResult).where(inArray(qpcrWellResult.qpcrRunId, runIds))
         await tx.delete(qpcrRun).where(eq(qpcrRun.qpcrExperimentId, id))
         await tx.delete(qpcrExperimentWell).where(eq(qpcrExperimentWell.qpcrExperimentId, id))
-        return tx.delete(qpcrExperiment).where(eq(qpcrExperiment.id, id)).returning()
+        const rows = await tx.delete(qpcrExperiment).where(eq(qpcrExperiment.id, id)).returning()
+        if (rows.length > 0) {
+          await recordActivity(tx, {
+            action: 'qpcr_experiment.deleted',
+            targetType: 'qpcr_experiment',
+            targetId: id,
+            targetLabel: exp.name || 'qPCR experiment',
+            summary: {
+              status: exp.status,
+              runsDeleted,
+              wellsDeleted,
+            },
+            targets: [{ entityType: 'qpcr_experiment', entityId: id, relation: 'deleted' }],
+          })
+        }
+        return rows
       })
       if (deleted.length === 0) {
         return c.json({ error: 'Not found' }, 404)
@@ -312,6 +361,14 @@ export function createQpcrExperimentsRoutes(database: Database): Hono {
       }
       // Replace targets and update the experiment together, so a failure keeps the old targets.
       const updated = await withWriteTransaction(database, async (tx) => {
+        const previousTargetRows = newTargets
+          ? await tx
+              .select({ targetName: qpcrExperimentTarget.targetName })
+              .from(qpcrExperimentTarget)
+              .where(eq(qpcrExperimentTarget.qpcrExperimentId, id))
+              .orderBy(asc(qpcrExperimentTarget.sortOrder))
+          : null
+
         if (newTargets) {
           await tx.delete(qpcrExperimentTarget).where(eq(qpcrExperimentTarget.qpcrExperimentId, id))
           if (newTargets.length > 0) {
@@ -323,6 +380,46 @@ export function createQpcrExperimentsRoutes(database: Database): Hono {
           .set(updates)
           .where(eq(qpcrExperiment.id, id))
           .returning()
+
+        const beforeFields: Record<string, unknown> = {
+          name: exp.name,
+          standardLayout: exp.standardLayout,
+          status: exp.status,
+          instrumentType: exp.instrumentType,
+          ...(previousTargetRows
+            ? { targets: previousTargetRows.map((t) => t.targetName).join(', ') || null }
+            : {}),
+        }
+        const afterFields: Record<string, unknown> = {
+          name: row.name,
+          standardLayout: row.standardLayout,
+          status: row.status,
+          instrumentType: row.instrumentType,
+          ...(newTargets
+            ? { targets: newTargets.map((t) => t.targetName).join(', ') || null }
+            : {}),
+        }
+        const trackedFields = [
+          'name',
+          'standardLayout',
+          'status',
+          'instrumentType',
+          ...(newTargets ? ['targets'] : []),
+        ]
+        const changes = buildFieldChanges(beforeFields, afterFields, trackedFields)
+        if (Object.keys(changes).length > 0) {
+          await recordActivity(tx, {
+            action: 'qpcr_experiment.updated',
+            targetType: 'qpcr_experiment',
+            targetId: id,
+            targetLabel: row.name || 'qPCR experiment',
+            summary: { changes },
+            targets: [{ entityType: 'qpcr_experiment', entityId: id, relation: 'updated' }],
+          })
+        } else {
+          exemptCurrentRequestFromActivityGuard('No qPCR experiment fields changed')
+        }
+
         return row
       })
       const targets = await database
@@ -496,6 +593,28 @@ export function createQpcrExperimentsRoutes(database: Database): Hono {
           await tx.insert(qpcrExperimentWell).values(wellsToInsert)
         }
         await tx.update(qpcrExperiment).set(experimentUpdates).where(eq(qpcrExperiment.id, id))
+
+        const targets: ActivityTarget[] = [
+          { entityType: 'qpcr_experiment', entityId: id, relation: 'updated' },
+        ]
+        for (const w of wellsToInsert) {
+          if (w.storageContainerId != null) {
+            targets.push({ entityType: 'container', entityId: w.storageContainerId, relation: 'affected' })
+          }
+          if (w.specimenId != null) {
+            targets.push({ entityType: 'specimen', entityId: w.specimenId, relation: 'affected' })
+          }
+        }
+        await recordActivity(tx, {
+          action: 'qpcr_experiment.plate_saved',
+          targetType: 'qpcr_experiment',
+          targetId: id,
+          targetLabel: exp.name || 'qPCR experiment',
+          summary: {
+            wellCount: wellsToInsert.length,
+          },
+          targets,
+        })
       })
 
       const inserted = await database
@@ -571,40 +690,59 @@ export function createQpcrExperimentsRoutes(database: Database): Hono {
         }
       }
 
-      if (data.contentType === 'negative') {
-        for (const pos of positions) {
-          const existing = wellByPosition.get(pos)
-          if (existing) {
-            await database
-              .update(qpcrExperimentWell)
-              .set({
+      await withWriteTransaction(database, async (tx) => {
+        let updatedCount = 0
+        let clearedCount = 0
+
+        if (data.contentType === 'negative') {
+          for (const pos of positions) {
+            const existing = wellByPosition.get(pos)
+            if (existing) {
+              await tx
+                .update(qpcrExperimentWell)
+                .set({
+                  barcode: null,
+                  storageContainerId: null,
+                  specimenId: null,
+                  contentType: 'negative',
+                  standardDensity: null,
+                })
+                .where(eq(qpcrExperimentWell.id, existing.id))
+            } else {
+              await tx.insert(qpcrExperimentWell).values({
+                qpcrExperimentId: id,
+                wellPosition: pos,
                 barcode: null,
                 storageContainerId: null,
                 specimenId: null,
                 contentType: 'negative',
                 standardDensity: null,
               })
-              .where(eq(qpcrExperimentWell.id, existing.id))
-          } else {
-            await database.insert(qpcrExperimentWell).values({
-              qpcrExperimentId: id,
-              wellPosition: pos,
-              barcode: null,
-              storageContainerId: null,
-              specimenId: null,
-              contentType: 'negative',
-              standardDensity: null,
-            })
+            }
+            updatedCount++
+          }
+        } else {
+          for (const pos of positions) {
+            const existing = wellByPosition.get(pos)
+            if (existing != null && (existing.barcode == null || existing.barcode.trim() === '')) {
+              await tx.delete(qpcrExperimentWell).where(eq(qpcrExperimentWell.id, existing.id))
+              clearedCount++
+            }
           }
         }
-      } else {
-        for (const pos of positions) {
-          const existing = wellByPosition.get(pos)
-          if (existing != null && (existing.barcode == null || existing.barcode.trim() === '')) {
-            await database.delete(qpcrExperimentWell).where(eq(qpcrExperimentWell.id, existing.id))
-          }
-        }
-      }
+
+        await recordActivity(tx, {
+          action: 'qpcr_experiment.wells_updated',
+          targetType: 'qpcr_experiment',
+          targetId: id,
+          targetLabel: exp.name || 'qPCR experiment',
+          summary: {
+            updatedCount,
+            ...(clearedCount > 0 ? { clearedCount } : {}),
+          },
+          targets: [{ entityType: 'qpcr_experiment', entityId: id, relation: 'updated' }],
+        })
+      })
 
       const wells = await database
         .select()
