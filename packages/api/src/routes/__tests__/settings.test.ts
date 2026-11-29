@@ -116,15 +116,52 @@ describe('Settings API', () => {
     it('defaults to off in GET /api/settings and GET /api/settings/connected_apps', async () => {
       const allRes = await ctx.request('/api/settings', { method: 'GET' })
       expect(allRes.status).toBe(200)
-      const allData = (await allRes.json()) as { connected_apps?: { enabled: boolean } }
-      expect(allData.connected_apps).toEqual({ enabled: false })
+      const allData = (await allRes.json()) as {
+        connected_apps?: { enabled: boolean; mcpUrl?: string }
+      }
+      expect(allData.connected_apps).toEqual({
+        enabled: false,
+        mcpUrl: 'http://localhost:3000/api/mcp',
+      })
 
       const singleRes = await ctx.request('/api/settings/connected_apps', { method: 'GET' })
       expect(singleRes.status).toBe(200)
       expect(await singleRes.json()).toEqual({
         key: 'connected_apps',
-        value: { enabled: false },
+        value: { enabled: false, mcpUrl: 'http://localhost:3000/api/mcp' },
       })
+    })
+
+    it('returns mcpUrl built from configured PUBLIC_ORIGIN on GET /api/settings and GET /api/settings/connected_apps', async () => {
+      const originalPublicOrigin = process.env.PUBLIC_ORIGIN
+      process.env.PUBLIC_ORIGIN = 'https://sampledb.eppicenter.org/'
+      try {
+        const allRes = await ctx.request('/api/settings', { method: 'GET' })
+        expect(allRes.status).toBe(200)
+        const allData = (await allRes.json()) as {
+          connected_apps?: { enabled: boolean; mcpUrl?: string }
+        }
+        expect(allData.connected_apps).toEqual({
+          enabled: false,
+          mcpUrl: 'https://sampledb.eppicenter.org/api/mcp',
+        })
+
+        const singleRes = await ctx.request('/api/settings/connected_apps', { method: 'GET' })
+        expect(singleRes.status).toBe(200)
+        expect(await singleRes.json()).toEqual({
+          key: 'connected_apps',
+          value: {
+            enabled: false,
+            mcpUrl: 'https://sampledb.eppicenter.org/api/mcp',
+          },
+        })
+      } finally {
+        if (originalPublicOrigin !== undefined) {
+          process.env.PUBLIC_ORIGIN = originalPublicOrigin
+        } else {
+          delete process.env.PUBLIC_ORIGIN
+        }
+      }
     })
 
     it('rejects non-effective scope on GET /api/settings/connected_apps with VALIDATION_ERROR', async () => {
@@ -144,13 +181,13 @@ describe('Settings API', () => {
       expect(enableRes.status).toBe(200)
       expect(await enableRes.json()).toEqual({
         key: 'connected_apps',
-        value: { enabled: true },
+        value: { enabled: true, mcpUrl: 'http://localhost:3000/api/mcp' },
       })
 
       const afterEnable = await ctx.request('/api/settings/connected_apps', { method: 'GET' })
       expect(await afterEnable.json()).toEqual({
         key: 'connected_apps',
-        value: { enabled: true },
+        value: { enabled: true, mcpUrl: 'http://localhost:3000/api/mcp' },
       })
 
       const disableRes = await ctx.request('/api/settings/connected_apps', {
@@ -160,7 +197,7 @@ describe('Settings API', () => {
       expect(disableRes.status).toBe(200)
       expect(await disableRes.json()).toEqual({
         key: 'connected_apps',
-        value: { enabled: false },
+        value: { enabled: false, mcpUrl: 'http://localhost:3000/api/mcp' },
       })
     })
 
@@ -228,7 +265,7 @@ describe('Settings API', () => {
         expect(validRes.status).toBe(200)
         expect(await validRes.json()).toEqual({
           key: 'connected_apps',
-          value: { enabled: true },
+          value: { enabled: true, mcpUrl: 'https://sampledb.example.com/api/mcp' },
         })
       } finally {
         process.env.NODE_ENV = originalNodeEnv

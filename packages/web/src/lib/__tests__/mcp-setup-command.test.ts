@@ -38,6 +38,15 @@ describe('mcp-setup-command', () => {
       )
     })
 
+    it('accepts a full MCP endpoint URL without duplicating /api/mcp and keeps no dots in the server name', () => {
+      expect(buildClaudeMcpSetupCommand('https://sampledb.eppicenter.org/api/mcp')).toBe(
+        'claude mcp add --transport http --scope user sampledb-eppicenter-org https://sampledb.eppicenter.org/api/mcp',
+      )
+      expect(buildClaudeMcpSetupCommand('https://lab.example.edu:8443/api/mcp')).toBe(
+        'claude mcp add --transport http --scope user lab-example-edu https://lab.example.edu:8443/api/mcp',
+      )
+    })
+
     it('produces distinct server names for two different SampleDB instances', () => {
       const prod = buildClaudeMcpSetupCommand('https://sampledb.eppicenter.org')
       const staging = buildClaudeMcpSetupCommand('https://staging.eppicenter.org')

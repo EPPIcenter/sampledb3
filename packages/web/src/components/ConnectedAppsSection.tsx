@@ -33,9 +33,11 @@ export default function ConnectedAppsSection({ origin }: ConnectedAppsSectionPro
   const appsQuery = useMyConnectedApps({ enabled: settingQuery.isSuccess && isEnabled })
   const disconnectMutation = useDisconnectMyConnectedApp()
 
-  const resolvedOrigin =
-    origin ?? (typeof window !== 'undefined' ? window.location.origin : '')
-  const setupCommand = buildClaudeMcpSetupCommand(resolvedOrigin)
+  const resolvedTarget =
+    settingQuery.data?.mcpUrl ??
+    origin ??
+    (typeof window !== 'undefined' ? window.location.origin : '')
+  const setupCommand = buildClaudeMcpSetupCommand(resolvedTarget)
 
   const handleCopyCommand = async () => {
     try {

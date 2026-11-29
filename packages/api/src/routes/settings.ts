@@ -6,7 +6,11 @@ import { eq, inArray, and } from 'drizzle-orm'
 import { createAdminMiddleware, createAuthMiddleware, createMemberMiddleware } from '../middleware/auth'
 import { UnauthorizedError, ValidationError, handleRouteError } from '../lib/error-handler'
 import { clearDefaultsCache } from '../lib/defaults'
-import { getConfiguredPublicOrigin } from '../lib/mcp/origin'
+import {
+  getConfiguredPublicOrigin,
+  getMcpResourceUrl,
+  getPublicOrigin,
+} from '../lib/mcp/origin'
 import { listAllowedUnitsForContainerType } from '../lib/reference-data'
 import {
   getContainerDefaults,
@@ -42,6 +46,16 @@ import {
 } from '../lib/settings'
 import { requireParam } from '../lib/common-validators'
 
+function formatConnectedAppsSetting(
+  setting: ConnectedAppsSettings,
+): ConnectedAppsSettings & { mcpUrl?: string } {
+  const publicOrigin = getPublicOrigin()
+  return {
+    enabled: setting.enabled,
+    ...(publicOrigin ? { mcpUrl: getMcpResourceUrl(publicOrigin) } : {}),
+  }
+}
+
 export function createSettingsRoutes(database: Database) {
   const settings = new Hono()
   const authMiddleware = createAuthMiddleware(database)
@@ -70,7 +84,7 @@ export function createSettingsRoutes(database: Database) {
       pagination_settings: paginationSettings,
       password_requirements: passwordRequirements,
       session_settings: sessionSettings,
-      connected_apps: connectedApps,
+      connected_apps: formatConnectedAppsSetting(connectedApps),
       export_configurations: exportConfigurations,
       scanner_configurations: scannerConfigurations,
       table_view_configurations: tableViewConfigurations,
@@ -128,7 +142,7 @@ export function createSettingsRoutes(database: Database) {
           if (scope !== 'effective') {
             throw new ValidationError('scope is only supported for export_configurations and scanner_configurations')
           }
-          value = await getConnectedAppsSettings(database)
+          value = formatConnectedAppsSetting(await getConnectedAppsSettings(database))
           break
         case 'export_configurations':
           if (scope === 'shared') {
@@ -355,7 +369,7 @@ const tableViewConfigurationsSchema = z.object({
         }
         await setConnectedAppsSettings(database, validated as ConnectedAppsSettings)
         clearSettingsCache(database, 'connected_apps')
-        return c.json({ key, value: validated })
+        return c.json({ key, value: formatConnectedAppsSetting(validated) })
       }
       case 'export_configurations': {
         const validated = exportConfigurationsSchema.parse(actualBody)

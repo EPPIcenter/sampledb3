@@ -134,6 +134,19 @@ describe('ConnectedAppsSection', () => {
     expect(connectedAppsApi.listMine).not.toHaveBeenCalled()
   })
 
+  it('builds the setup command from the API-returned mcpUrl instead of window.location.origin', async () => {
+    vi.mocked(settingsApi.getValue).mockResolvedValue({
+      enabled: true,
+      mcpUrl: 'https://sampledb.eppicenter.org/api/mcp',
+    })
+
+    await render(<ConnectedAppsSection />)
+
+    const expectedCommand =
+      'claude mcp add --transport http --scope user sampledb-eppicenter-org https://sampledb.eppicenter.org/api/mcp'
+    expect(await screen.findByText(expectedCommand)).toBeInTheDocument()
+  })
+
   it('shows the setup command with the instance address, user scope, and hostname server name', async () => {
     await render(<ConnectedAppsSection origin="https://sampledb.lab.edu" />)
 

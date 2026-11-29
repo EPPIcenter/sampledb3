@@ -24,6 +24,7 @@ export interface SessionSettings {
 
 export interface ConnectedAppsSettings {
   enabled: boolean
+  mcpUrl?: string
 }
 
 export interface ExportConfiguration {
