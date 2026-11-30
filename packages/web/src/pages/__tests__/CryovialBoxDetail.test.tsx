@@ -37,6 +37,9 @@ vi.mock('../../lib/api/collections', async () => {
   return createMockedDomainModule('collections', {
   collectionsApi: {
     getCryovialBox: vi.fn(),
+    deleteEmpty: vi.fn(),
+    deletePreflight: vi.fn(),
+    deleteWithContents: vi.fn(),
   }
   })
 })
@@ -55,6 +58,7 @@ vi.mock('../../hooks/useTableViewConfigurations', () => ({
 }))
 
 import { collectionsApi } from '../../lib/api/collections'
+import { authApi } from '../../lib/api/auth'
 
 describe('CryovialBoxDetail', () => {
   beforeEach(() => {
@@ -196,5 +200,77 @@ describe('CryovialBoxDetail', () => {
     await render(<CryovialBoxDetail />)
     expect(await screen.findByText(/Created Jul 1, 2026 by Alice Cryo/i)).toBeInTheDocument()
     expect(screen.getByText(/Updated Jul 2, 2026 by Bob Cryo \(deactivated\)/i)).toBeInTheDocument()
+  })
+
+  describe('empty collection delete by role', () => {
+    it('lets a member delete an empty cryovial box', async () => {
+      vi.mocked(authApi.getCurrentUser).mockResolvedValue({
+        user: { id: 2, name: 'Member', email: 'member@test.com', role: 'member' },
+      })
+      vi.mocked(collectionsApi.getCryovialBox).mockResolvedValue({
+        box: mockBox,
+        positions: {},
+        unplaced: [],
+      })
+      vi.mocked(collectionsApi.deleteEmpty).mockResolvedValue({
+        deleted: true,
+        collectionType: 'cryovial_box',
+        id: 1,
+      })
+      const user = userEvent.setup()
+
+      await render(<CryovialBoxDetail />)
+      await screen.findByText('Box Layout')
+
+      await user.click(screen.getByRole('button', { name: /Delete collection/i }))
+      expect(await screen.findByRole('heading', { name: 'Delete Cryovial box?' })).toBeInTheDocument()
+      await user.click(screen.getByRole('button', { name: 'Delete collection' }))
+      await waitFor(() => {
+        expect(collectionsApi.deleteEmpty).toHaveBeenCalledWith({ collectionType: 'cryovial_box', id: 1 })
+      })
+    })
+
+    it('hides delete from a member when the cryovial box holds unplaced tubes', async () => {
+      vi.mocked(authApi.getCurrentUser).mockResolvedValue({
+        user: { id: 2, name: 'Member', email: 'member@test.com', role: 'member' },
+      })
+      vi.mocked(collectionsApi.getCryovialBox).mockResolvedValue({
+        box: mockBox,
+        positions: {},
+        unplaced: [
+          {
+            kind: 'cryovial_tube',
+            id: 202,
+            barcode: 'CV-UNPLACED',
+            position: null,
+            container: { specimenId: 10, remainingQuantity: 1, tags: [] },
+          },
+        ],
+      })
+
+      await render(<CryovialBoxDetail />)
+      await screen.findByText('Box Layout')
+
+      expect(screen.queryByRole('button', { name: /Delete collection/i })).not.toBeInTheDocument()
+    })
+
+    it('opens the cascade delete dialog for an admin on a non-empty cryovial box', async () => {
+      vi.mocked(authApi.getCurrentUser).mockResolvedValue({
+        user: { id: 1, name: 'Admin', email: 'admin@test.com', role: 'admin' },
+      })
+      vi.mocked(collectionsApi.deletePreflight).mockResolvedValue({
+        canDelete: true,
+        blockers: [],
+        summary: { containerCount: 1, specimenCount: 1, emptySubjectCount: 0 },
+      })
+      const user = userEvent.setup()
+
+      await render(<CryovialBoxDetail />)
+      await screen.findByText('Box Layout')
+
+      await user.click(screen.getByRole('button', { name: /Delete collection/i }))
+      expect(await screen.findByText('This removes:')).toBeInTheDocument()
+      expect(collectionsApi.deletePreflight).toHaveBeenCalledWith({ collectionType: 'cryovial_box', id: 1 })
+    })
   })
 })

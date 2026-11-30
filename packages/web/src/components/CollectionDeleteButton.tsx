@@ -2,15 +2,17 @@ import { useUser } from '../contexts/UserContext'
 
 type Props = {
   onClick: () => void
+  /** True when the Collection holds no items (containers or sheets), so members may delete it. */
+  isEmpty?: boolean
 }
 
 /**
- * Trigger for deleting a Collection with its contents. Admin-only (CONTEXT.md, Roles),
- * so it renders nothing for members and viewers.
+ * Trigger for deleting a Collection. Admins may delete any Collection (with contents or empty);
+ * members may delete an empty Collection; viewers see nothing (CONTEXT.md, Roles).
  */
-export default function CollectionDeleteButton({ onClick }: Props) {
-  const { isAdmin } = useUser()
-  if (!isAdmin) return null
+export default function CollectionDeleteButton({ onClick, isEmpty = false }: Props) {
+  const { isAdmin, canWrite } = useUser()
+  if (!isAdmin && !(canWrite && isEmpty)) return null
   return (
     <button
       type="button"

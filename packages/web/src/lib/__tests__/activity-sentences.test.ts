@@ -94,6 +94,34 @@ describe('activity-sentences', () => {
     expect(
       formatActivitySentence(
         makeEvent({
+          category: 'delete',
+          action: 'collection.deleted_empty',
+          target: { type: 'micronix_plate', id: '4', label: 'PLT-EMPTY' },
+          summary: {
+            collectionType: 'micronix_plate',
+            emptyCollectionsDeleted: 1,
+            collectionNames: ['PLT-EMPTY'],
+          },
+        }),
+      ),
+    ).toBe('Deleted empty micronix plate PLT-EMPTY')
+
+    expect(
+      formatActivitySentence(
+        makeEvent({
+          category: 'delete',
+          action: 'collection.deleted_empty',
+          target: { label: '3 empty collections' },
+          summary: {
+            emptyCollectionsDeleted: 3,
+          },
+        }),
+      ),
+    ).toBe('Deleted 3 empty Collections')
+
+    expect(
+      formatActivitySentence(
+        makeEvent({
           action: 'container.tag_added',
           summary: { tagName: 'QC' },
         }),

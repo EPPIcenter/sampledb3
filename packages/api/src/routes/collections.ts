@@ -1,4 +1,5 @@
 import { Hono, type Context } from 'hono'
+import { z } from 'zod'
 import type { Database } from '../db/client'
 import { executeMoves, type BatchMoveRequest, type ContainerInfo } from '../lib/container-move'
 import type { BarcodeMatch } from '../lib/identifier-resolution'
@@ -6,6 +7,7 @@ import { executeCollectionMoves, type CollectionMoveRequest } from '../lib/colle
 import { createAdminMiddleware, createAuthMiddleware, createMemberMiddleware } from '../middleware/auth'
 import { handleRouteError, RouteError } from '../lib/error-handler'
 import { deleteCollectionWithContents, preflightCollectionDelete } from '../lib/collection-delete-cascade'
+import { deleteEmptyCollection } from '../lib/collections/collection-delete-empty'
 import { validatePlateScan, inferPlateOrGetReport } from '../lib/plate-scan-validation'
 import { requireParam } from '../lib/common-validators'
 import {
@@ -71,6 +73,11 @@ function moveResultResponse(
   }
   return c.json({ success: result.success, moved: result.moved, errors: result.errors })
 }
+
+const deleteEmptyCollectionParamsSchema = z.object({
+  collectionType: z.enum(['micronix_plate', 'cryovial_box', 'box', 'bag']),
+  id: z.string().regex(/^\d+$/, 'Invalid collection ID').transform(Number).pipe(z.number().int().positive()),
+})
 
 /**
  * Create collections routes with database injection
@@ -330,6 +337,23 @@ export function createCollectionsRoutes(database: Database): Hono {
       })
       return moveResultResponse(c, moveResult)
     } catch (error: unknown) {
+      return handleRouteError(error, c)
+    }
+  })
+
+  // Member or admin: deleting an empty Collection removes nothing else (CONTEXT.md, Roles).
+  collections.delete('/:collectionType/:id', memberMiddleware, async (c) => {
+    try {
+      const parsed = deleteEmptyCollectionParamsSchema.parse({
+        collectionType: requireParam(c, 'collectionType'),
+        id: requireParam(c, 'id'),
+      })
+      const result = await deleteEmptyCollection(database, {
+        type: parsed.collectionType,
+        id: parsed.id,
+      })
+      return c.json(result)
+    } catch (error) {
       return handleRouteError(error, c)
     }
   })

@@ -4,6 +4,19 @@
 
 export type CollectionListType = 'micronix_plate' | 'cryovial_box' | 'box' | 'bag'
 
+export function getCollectionKindLabel(type: CollectionListType): string {
+  switch (type) {
+    case 'micronix_plate':
+      return 'Micronix plate'
+    case 'cryovial_box':
+      return 'Cryovial box'
+    case 'box':
+      return 'Box'
+    case 'bag':
+      return 'Bag'
+  }
+}
+
 export interface CollectionListItem {
   id: number
   name: string
@@ -28,23 +41,29 @@ function searchRank(c: CollectionListItem, q: string): number {
   return 3
 }
 
+export interface FilterCollectionsOptions {
+  emptyOnly?: boolean
+}
+
 /**
- * Filter collections by type and optional search query (name, barcode, location path).
+ * Filter collections by type, optional empty-only toggle, and optional search query (name, barcode, location path).
  * Case-insensitive; empty/whitespace search is ignored.
  * When searching, results are sorted by relevance: exact name > prefix > contains > barcode/path.
  */
 export function filterCollections(
   collections: CollectionListItem[],
   search: string,
-  typeFilter: CollectionTypeFilter
+  typeFilter: CollectionTypeFilter,
+  options: FilterCollectionsOptions = {},
 ): CollectionListItem[] {
   const trimmed = search.trim().toLowerCase()
   const byType =
     typeFilter === 'all'
       ? collections
       : collections.filter((c) => c.type === typeFilter)
-  if (trimmed === '') return byType
-  const matches = byType.filter((c) => {
+  const filtered = options.emptyOnly ? byType.filter((c) => c.itemCount === 0) : byType
+  if (trimmed === '') return filtered
+  const matches = filtered.filter((c) => {
     const nameMatch = c.name.toLowerCase().includes(trimmed)
     const barcodeMatch = (c.barcode?.toLowerCase().includes(trimmed)) ?? false
     const pathMatch = (c.location?.path?.toLowerCase().includes(trimmed)) ?? false

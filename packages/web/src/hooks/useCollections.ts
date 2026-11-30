@@ -92,6 +92,27 @@ export function useCollectionDeletePreflight(type: DeletableCollectionType, id: 
 }
 
 /**
+ * Delete an empty Collection (member or admin). Invalidates the Collections list, Location
+ * contents, dashboard, Activity, and Data Integrity caches without refetching the deleted detail.
+ * On error (e.g. a concurrent write added items), refreshes the Collection detail and list so the
+ * page reflects its current contents.
+ */
+export function useDeleteEmptyCollection() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (input: { collectionType: DeletableCollectionType; id: number }) =>
+      collectionsApi.deleteEmpty(input),
+    onSuccess: (_result, { collectionType, id }) => {
+      void invalidateAfterBulkWrite(queryClient, { deleted: [collectionKeys.detail(collectionType, id)] })
+    },
+    onError: (_error, { collectionType, id }) => {
+      void queryClient.invalidateQueries({ queryKey: collectionKeys.detail(collectionType, id) })
+      void queryClient.invalidateQueries({ queryKey: collectionKeys.listAll() })
+    },
+  })
+}
+
+/**
  * Delete a Collection, its Containers, the Specimens left with no Containers and, optionally, the Subjects
  * left with no Specimens. The delete reaches the Collections list, dashboard, studies, Subjects and
  * Locations, so every query is invalidated; the deleted Collection's own queries are not refetched.

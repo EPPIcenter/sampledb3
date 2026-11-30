@@ -246,6 +246,16 @@ export const collectionsApi = {
       '/collections/move',
       data
     ),
+  /** Delete a Collection only when it is empty (no containers or sheets). Allowed for members and admins. */
+  deleteEmpty: (data: {
+    collectionType: 'micronix_plate' | 'cryovial_box' | 'box' | 'bag'
+    id: number
+  }) =>
+    api.delete<{
+      deleted: true
+      collectionType: 'micronix_plate' | 'cryovial_box' | 'box' | 'bag'
+      id: number
+    }>(`/collections/${data.collectionType}/${data.id}`),
   /** Remove a collection, all of its child containers, orphan specimens, and optionally empty study subjects. */
   deletePreflight: (data: {
     collectionType: 'micronix_plate' | 'cryovial_box' | 'box' | 'bag'

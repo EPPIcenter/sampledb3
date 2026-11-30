@@ -22,7 +22,7 @@ Every account has one role. The API enforces it on each route, and the web app h
 Can do everything a **Member** can, plus manage users, settings, and **Reference data**, edit a **Location** (rename it, move it, or change whether it can hold **Collections**), and take every **Destructive action**.
 
 **Member**:
-Lab staff who create and change **Operational data**: register, store, move, derive, and import. A member can also create a **Location**, delete an empty **Location**, and create a **Tag**. A member cannot edit a **Location**, rename or delete a **Tag**, or change any other **Reference data**. A member cannot take a **Destructive action**, except deleting a tutorial **Study** (short code starting with TUT).
+Lab staff who create and change **Operational data**: register, store, move, derive, and import. A member can also create a **Location**, delete an empty **Location**, delete an empty **Collection**, and create a **Tag**. A member cannot edit a **Location**, rename or delete a **Tag**, or change any other **Reference data**. A member cannot take a **Destructive action**, except deleting a tutorial **Study** (short code starting with TUT).
 _Avoid_: User (every role is a user)
 
 **Viewer**:
@@ -32,7 +32,6 @@ Can read data and run exports, but not create or change anything.
 An action that removes or rewrites recorded **Operational data** or configuration in bulk, or that the app cannot undo. Admin-only. Today these are:
 
 - Deleting a **Collection** with its contents, and its preflight (removes every **Container** in it, orphaned **Specimens**, and optionally emptied **Subjects**)
-- Deleting an empty **Collection** (Data Integrity)
 - Deleting a **Control batch** (removes its **Specimens** and their **Containers**)
 - Deleting one **Specimen** and its **Containers** from a **Control batch**
 - Editing or deleting a **Derivation** record
@@ -44,7 +43,7 @@ Members may also take these actions, which cannot be undone but are part of ever
 - Merging two **Subjects**
 - Deleting a qPCR experiment with its plate layout and results
 
-Deleting a **Location** is not a destructive action either. Only an empty one can be deleted, with no child **Locations** and no **Collections**, so the delete removes nothing else. Members and admins may do it.
+Deleting a **Location** or an empty **Collection** is not a destructive action either. Only an empty **Location** (with no child **Locations** and no **Collections**) or an empty **Collection** (with no **Containers** in a plate or cryovial box, or no **Sheets** in a box or bag) can be deleted this way, so the delete removes nothing else. Members and admins may do it.
 
 _Avoid_: Calling an ordinary edit (renaming a **Collection**, changing a **Container**'s quantity, removing a **Tag** from a **Container**) a destructive action.
 

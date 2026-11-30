@@ -297,6 +297,12 @@ export async function deleteEmptyCollections(
         entityId: c.id,
         relation: 'deleted',
       }))
+      const sourceLocationIds = [
+        ...new Set(deletedItems.map((c) => c.locationId).filter((id): id is number => id != null)),
+      ]
+      for (const locationId of sourceLocationIds) {
+        targetsList.push({ entityType: 'location', entityId: locationId, relation: 'source_location' })
+      }
       const { targets: cappedTargets, targetsTruncated } = capDeleteCascadeTargets(targetsList)
       const cappedNames = capStringList(
         deletedItems.map((c) => c.name),
@@ -314,7 +320,6 @@ export async function deleteEmptyCollections(
           ...(cappedNames.items.length > 0 ? { collectionNames: cappedNames.items } : {}),
           ...(cappedNames.truncated ? { collectionNamesTruncated: true } : {}),
           ...(targetsTruncated ? { targetsTruncated: true } : {}),
-          destructive: true,
         },
         targets: cappedTargets,
       })

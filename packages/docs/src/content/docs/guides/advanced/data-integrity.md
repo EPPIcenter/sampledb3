@@ -3,14 +3,14 @@ title: Data integrity
 description: Audit empty collections and maintain data consistency (admin-only).
 ---
 
-Data integrity tools help you find and clean up unused or inconsistent data. These features are **admin-only**: only users with the admin role can run audits or delete empty collections.
+Data integrity tools help administrators audit database consistency and clean up empty collections in bulk. These pages are **admin-only**; members and administrators can also delete individual empty collections from **Browse Data → Collections** or from an empty collection's detail page.
 
 ## Page structure
 
 The Data Integrity area (**Admin → Data Integrity**, or `/admin/data-integrity`) is split into:
 
 - **Overview** (`/admin/data-integrity`): summary counts and links to the two sub-pages.
-- **Empty collections** (`/admin/data-integrity/empty-collections`): list of empty plates/boxes/bags with checkboxes and **Delete selected** (the only destructive action).
+- **Empty collections** (`/admin/data-integrity/empty-collections`): list of empty plates/boxes/bags with checkboxes and **Delete selected** for bulk cleanup.
 - **Integrity report** (`/admin/data-integrity/report`): read-only checks in collapsible sections (see below).
 
 From the command palette, run **Go to Data Integrity**, **Data Integrity — Empty Collections**, or **Data Integrity — Report**.
