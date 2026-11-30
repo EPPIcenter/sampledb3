@@ -14,7 +14,7 @@ export default function SimpleTimeline({ specimens }: SimpleTimelineProps) {
   const [expandedSpecimens, setExpandedSpecimens] = useState<Map<number, boolean>>(new Map())
   if (specimens.length === 0) {
     return (
-      <div className="simple-timeline text-center py-4 dashboard-stat-muted text-sm">
+      <div className="text-center py-4 dashboard-stat-muted text-sm">
         No collection events
       </div>
     )
@@ -154,7 +154,7 @@ export default function SimpleTimeline({ specimens }: SimpleTimelineProps) {
   }
 
   return (
-    <div className="simple-timeline">
+    <div>
       <div className="space-y-3">
         {Object.entries(groupedByDate).map(([dateKey, dateSpecimens]) => {
           const displayDate = dateSpecimens[0].collectionDate || dateSpecimens[0].created

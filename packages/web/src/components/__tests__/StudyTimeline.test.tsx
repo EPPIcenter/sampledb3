@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import userEvent from '@testing-library/user-event'
 import { render, screen, within } from '../../__tests__/helpers/render'
 import StudyTimeline, { formatTimelineTick } from '../StudyTimeline'
-import { DateFilterProvider } from '../../contexts/DateFilterContext'
+import { DateFilterProvider, useDateFilter } from '../../contexts/DateFilterContext'
 import type { StudyTimelineData } from '../../lib/api/studies'
 
 /** A Study with one Subject that has one specimen of each named type, the types' IDs in list order. */
@@ -99,6 +99,52 @@ describe('StudyTimeline legend', () => {
 
     await user.click(plasma)
     expect(plasma).toHaveAttribute('aria-pressed', 'false')
+  })
+
+  it('does not dim the remaining legend entries when a date filter hides the highlighted type', async () => {
+    const user = userEvent.setup()
+    const data: StudyTimelineData = {
+      subjects: [
+        {
+          id: 1,
+          name: 'S1',
+          specimens: [
+            { id: 100, collectionDate: '2024-01-10', specimenTypeId: 1, specimenTypeName: 'Plasma' },
+            { id: 101, collectionDate: '2024-02-10', specimenTypeId: 2, specimenTypeName: 'Whole Blood' },
+          ],
+        },
+      ],
+      specimenTypes: [
+        { id: 1, name: 'Plasma' },
+        { id: 2, name: 'Whole Blood' },
+      ],
+      dateRange: { earliest: '2024-01-10', latest: '2024-02-10' },
+    }
+    function FilterToFebruaryButton() {
+      const { setMinDate } = useDateFilter()
+      return (
+        <button type="button" onClick={() => setMinDate('2024-02-01')}>
+          Filter to February
+        </button>
+      )
+    }
+
+    await render(
+      <DateFilterProvider>
+        <FilterToFebruaryButton />
+        <StudyTimeline data={data} />
+      </DateFilterProvider>,
+    )
+
+    const legend = screen.getByRole('group', { name: 'Highlight a specimen type' })
+    await user.click(within(legend).getByRole('button', { name: 'Plasma' }))
+    expect(within(legend).getByRole('button', { name: 'Whole Blood' })).toHaveClass('opacity-50')
+
+    await user.click(screen.getByRole('button', { name: 'Filter to February' }))
+    expect(within(legend).queryByRole('button', { name: 'Plasma' })).not.toBeInTheDocument()
+    const wholeBlood = within(legend).getByRole('button', { name: 'Whole Blood' })
+    expect(wholeBlood).not.toHaveClass('opacity-50')
+    expect(wholeBlood).toHaveAttribute('aria-pressed', 'false')
   })
 })
 

@@ -209,7 +209,7 @@ export default function CollectionDeleteDialog({
             type="button"
             onClick={doDelete}
             disabled={!nameMatches || deleting || !preflight?.canDelete}
-            className="px-3 py-1.5 text-sm rounded font-medium bg-app-danger text-app-on-danger hover:bg-app-danger-hover"
+            className="px-3 py-1.5 text-sm rounded font-medium bg-app-danger text-app-on-danger hover:bg-app-danger-hover disabled:opacity-50 disabled:cursor-not-allowed"
           >
             {deleting ? 'Deleting…' : 'Delete collection'}
           </button>

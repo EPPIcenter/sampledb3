@@ -215,6 +215,12 @@ export default function StudyTimeline({ data }: StudyTimelineProps) {
     }
   }, [data.subjects, timestampBounds, specimenTypeStyles, seriesColors])
 
+  // Ignore a highlight whose specimen type has been filtered out of the current date range, so the
+  // remaining legend entries and marks stay un-dimmed.
+  const activeHighlightedSeries = seriesData.some((series) => series.key === highlightedSeries)
+    ? highlightedSeries
+    : null
+
   // Get max date from original data for the date input
   const maxAvailableDate = useMemo(() => {
     if (data.dateRange && data.dateRange.latest) {
@@ -316,7 +322,7 @@ export default function StudyTimeline({ data }: StudyTimelineProps) {
     // Draw points, each outlined in the card colour so overlapping marks stay apart. The grey Other
     // group is outlined in a faint text colour instead, so it doesn't fade into the card. A highlighted
     // series is drawn last, over the others dimmed.
-    const highlighted = seriesData.find((series) => series.key === highlightedSeries)
+    const highlighted = seriesData.find((series) => series.key === activeHighlightedSeries)
     const drawOrder = highlighted ? [...seriesData.filter((series) => series !== highlighted), highlighted] : seriesData
     ctx.lineWidth = 1
     drawOrder.forEach(series => {
@@ -418,7 +424,7 @@ export default function StudyTimeline({ data }: StudyTimelineProps) {
       .style('font-size', '14px')
       .style('text-anchor', 'middle')
       .text('Subject')
-  }, [theme, allPoints, dateRange, filteredSubjects, yAxisLabels, seriesData, highlightedSeries])
+  }, [theme, allPoints, dateRange, filteredSubjects, yAxisLabels, seriesData, activeHighlightedSeries])
 
   // The specimen under the pointer, or null. A highlighted type's marks are drawn over the dimmed
   // ones, so where marks overlap the highlighted one is picked.
@@ -472,7 +478,7 @@ export default function StudyTimeline({ data }: StudyTimelineProps) {
           )
           if (normalizedDist >= 1) return
           const seriesKey = specimenTypeStyles.get(point.specimenTypeName)?.seriesKey ?? OTHER_SERIES_KEY
-          const dimmed = highlightedSeries !== null && seriesKey !== highlightedSeries
+          const dimmed = activeHighlightedSeries !== null && seriesKey !== activeHighlightedSeries
           const score = normalizedDist + (dimmed ? 1 : 0)
           if (score < bestScore) {
             bestScore = score
@@ -482,7 +488,7 @@ export default function StudyTimeline({ data }: StudyTimelineProps) {
       }
     }
     return nearestPoint
-  }, [allPoints.length, dateRange, filteredSubjects, spatialIndex, specimenTypeStyles, highlightedSeries])
+  }, [allPoints.length, dateRange, filteredSubjects, spatialIndex, specimenTypeStyles, activeHighlightedSeries])
 
   // Handle mouse move for tooltip
   const handleMouseMove = useCallback((event: MouseEvent) => {
@@ -630,13 +636,13 @@ export default function StudyTimeline({ data }: StudyTimelineProps) {
             <button
               key={series.key}
               type="button"
-              aria-pressed={highlightedSeries === series.key}
+              aria-pressed={activeHighlightedSeries === series.key}
               title={series.key === OTHER_SERIES_KEY ? series.typeNames.join(', ') : undefined}
-              onClick={() => setHighlightedSeries((current) => (current === series.key ? null : series.key))}
+              onClick={() => setHighlightedSeries(activeHighlightedSeries === series.key ? null : series.key)}
               className={`flex items-center gap-1.5 rounded px-1.5 py-0.5 text-xs hover:bg-app-surface focus:outline-none focus-visible:ring-2 focus-visible:ring-app-accent ${
-                highlightedSeries === series.key
+                activeHighlightedSeries === series.key
                   ? 'bg-app-accent-muted text-app-accent-on-tint'
-                  : highlightedSeries !== null
+                  : activeHighlightedSeries !== null
                     ? 'text-app-text-muted opacity-50'
                     : 'text-app-text-muted'
               }`}

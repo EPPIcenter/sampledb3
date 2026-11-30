@@ -609,7 +609,7 @@ export default function Locations() {
     }
 
     if (!selectedDetails) {
-      return <LocationDetailsSkeleton className="storage-skeleton" />
+      return <LocationDetailsSkeleton />
     }
 
     const { location, contents, hierarchyStats } = selectedDetails
