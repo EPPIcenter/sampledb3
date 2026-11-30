@@ -43,6 +43,7 @@ export type QpcrAmplificationData = InferSelectModel<typeof qpcrAmplificationDat
 export type OAuthClient = InferSelectModel<typeof oauthClients>
 export type OAuthAuthorizationCode = InferSelectModel<typeof oauthAuthorizationCodes>
 export type ConnectedApp = InferSelectModel<typeof connectedApps>
+export type ApiToken = InferSelectModel<typeof apiTokens>
 
 // Users and authentication
 export const users = sqliteTable('users', {
@@ -746,4 +747,22 @@ export const activityEventTargets = sqliteTable('activity_event_targets', {
 }, (table) => ({
   pk: primaryKey({ columns: [table.entityType, table.entityId, table.eventId, table.relation] }),
   eventIdIdx: index('idx_activity_event_targets_event_id').on(table.eventId),
+}))
+
+// Service tokens for the read-only integration API (/api/integrations/v1, ADR 0014).
+// Raw tokens (>= 256 bits) are stored only as SHA-256 hex hashes; id is a public id for listing,
+// revoking, and request logging.
+export const apiTokens = sqliteTable('api_tokens', {
+  id: text('id').primaryKey(),
+  name: text('name').notNull(),
+  tokenHash: text('token_hash').notNull(),
+  scope: text('scope').notNull().default('integrations:read'),
+  createdBy: integer('created_by').references(() => users.id),
+  createdAt: text('created_at').notNull().default(sql`current_timestamp`),
+  lastUsedAt: text('last_used_at'),
+  expiresAt: integer('expires_at'),
+  revokedAt: text('revoked_at'),
+}, (table) => ({
+  tokenHashIdx: uniqueIndex('api_tokens_token_hash_idx').on(table.tokenHash),
+  createdByIdx: index('api_tokens_created_by_idx').on(table.createdBy),
 }))

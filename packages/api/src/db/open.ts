@@ -105,7 +105,7 @@ export function openOperationalDatabase(
 } {
   const resolvedPath = resolveOperationalDatabasePath(dbPath)
 
-  if (process.env.NODE_ENV !== 'production') {
+  if (!options.silent && process.env.NODE_ENV !== 'production') {
     console.log(`📁 Monorepo root: ${getMonorepoRoot()}`)
     console.log(`📁 process.cwd(): ${process.cwd()}`)
     console.log(`📁 Connecting to database at: ${resolvedPath}`)
@@ -120,6 +120,7 @@ export function openOperationalDatabase(
   try {
     evolveOperationalSchema(sqlite, {
       backupBeforeMigrating: options.backupBeforeMigrating ?? process.env.NODE_ENV !== 'test',
+      silent: options.silent,
     })
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : String(error)

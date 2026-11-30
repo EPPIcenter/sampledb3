@@ -878,6 +878,7 @@ describe('Activity events for data edits, deletes, reference data, and redaction
       expect(events[8].summary).toEqual({
         controlBatchName: 'BATCH-WITH-SPEC',
         containersDeleted: 1,
+        destructive: true,
       })
       expect(events[9].summary).toEqual({
         controlDefinitionName: '3D7 1k',

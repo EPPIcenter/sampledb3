@@ -7,6 +7,8 @@ declare module 'hono' {
     requestId?: string
     /** Public id of the Connected app authenticating an MCP request, recorded in request logs. */
     connectedAppId?: string
+    /** Public id of the Service token authenticating an Integration API request, recorded in request logs. */
+    serviceTokenId?: string
   }
 }
 
@@ -47,6 +49,7 @@ export function requestContextMiddleware() {
     )
 
     const connectedAppId = c.get('connectedAppId')
+    const serviceTokenId = c.get('serviceTokenId')
     const userId = c.get('user')?.id ?? actorUserId
     logRequest({
       method: c.req.method,
@@ -56,6 +59,7 @@ export function requestContextMiddleware() {
       requestId,
       ...(userId !== undefined ? { userId } : {}),
       ...(connectedAppId ? { connectedAppId } : {}),
+      ...(serviceTokenId ? { serviceTokenId } : {}),
     })
   }
 }

@@ -8,7 +8,7 @@ import { listNumberedMigrations, runSqlMigration } from './migration-runner'
 const PAPER_SUBLABEL_MIGRATION_VERSION = 3
 
 /** Canonical schema level; bump when adding numbered deltas under migrations/. */
-export const CURRENT_SCHEMA_VERSION = 16
+export const CURRENT_SCHEMA_VERSION = 17
 
 const SCHEMA_VERSION_TABLE = 'schema_version'
 const LEGACY_BASELINE_VERSION = 1
@@ -59,12 +59,13 @@ function listPendingMigrations(fromVersion: number): Array<{ version: number; pa
 function applyPendingMigrations(
   sqlite: Database,
   pending: Array<{ version: number; path: string; basename: string }>,
+  silent: boolean = false,
 ): void {
   for (const migration of pending) {
     if (migration.version === PAPER_SUBLABEL_MIGRATION_VERSION) {
       ensureLegacyPaperTableForMigration003(sqlite)
     }
-    if (process.env.NODE_ENV !== 'production') {
+    if (!silent && process.env.NODE_ENV !== 'production') {
       console.log(`📝 Applying schema migration ${migration.version} (${migration.basename})...`)
     }
     runSqlMigration(sqlite, migration.version, migration.path)
@@ -78,12 +79,15 @@ export interface EvolveOperationalSchemaOptions {
    * in-memory one. If the copy fails, nothing is migrated.
    */
   backupBeforeMigrating?: boolean
+  /** Suppress non-production stdout progress messages (e.g. for machine-readable `--json` CLIs). */
+  silent?: boolean
 }
 
 /**
  * Bring an operational SQLite file to CURRENT_SCHEMA_VERSION.
  */
 export function evolveOperationalSchema(sqlite: Database, options: EvolveOperationalSchemaOptions = {}): void {
+  const silent = options.silent === true
   const backupIfRequested = (): void => {
     if (options.backupBeforeMigrating) {
       backupDatabaseBeforeMigrating(sqlite, CURRENT_SCHEMA_VERSION)
@@ -101,19 +105,19 @@ export function evolveOperationalSchema(sqlite: Database, options: EvolveOperati
     if (pending.length > 0) {
       backupIfRequested()
     }
-    applyPendingMigrations(sqlite, pending)
+    applyPendingMigrations(sqlite, pending, silent)
     return
   }
 
   if (isEmptyOperationalDatabase(sqlite)) {
-    if (process.env.NODE_ENV !== 'production') {
+    if (!silent && process.env.NODE_ENV !== 'production') {
       console.log(`📝 Database is empty - running initial schema...`)
     }
     applyInitialSchema(sqlite)
     const version = getRecordedSchemaVersion(sqlite)
     if (version == null || version < CURRENT_SCHEMA_VERSION) {
       // A database that was empty a moment ago has nothing to back up.
-      applyPendingMigrations(sqlite, listPendingMigrations(version ?? 0))
+      applyPendingMigrations(sqlite, listPendingMigrations(version ?? 0), silent)
     }
     const after = getRecordedSchemaVersion(sqlite)
     if (after !== CURRENT_SCHEMA_VERSION) {
@@ -121,7 +125,7 @@ export function evolveOperationalSchema(sqlite: Database, options: EvolveOperati
         `Initial schema must reach schema version ${CURRENT_SCHEMA_VERSION}, got ${after ?? 'missing'}`,
       )
     }
-    if (process.env.NODE_ENV !== 'production') {
+    if (!silent && process.env.NODE_ENV !== 'production') {
       console.log(`✅ Initial schema completed successfully`)
     }
     return
@@ -133,5 +137,5 @@ export function evolveOperationalSchema(sqlite: Database, options: EvolveOperati
   if (afterLegacy == null) {
     throw new Error('Legacy baseline migration did not set schema_version')
   }
-  applyPendingMigrations(sqlite, listPendingMigrations(afterLegacy))
+  applyPendingMigrations(sqlite, listPendingMigrations(afterLegacy), silent)
 }

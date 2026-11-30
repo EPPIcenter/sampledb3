@@ -8,11 +8,13 @@
   "exports": {
     ".": "./src/index.ts",
     "./wire": "./src/wire/index.ts",
-    "./write": "./src/write/index.ts"
+    "./write": "./src/write/index.ts",
+    "./integrations": "./src/integrations/index.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "test": "NODE_ENV=test bun test src"
+    "test": "NODE_ENV=test bun test src",
+    "generate:schemas": "bun scripts/generate-integration-schemas.ts"
   },
   "dependencies": {
     "zod": "^4.3.5"

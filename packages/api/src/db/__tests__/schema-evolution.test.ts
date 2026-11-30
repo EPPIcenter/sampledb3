@@ -1003,6 +1003,37 @@ describe('schema evolution', () => {
     sqlite.close()
   })
 
+  it('migration 017 upgrades a v16 database by adding api_tokens and its indexes idempotently', () => {
+    const sqlite = new Database(testDbPath)
+    sqlite.exec('CREATE TABLE schema_version (version INTEGER NOT NULL)')
+    sqlite.exec('INSERT INTO schema_version (version) VALUES (16)')
+    sqlite.exec(`CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT NOT NULL)`)
+
+    evolveOperationalSchema(sqlite)
+    expect(getRecordedSchemaVersion(sqlite)).toBe(CURRENT_SCHEMA_VERSION)
+
+    const table = sqlite
+      .prepare(`SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'api_tokens'`)
+      .get() as { name: string } | null
+    expect(table?.name).toBe('api_tokens')
+
+    const indexes = (
+      sqlite
+        .prepare(
+          `SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'api_tokens' AND name NOT LIKE 'sqlite_autoindex_%' ORDER BY name`,
+        )
+        .all() as Array<{ name: string }>
+    ).map((i) => i.name)
+    expect(indexes).toEqual(['api_tokens_created_by_idx', 'api_tokens_token_hash_idx'])
+
+    // Re-running migration 017 stays idempotent
+    const migration = listNumberedMigrations().find((m) => m.version === 17)
+    expect(migration).toBeDefined()
+    runSqlMigration(sqlite, 17, migration!.path)
+    expect(getRecordedSchemaVersion(sqlite)).toBe(17)
+    sqlite.close()
+  })
+
   it('fail-hard: invalid migration leaves schema_version unchanged', () => {
     const sqlite = new Database(testDbPath)
     sqlite.exec('CREATE TABLE schema_version (version INTEGER NOT NULL)')

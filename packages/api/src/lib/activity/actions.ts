@@ -511,6 +511,7 @@ export const ACTIVITY_ACTION_REGISTRY = {
         controlBatchName: z.string().min(1).optional(),
         containersDeleted: nonNegInt,
         targetsTruncated: z.boolean().optional(),
+        destructive: z.boolean().optional(),
       })
       .strict(),
   },
@@ -915,6 +916,27 @@ export const ACTIVITY_ACTION_REGISTRY = {
       .object({
         deletedCount: nonNegInt,
         retentionDays: nonNegInt.optional(),
+      })
+      .strict(),
+  },
+  'api_token.created': {
+    category: 'security',
+    freeTextFields: [],
+    summarySchema: z
+      .object({
+        name: z.string().min(1),
+        scope: z.string().min(1),
+        expiresAt: z.number().int().positive().optional(),
+      })
+      .strict(),
+  },
+  'api_token.revoked': {
+    category: 'security',
+    freeTextFields: [],
+    summarySchema: z
+      .object({
+        name: z.string().min(1),
+        scope: z.string().min(1).optional(),
       })
       .strict(),
   },

@@ -40,3 +40,11 @@ These five decisions are costly to reverse and govern the feature across all tic
 - Approved, denied, and disconnected connections, bulk disconnects when a user's sessions end, revocations after refresh token reuse, and refused **Transfer links** write to `activity_events`.
 - Write actions taken through `/api/mcp` or `/api/transfers` attribute the **Activity event** to the user and record `channel`, `connected_app_id`, and `connected_app_name` snapshots.
 - The read-only MCP `list_activity` tool returns only data, import, move, delete, and reference events. Security, settings, and **Connected app** events never cross `/api/mcp`, matching the **Member** cap.
+
+## Amendment (ADR 0014)
+
+[ADR 0014](./0014-read-only-integration-api.md) amends decision 3 to allow a second, separately scoped bearer token — an admin-minted **Service token** stored in `api_tokens` — exclusively on the read-only `/api/integrations/v1/*` route group.
+
+- **Connected app** OAuth access tokens remain valid only on `/api/mcp` and are rejected on `/api/integrations/v1/*`.
+- **Service tokens** are valid only on `/api/integrations/v1/*` and are rejected on `/api/mcp` and on all session-authenticated `/api/*` routes.
+- Browser cookie auth for the rest of the API remains unchanged and still ignores `Authorization: Bearer` headers.

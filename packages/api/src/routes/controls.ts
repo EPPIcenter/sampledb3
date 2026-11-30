@@ -908,8 +908,8 @@ controls.post('/batches/:id/specimens/bulk', memberMiddleware, async (c) => {
   }
 })
 
-// Delete a single specimen from a batch
-controls.delete('/batches/:batchId/specimens/:specimenId', memberMiddleware, async (c) => {
+// Delete a single specimen from a batch (admin-only Destructive action; removes its Containers)
+controls.delete('/batches/:batchId/specimens/:specimenId', adminMiddleware, async (c) => {
   const batchId = parseInt(requireParam(c, 'batchId'))
   const specimenId = parseInt(requireParam(c, 'specimenId'))
   if (isNaN(batchId) || isNaN(specimenId)) return c.json({ error: 'Invalid ID' }, 400)

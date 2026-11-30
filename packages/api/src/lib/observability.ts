@@ -185,6 +185,7 @@ export function logRequest(params: {
   requestId: string
   userId?: number
   connectedAppId?: string
+  serviceTokenId?: string
 }): void {
   logInfo('HTTP request', {
     type: 'request',
@@ -195,6 +196,7 @@ export function logRequest(params: {
     requestId: params.requestId,
     ...(params.userId !== undefined ? { userId: params.userId } : {}),
     ...(params.connectedAppId ? { connectedAppId: params.connectedAppId } : {}),
+    ...(params.serviceTokenId ? { serviceTokenId: params.serviceTokenId } : {}),
   })
 }
 

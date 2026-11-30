@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sampledb.eppi.center/schemas/integrations/v1/error.schema.json",
+  "title": "SampleDB /api/integrations/v1 error body",
+  "description": "Error response envelope for /api/integrations/v1 endpoints (ADR 0004, ADR 0014). Never contains null.",
+  "type": "object",
+  "properties": {
+    "error": {
+      "type": "string"
+    },
+    "errorCode": {
+      "type": "string"
+    },
+    "reason": {
+      "type": "string",
+      "enum": [
+        "missing_api_token",
+        "invalid_api_token",
+        "token_scope",
+        "invalid_credentials",
+        "pending_approval",
+        "missing_acting_user",
+        "invalid_acting_user",
+        "acting_user_inactive",
+        "user_not_found",
+        "route_not_found"
+      ]
+    },
+    "details": {},
+    "retryAfter": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    },
+    "actingUserId": {
+      "type": "integer",
+      "exclusiveMinimum": 0,
+      "maximum": 9007199254740991
+    }
+  },
+  "required": [
+    "error",
+    "errorCode"
+  ],
+  "additionalProperties": false
+}

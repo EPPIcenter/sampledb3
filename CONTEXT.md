@@ -34,6 +34,7 @@ An action that removes or rewrites recorded **Operational data** or configuratio
 - Deleting a **Collection** with its contents, and its preflight (removes every **Container** in it, orphaned **Specimens**, and optionally emptied **Subjects**)
 - Deleting an empty **Collection** (Data Integrity)
 - Deleting a **Control batch** (removes its **Specimens** and their **Containers**)
+- Deleting one **Specimen** and its **Containers** from a **Control batch**
 - Editing or deleting a **Derivation** record
 - Deleting a non-tutorial **Study** (removes its **Subjects**, **Specimens**, and **Containers**)
 - Deleting **Reference data** or a user account
@@ -42,7 +43,6 @@ Members may also take these actions, which cannot be undone but are part of ever
 
 - Merging two **Subjects**
 - Deleting a qPCR experiment with its plate layout and results
-- Deleting one **Specimen** and its **Containers** from a **Control batch**
 
 Deleting a **Location** is not a destructive action either. Only an empty one can be deleted, with no child **Locations** and no **Collections**, so the delete removes nothing else. Members and admins may do it.
 
@@ -275,6 +275,14 @@ _Avoid_: Local MCP server (the tools live on the instance, not on the user's lap
 **Transfer link**:
 A short-lived, single-file HTTP address bound to one user and one **Connected app** for uploading an import CSV or **Export filter file**, or downloading an export file, without passing bulk file contents through an AI model.
 _Avoid_: Signed URL, temp link, presigned link
+
+**Integration API**:
+The versioned, read-only server-to-server HTTP API (`/api/integrations/v1`) through which external lab systems — such as EPPIcenter Commander — verify user credentials, check user status, resolve **Containers** from plate-map identifiers, and look up **Provenance hierarchy** records without writing to SampleDB. Authenticated with an admin-minted **Service token** and, on data requests, an acting-user header checked against an active, approved account on every call.
+_Avoid_: Treating the Integration API as a write API or adding downstream assay schemas to SampleDB
+
+**Service token**:
+An admin-minted random bearer credential stored only as a SHA-256 hash in `api_tokens` and accepted exclusively on `/api/integrations/v1/*`. Distinct from a browser session cookie and from a **Connected app** OAuth token; never accepted on `/api/mcp` or ordinary `/api/*` routes.
+_Avoid_: Conflating with **Connected app** tokens or personal API keys for lab staff
 
 **Record authorship**:
 The users who created and last updated a record (`created_by` and `updated_by` in the database). Detail pages show `"Created <date> by <name> · Updated <date> by <name>"`. Opt-in **Export columns** (`created_by`, `updated_by`) and MCP lookups (`find_collections`, `list_studies`) return user names when recorded. Raw `createdBy` and `updatedBy` integers stay off the wire; API responses carry optional `{ id, name, deactivated? }` objects (`createdByUser`, `updatedByUser`) loaded in one batched query per response and omitted when unset. Older records created before SampleDB recorded creators have no stored user and show `"Not recorded"` (never `"Unknown user"`). Deactivated accounts show `"<name> (deactivated)"`.

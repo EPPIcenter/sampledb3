@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sampledb.eppi.center/schemas/integrations/v1/auth-verify.request.schema.json",
+  "title": "POST /api/integrations/v1/auth/verify request body",
+  "description": "Verify a SampleDB user email or username and password without creating a session.",
+  "type": "object",
+  "properties": {
+    "emailOrUsername": {
+      "type": "string",
+      "minLength": 1
+    },
+    "password": {
+      "type": "string",
+      "minLength": 1
+    }
+  },
+  "required": [
+    "emailOrUsername",
+    "password"
+  ],
+  "additionalProperties": false
+}
