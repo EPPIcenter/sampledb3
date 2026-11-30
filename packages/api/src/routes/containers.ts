@@ -8,7 +8,7 @@ import { validatePage, validateLimit } from '../lib/constants'
 import { createAuthMiddleware, createMemberMiddleware } from '../middleware/auth'
 import { utcNow } from '../lib/datetime'
 import { requireParam } from '../lib/common-validators'
-import { findContainersByBarcode, findTubesUsingBarcode } from '../lib/identifier-resolution'
+import { describeArchivedHolders, findContainersByBarcode, findTubesUsingBarcode } from '../lib/identifier-resolution'
 import { enrichContainerForApi, enrichContainersForApi, toEnrichedContainerApi } from '../lib/container-api-enrichment'
 import { loadContainerReadViews } from '../lib/container-read-view'
 import { mapEnrichedContainerToWire, mapEnrichedContainersToWire } from '../lib/container-wire-mapper'
@@ -221,7 +221,8 @@ async function assertIdentifierFree(
   if (takenBy.length === 0) return
   // Name the stored spelling when only a case or whitespace variant collides.
   const asVariant = takenBy.some((match) => match.barcode === identifier) ? '' : ` as '${takenBy[0].barcode}'`
-  throw new ValidationError(`${label} '${identifier}' is already in use${asVariant}`, {
+  const archived = describeArchivedHolders(takenBy)
+  throw new ValidationError(`${label} '${identifier}' is already in use${asVariant}${archived ? ` by ${archived}` : ''}`, {
     containerIds: takenBy.map((match) => match.containerId),
   })
 }

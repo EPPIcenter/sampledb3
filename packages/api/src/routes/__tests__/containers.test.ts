@@ -27,6 +27,7 @@ import {
   createTestBox,
   createTestSheet,
   createTestPaper,
+  createTestArchivedContainer,
 } from '../../__tests__/helpers/factories'
 import { cryovialBox, cryovialTube, specimen, storageContainer, micronixPlate, micronixTube, box, sheet, paper, staticWell, storageContainerTag, errorLogs } from '../../db/schema'
 import { eq } from 'drizzle-orm'
@@ -662,6 +663,38 @@ describe('Containers API', () => {
       await expectUnchanged(id)
       const tube = await ctx.db.select().from(micronixTube).where(eq(micronixTube.id, id)).get()
       expect(tube?.barcode).toBe('MX-OWN')
+    })
+
+    it('returns 400 naming the Archived container that keeps a barcode', async () => {
+      const archived = await createTestArchivedContainer(ctx.db, { containerType: 'micronix_tube', barcode: 'MX-ARCH', specimenId, unitId })
+      const id = await seedMicronix('MX-MINE', 'A01')
+
+      const res = await ctx.request(`/api/containers/${id}`, {
+        method: 'PATCH',
+        json: { comment: 'changed', barcode: 'MX-ARCH' },
+      })
+
+      expect(res.status).toBe(400)
+      expect(await res.json()).toMatchObject({
+        error: `Barcode 'MX-ARCH' is already in use by archived Container ${archived.id}`,
+        details: { containerIds: [archived.id] },
+      })
+      await expectUnchanged(id)
+    })
+
+    it('returns 400 naming the Archived paper that keeps a sublabel', async () => {
+      const archived = await createTestArchivedContainer(ctx.db, { containerType: 'paper', sublabel: 'SPOT-ARCH', specimenId, unitId })
+      const id = await seedPaper('SPOT-MINE')
+
+      const res = await ctx.request(`/api/containers/${id}`, {
+        method: 'PATCH',
+        json: { sublabel: 'SPOT-ARCH' },
+      })
+
+      expect(res.status).toBe(400)
+      expect(((await res.json()) as { error: string }).error).toBe(
+        `Sublabel 'SPOT-ARCH' is already in use by archived Container ${archived.id}`,
+      )
     })
 
     it('returns 400 for a Paper sublabel already in use and leaves the Container unchanged', async () => {

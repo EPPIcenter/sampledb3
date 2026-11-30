@@ -29,6 +29,7 @@ import {
   createTestBag,
   createTestSpecimen,
   createTestStorageContainer,
+  createTestArchivedContainer,
 } from '../../__tests__/helpers/factories'
 import { setContainerDefaults } from '../settings'
 import { utcNow } from '../datetime'
@@ -463,6 +464,24 @@ describe('derivations-csv', () => {
 
       expect(result.rows[0].valid).toBe(false)
       expect(result.rows[0].error).toMatch(/already used for another container/)
+    })
+
+    it('rejects a child barcode an Archived container keeps and names that Container', async () => {
+      const seed = await seedParent()
+      const archived = await createTestArchivedContainer(testDb, {
+        containerType: 'micronix_tube',
+        barcode: 'MX-ARCH',
+        specimenId: seed.parent.specimenId,
+        unitId: seed.unit.id,
+      })
+      const csv = [header, `${seed.parent.id},PlateDef,B01,MX-ARCH`].join('\n')
+
+      const result = await validateDerivationsCsv(testDb, csv, settings)
+
+      expect(result.rows[0].valid).toBe(false)
+      expect(result.rows[0].error).toBe(
+        `That barcode belongs to archived Container ${archived.id}. Archived Containers keep their barcode; use a different barcode.`,
+      )
     })
 
     it('warns about a mismatched source type even when the first row has no parent', async () => {

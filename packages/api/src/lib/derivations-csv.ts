@@ -23,7 +23,7 @@ import { createDerivation, type CreateDerivationInput } from './derivations'
 import { withRolledBackTransaction, withWriteTransaction } from '../db/write-transaction'
 import { isDateOrTimestamp } from './date-filters'
 import { resolveParentContainerId } from './derivations/parent-container-resolver'
-import { findTubesUsingBarcode } from './identifier-resolution'
+import { describeArchivedHolders, findTubesUsingBarcode } from './identifier-resolution'
 import { checkGridPositionOccupancy } from './container-occupancy'
 import { CollectionPlanner } from './specimen-registration/collections'
 import { ConflictError, sqliteConstraintConflict, ValidationError } from './error-handler'
@@ -807,9 +807,12 @@ export async function validateDerivationsCsv(
             invalidCount++
             continue
           }
-          if (barcode && (await findTubesUsingBarcode(tx, barcode)).length > 0) {
-            validationRow.error =
-              'That barcode is already used for another container. Use a different barcode. Barcodes are scanned and provided by you; the system does not assign them.'
+          const takenBy = barcode ? await findTubesUsingBarcode(tx, barcode) : []
+          if (takenBy.length > 0) {
+            const archived = describeArchivedHolders(takenBy)
+            validationRow.error = archived
+              ? `That barcode belongs to ${archived}. Archived Containers keep their barcode; use a different barcode.`
+              : 'That barcode is already used for another container. Use a different barcode. Barcodes are scanned and provided by you; the system does not assign them.'
             validationRows.push(validationRow)
             invalidCount++
             continue
