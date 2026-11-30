@@ -182,14 +182,17 @@ async function loadControlSources(
     try {
       return {
         batch,
-        parsed: parseControlProperties(batch.definitionProperties, strainMap),
+        parsed: parseControlProperties(batch.definitionProperties, strainMap, { strict: true }),
         propertiesError: null as string | null,
       }
     } catch (error) {
       return {
         batch,
         parsed: emptyParsed,
-        propertiesError: error instanceof Error ? error.message : 'Invalid control properties JSON',
+        propertiesError:
+          error instanceof Error && error.message.length > 0
+            ? error.message
+            : 'Invalid control properties JSON',
       }
     }
   })

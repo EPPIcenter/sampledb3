@@ -1544,15 +1544,15 @@ describe('Integrations v1 API (/api/integrations/v1)', () => {
       const negSpec = await createTestSpecimen(db, ctrlSpecType.id, { controlBatchId: negBatch.id })
       const corruptSpec = await createTestSpecimen(db, ctrlSpecType.id, { controlBatchId: corruptBatch.id })
 
-      const cMix = await createTestStorageContainer(db, { specimenId: mixSpec.id, unitId: unitP.id, totalQuantity: 10, remainingQuantity: 10 })
-      const cLegacy = await createTestStorageContainer(db, { specimenId: legacySpec.id, unitId: unitP.id, totalQuantity: 10, remainingQuantity: 10 })
-      const cNeg = await createTestStorageContainer(db, { specimenId: negSpec.id, unitId: unitP.id, totalQuantity: 10, remainingQuantity: 10 })
-      const cCorrupt = await createTestStorageContainer(db, { specimenId: corruptSpec.id, unitId: unitP.id, totalQuantity: 10, remainingQuantity: 10 })
+      const cMix = await createTestStorageContainer(db, { specimenId: mixSpec.id, unitId: unitP.id })
+      const cLegacy = await createTestStorageContainer(db, { specimenId: legacySpec.id, unitId: unitP.id })
+      const cNeg = await createTestStorageContainer(db, { specimenId: negSpec.id, unitId: unitP.id })
+      const cCorrupt = await createTestStorageContainer(db, { specimenId: corruptSpec.id, unitId: unitP.id })
 
-      await createTestStaticWell(db, { id: cMix.id, collectionId: plate.id, position: 'A01' })
-      await createTestStaticWell(db, { id: cLegacy.id, collectionId: plate.id, position: 'A02' })
-      await createTestStaticWell(db, { id: cNeg.id, collectionId: plate.id, position: 'A03' })
-      await createTestStaticWell(db, { id: cCorrupt.id, collectionId: plate.id, position: 'A04' })
+      await createTestStaticWell(db, { containerId: cMix.id, collectionId: plate.id, position: 'A01' })
+      await createTestStaticWell(db, { containerId: cLegacy.id, collectionId: plate.id, position: 'A02' })
+      await createTestStaticWell(db, { containerId: cNeg.id, collectionId: plate.id, position: 'A03' })
+      await createTestStaticWell(db, { containerId: cCorrupt.id, collectionId: plate.id, position: 'A04' })
 
       // 1. Check POST /api/integrations/v1/containers/resolve
       const resolveRes = await integrationFetch('/containers/resolve', {
@@ -1648,6 +1648,7 @@ describe('Integrations v1 API (/api/integrations/v1)', () => {
       const provRes = await integrationFetch('/provenance/lookup', {
         actingUser: activeViewerId,
         json: {
+          specimenIds: [mixSpec.id, legacySpec.id, corruptSpec.id],
           containerIds: [cMix.id, cLegacy.id, cCorrupt.id],
         },
       })
@@ -1670,6 +1671,9 @@ describe('Integrations v1 API (/api/integrations/v1)', () => {
         ],
       })
 
+      const mixSpecProv = provBody.specimens.find((s) => s.id === mixSpec.id)!
+      expect(mixSpecProv.source).toEqual(mixContainer.source)
+
       const legacyContainer = provBody.containers.find((c) => c.id === cLegacy.id)!
       expect(legacyContainer.source).toMatchObject({
         type: 'control',
@@ -1687,6 +1691,8 @@ describe('Integrations v1 API (/api/integrations/v1)', () => {
         id: corruptBatch.id,
         propertiesError: 'Invalid control properties JSON',
       })
+      const corruptSpecProv = provBody.specimens.find((s) => s.id === corruptSpec.id)!
+      expect(corruptSpecProv.source).toEqual(corruptContainer.source)
     })
   })
 })

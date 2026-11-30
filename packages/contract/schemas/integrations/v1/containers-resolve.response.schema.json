@@ -1114,6 +1114,7 @@
                             "type": "string"
                           },
                           "strains": {
+                            "minItems": 1,
                             "type": "array",
                             "items": {
                               "type": "object",
@@ -2440,6 +2441,7 @@
                               "type": "string"
                             },
                             "strains": {
+                              "minItems": 1,
                               "type": "array",
                               "items": {
                                 "type": "object",

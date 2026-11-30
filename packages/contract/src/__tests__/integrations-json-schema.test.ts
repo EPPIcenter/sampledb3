@@ -145,7 +145,7 @@ describe('integrations/v1 JSON Schema exports', () => {
       }).success,
     ).toBe(true)
 
-    // Rejects invalid strainId, out-of-range percentage, empty propertiesError, and extra keys
+    // Rejects invalid strainId, out-of-range percentage, empty strains/propertiesError, and null values
     expect(
       controlSourceWireSchema.safeParse({
         type: 'control',
@@ -168,9 +168,27 @@ describe('integrations/v1 JSON Schema exports', () => {
       controlSourceWireSchema.safeParse({
         type: 'control',
         id: 6,
+        name: 'Empty-Strains',
+        controlType: 'blood',
+        strains: [],
+      }).success,
+    ).toBe(false)
+    expect(
+      controlSourceWireSchema.safeParse({
+        type: 'control',
+        id: 7,
         name: 'Empty-Err',
         controlType: 'blood',
         propertiesError: '',
+      }).success,
+    ).toBe(false)
+    expect(
+      controlSourceWireSchema.safeParse({
+        type: 'control',
+        id: 8,
+        name: 'Null-Pct',
+        controlType: 'blood',
+        strains: [{ strainId: 1, name: '3D7', percentage: null }],
       }).success,
     ).toBe(false)
   })

@@ -49,6 +49,7 @@ export {
   type IntegrationContainerWire,
   type IntegrationSpecimenSummaryWire,
   type ControlStrainShareWire,
+  type ControlSourceWire,
   type SpecimenSourceWire,
   type ResolveIdentifier,
   type ResolveRowInput,

@@ -289,10 +289,12 @@ export const controlSourceWireSchema = z
     targetDensityUnit: z.string().optional(),
     targetDensityUnitId: integrationEntityIdSchema.optional(),
     strainComposition: z.string().optional(),
-    strains: z.array(controlStrainShareWireSchema).optional(),
+    strains: z.array(controlStrainShareWireSchema).min(1).optional(),
     propertiesError: nonEmptyStringSchema.optional(),
   })
   .strict()
+
+export type ControlSourceWire = z.infer<typeof controlSourceWireSchema>
 
 export const specimenSourceWireSchema = z.discriminatedUnion('type', [
   subjectSourceWireSchema,
