@@ -22,6 +22,7 @@ import { resolveContainerByBarcode } from '../identifier-resolution'
 import {
   resolveContainerByPosition,
   resolveContainerByIdentifier,
+  resolveContainersByIdentifiers,
   inferCollectionTypeFromContainers,
   executeMoves,
   type ContainerInfo,
@@ -553,6 +554,106 @@ describe('container-move', () => {
       expect((await resolveContainerByIdentifier(testDb, { type: 'container_id', containerId: cryovial.id }))?.currentPosition).toBe('A01')
       // A container id still resolves a tube whose barcode is shared.
       expect((await resolveContainerByIdentifier(testDb, { type: 'container_id', containerId: micronix.id }))?.containerId).toBe(micronix.id)
+    })
+  })
+
+  describe('executeMoves with an Archived container', () => {
+    async function setupPlateWithTube() {
+      const storageType = await createTestStorageType(testDb, { name: 'FreezerArchived' })
+      const location = await createTestLocation(testDb, { name: 'LocArchived', storageTypeId: String(storageType.id) })
+      const plate = await createTestMicronixPlate(testDb, { name: 'ArchPlate', locationId: location.id })
+      const stored = await createTestStorageContainer(testDb, {})
+      await createTestMicronixTube(testDb, { containerId: stored.id, collectionId: plate.id, barcode: 'STORED-1', position: 'A01' })
+      return { plate, stored }
+    }
+
+    it('refuses an Archived tube named by barcode and says to return it to storage first', async () => {
+      const { stored } = await setupPlateWithTube()
+      const archived = await createTestArchivedContainer(testDb, { containerType: 'micronix_tube', barcode: 'MX-ARCH', specimenId: stored.specimenId, unitId: stored.unitId })
+
+      const result = await executeMoves(testDb, {
+        mappings: [{ fromCollectionName: 'ArchPlate', toCollectionName: 'ArchPlate' }],
+        moves: [{ identifier: { type: 'barcode', barcode: 'MX-ARCH' }, targetPosition: 'B01' }],
+      })
+
+      expect(result).toEqual({
+        success: false,
+        moved: 0,
+        errors: [{ row: 1, error: 'Container "MX-ARCH" is archived. Return it to storage before moving it.' }],
+      })
+      const tube = await testDb.select().from(micronixTube).where(eq(micronixTube.id, archived.id)).get()
+      expect(tube).toMatchObject({ collectionId: null, position: null })
+    })
+
+    it('refuses an Archived static well named by container id', async () => {
+      const { stored } = await setupPlateWithTube()
+      const archived = await createTestArchivedContainer(testDb, { containerType: 'static_well', specimenId: stored.specimenId, unitId: stored.unitId })
+
+      const result = await executeMoves(testDb, {
+        mappings: [{ fromCollectionName: 'ArchPlate', toCollectionName: 'ArchPlate' }],
+        moves: [{ identifier: { type: 'container_id', containerId: archived.id }, targetPosition: 'B01' }],
+      })
+
+      expect(result.errors).toEqual([
+        { row: 1, error: `Container ID ${archived.id} is archived. Return it to storage before moving it.` },
+      ])
+    })
+
+    it('moves the stored rows of a best-effort move and refuses only the Archived one', async () => {
+      const { stored } = await setupPlateWithTube()
+      await createTestArchivedContainer(testDb, { containerType: 'micronix_tube', barcode: 'MX-ARCH', specimenId: stored.specimenId, unitId: stored.unitId })
+
+      const result = await executeMoves(testDb, {
+        atomicMode: 'best_effort',
+        mappings: [{ fromCollectionName: 'ArchPlate', toCollectionName: 'ArchPlate' }],
+        moves: [
+          { identifier: { type: 'barcode', barcode: 'MX-ARCH' }, targetPosition: 'B01' },
+          { identifier: { type: 'barcode', barcode: 'STORED-1' }, targetPosition: 'B02' },
+        ],
+      })
+
+      expect(result).toEqual({
+        success: false,
+        moved: 1,
+        errors: [{ row: 1, error: 'Container "MX-ARCH" is archived. Return it to storage before moving it.' }],
+      })
+      const tube = await testDb.select().from(micronixTube).where(eq(micronixTube.id, stored.id)).get()
+      expect(tube?.position).toBe('B02')
+    })
+
+    it('refuses an Archived paper in a sheet move', async () => {
+      const storageType = await createTestStorageType(testDb, { name: 'FreezerArchPaper' })
+      const location = await createTestLocation(testDb, { name: 'LocArchPaper', storageTypeId: String(storageType.id) })
+      const holder = await createTestBox(testDb, { name: 'ArchPaperBox', locationId: location.id })
+      await createTestSheet(testDb, { name: 'ArchSheet', boxId: holder.id })
+      const archived = await createTestArchivedContainer(testDb, { containerType: 'paper', sublabel: 'spot-1' })
+
+      const result = await executeMoves(testDb, {
+        mappings: [{ fromCollectionName: 'ArchSheet', toCollectionName: 'ArchSheet' }],
+        moves: [{ identifier: { type: 'container_id', containerId: archived.id }, targetPosition: '' }],
+      })
+
+      expect(result.errors).toEqual([
+        { row: 1, error: 'Container "spot-1" is archived. Return it to storage before moving it.' },
+      ])
+    })
+  })
+
+  describe('resolveContainersByIdentifiers with an Archived container', () => {
+    it('returns the archived error instead of the container', async () => {
+      const archived = await createTestArchivedContainer(testDb, { containerType: 'cryovial_tube', barcode: 'CV-ARCH' })
+
+      const results = await resolveContainersByIdentifiers(testDb, [
+        { type: 'barcode', barcode: 'CV-ARCH' },
+        { type: 'container_id', containerId: archived.id },
+      ])
+
+      for (const key of ['CV-ARCH', `container_${archived.id}`]) {
+        const resolved = results.get(key)
+        expect(resolved && 'error' in resolved ? resolved.error.message : resolved).toBe(
+          'Container "CV-ARCH" is archived. Return it to storage before moving it.',
+        )
+      }
     })
   })
 

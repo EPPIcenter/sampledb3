@@ -192,7 +192,7 @@ export const collectionsApi = {
       containers: Array<{
         identifier: { type: string; value: string } | string
         container: unknown
-        /** Set, with `container` null, when a barcode matches more than one Container. */
+        /** Set, with `container` null, when a barcode matches more than one Container or names an Archived container. */
         error?: string
         candidates?: Array<{ containerId: number; containerType: string; barcode: string }>
       }>

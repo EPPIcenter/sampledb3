@@ -23,6 +23,7 @@ import {
   createTestStaticWell,
   createTestCryovialBox,
   createTestCryovialTube,
+  createTestArchivedContainer,
 } from '../../__tests__/helpers/factories'
 import { setScannerConfigurations } from '../../lib/settings'
 import { eq } from 'drizzle-orm'
@@ -602,6 +603,46 @@ describe('Collections API', () => {
       expect(body.errors).toEqual([{ row: 1, error: expect.stringMatching(/^Ambiguous barcode 'SHARED'/) }])
       const tube = await ctx.db.select().from(micronixTube).where(eq(micronixTube.id, micronix)).get()
       expect(tube?.position).toBe('A01')
+    })
+  })
+
+  describe('Archived containers in a Scan move', () => {
+    it('resolve returns no container and says the Container is archived', async () => {
+      await createTestArchivedContainer(ctx.db, { containerType: 'micronix_tube', barcode: 'MX-ARCH' })
+
+      const res = await ctx.request('/api/collections/containers/resolve', {
+        method: 'POST',
+        json: { identifiers: [{ type: 'barcode', barcode: 'MX-ARCH' }] },
+      })
+
+      expect(res.status).toBe(200)
+      const body = (await res.json()) as { containers: Array<Record<string, unknown>> }
+      expect(body.containers).toHaveLength(1)
+      expect(body.containers[0].container ?? null).toBeNull()
+      expect(body.containers[0].error).toBe('Container "MX-ARCH" is archived. Return it to storage before moving it.')
+      expect(body.containers[0]).not.toHaveProperty('candidates')
+    })
+
+    it('move refuses the row with the archived message', async () => {
+      const storageType = await createTestStorageType(ctx.db, { name: 'Freezer' })
+      const loc = await createTestLocation(ctx.db, { name: 'Loc', storageTypeId: String(storageType.id), canContainCollections: true })
+      await createTestMicronixPlate(ctx.db, { name: 'PLATE-A', locationId: loc.id })
+      await createTestArchivedContainer(ctx.db, { containerType: 'micronix_tube', barcode: 'MX-ARCH' })
+
+      const res = await ctx.request('/api/collections/containers/move', {
+        method: 'POST',
+        json: {
+          collectionType: 'micronix_plate',
+          mappings: [{ fromCollectionName: 'PLATE-A', toCollectionName: 'PLATE-A' }],
+          moves: [{ identifier: { type: 'barcode', barcode: 'MX-ARCH' }, targetPosition: 'B01' }],
+        },
+      })
+
+      expect(res.status).toBe(400)
+      const body = (await res.json()) as { errors: Array<{ row: number; error: string }> }
+      expect(body.errors).toEqual([
+        { row: 1, error: 'Container "MX-ARCH" is archived. Return it to storage before moving it.' },
+      ])
     })
   })
 

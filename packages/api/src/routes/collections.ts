@@ -2,7 +2,7 @@ import { Hono, type Context } from 'hono'
 import { z } from 'zod'
 import type { Database } from '../db/client'
 import { executeMoves, type BatchMoveRequest, type ContainerInfo } from '../lib/container-move'
-import type { BarcodeMatch } from '../lib/identifier-resolution'
+import { AmbiguousBarcodeError, type BarcodeMatch } from '../lib/identifier-resolution'
 import { executeCollectionMoves, type CollectionMoveRequest } from '../lib/collection-move'
 import { createAdminMiddleware, createAuthMiddleware, createMemberMiddleware } from '../middleware/auth'
 import { handleRouteError, RouteError } from '../lib/error-handler'
@@ -251,10 +251,11 @@ export function createCollectionsRoutes(database: Database): Hono {
       const { resolveContainersByIdentifiers } = await import('../lib/container-move')
       const containers = await resolveContainersByIdentifiers(database, data.identifiers)
 
-      // An ambiguous barcode comes back with no container and the error that lists its candidates.
+      // An identifier a Scan move can't use comes back with no container and the error saying why:
+      // an ambiguous barcode also lists its candidates; an Archived container must be returned to storage.
       const result: Array<
         | { identifier: unknown; container: ContainerInfo }
-        | { identifier: unknown; container: null; error: string; candidates: BarcodeMatch[] }
+        | { identifier: unknown; container: null; error: string; candidates?: BarcodeMatch[] }
       > = []
       for (const [key, resolved] of containers.entries()) {
         const identifier = data.identifiers.find(
@@ -269,8 +270,8 @@ export function createCollectionsRoutes(database: Database): Hono {
           result.push({
             identifier: identifier || key,
             container: null,
-            error: resolved.ambiguous.message,
-            candidates: resolved.ambiguous.candidates,
+            error: resolved.error.message,
+            ...(resolved.error instanceof AmbiguousBarcodeError ? { candidates: resolved.error.candidates } : {}),
           })
         }
       }
