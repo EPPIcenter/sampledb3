@@ -14,6 +14,7 @@ import {
 } from '../identifier-resolution'
 import { SQL_IN_CHUNK_SIZE } from '../sql-helpers'
 import {
+  createTestArchivedContainer,
   createTestStudy,
   createTestStudySubject,
   createTestSpecimenType,
@@ -150,6 +151,24 @@ describe('identifier-resolution lib', () => {
       await seedSharedCryovialBarcode('CK3-3FR4')
       expect(await findContainersByBarcode(testDb, 'Ck3-3Fr4')).toEqual([])
       expect(await findContainersByBarcode(testDb, ' Ck3-3Fr4 ', { ignoreCase: true })).toHaveLength(2)
+    })
+  })
+
+  describe('findContainersByBarcode for an Archived container', () => {
+    it('matches an archived tube by barcode and reports no current Collection', async () => {
+      const archived = await createTestArchivedContainer(testDb, { containerType: 'micronix_tube', barcode: 'MX-GONE' })
+
+      expect(await findContainersByBarcode(testDb, 'MX-GONE')).toEqual([
+        {
+          containerId: archived.id,
+          containerType: 'micronix_tube',
+          barcode: 'MX-GONE',
+          currentCollectionId: null,
+          currentCollectionName: null,
+          currentCollectionType: 'micronix_plate',
+          currentPosition: null,
+        },
+      ])
     })
   })
 

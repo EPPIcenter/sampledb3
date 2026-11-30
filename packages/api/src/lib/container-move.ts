@@ -108,12 +108,11 @@ export async function resolveContainerByPosition(
         .get()
 
       if (cryovial) {
-        const boxRec = await database.select({ name: cryovialBox.name }).from(cryovialBox).where(eq(cryovialBox.id, cryovial.collectionId)).get()
         return {
           containerId: cryovial.id,
           containerType: 'cryovial_tube',
-          currentCollectionId: cryovial.collectionId,
-          currentCollectionName: boxRec?.name || null,
+          currentCollectionId: collectionId,
+          currentCollectionName: await cryovialBoxName(database, collectionId),
           currentCollectionType: 'cryovial_box',
           currentPosition: cryovial.position || null,
           barcode: cryovial.barcode || null,
@@ -130,12 +129,11 @@ export async function resolveContainerByPosition(
         .get()
 
       if (tubeRec) {
-        const plate = await database.select({ name: micronixPlate.name }).from(micronixPlate).where(eq(micronixPlate.id, tubeRec.collectionId)).get()
         return {
           containerId: tubeRec.id,
           containerType: 'micronix_tube',
-          currentCollectionId: tubeRec.collectionId,
-          currentCollectionName: plate?.name || null,
+          currentCollectionId: collectionId,
+          currentCollectionName: await micronixPlateName(database, collectionId),
           currentCollectionType: 'micronix_plate',
           currentPosition: tubeRec.position || null,
           barcode: tubeRec.barcode,
@@ -149,12 +147,11 @@ export async function resolveContainerByPosition(
         .get()
 
       if (well) {
-        const plate = await database.select({ name: micronixPlate.name }).from(micronixPlate).where(eq(micronixPlate.id, well.collectionId)).get()
         return {
           containerId: well.id,
           containerType: 'static_well',
-          currentCollectionId: well.collectionId,
-          currentCollectionName: plate?.name || null,
+          currentCollectionId: collectionId,
+          currentCollectionName: await micronixPlateName(database, collectionId),
           currentCollectionType: 'micronix_plate',
           currentPosition: well.position || null,
           barcode: null,
@@ -202,6 +199,25 @@ export interface ContainerIdentifier {
   containerId?: number
 }
 
+// Name of a Container's Collection, or null when it has none (an Archived container) or the row is gone.
+async function micronixPlateName(database: Database, id: number | null): Promise<string | null> {
+  if (id == null) return null
+  const row = await database.select({ name: micronixPlate.name }).from(micronixPlate).where(eq(micronixPlate.id, id)).get()
+  return row?.name || null
+}
+
+async function cryovialBoxName(database: Database, id: number | null): Promise<string | null> {
+  if (id == null) return null
+  const row = await database.select({ name: cryovialBox.name }).from(cryovialBox).where(eq(cryovialBox.id, id)).get()
+  return row?.name || null
+}
+
+async function sheetName(database: Database, id: number | null): Promise<string | null> {
+  if (id == null) return null
+  const row = await database.select({ name: sheet.name }).from(sheet).where(eq(sheet.id, id)).get()
+  return row?.name || null
+}
+
 /**
  * Resolve container by container ID
  */
@@ -211,7 +227,7 @@ export async function resolveContainerByContainerId(database: Database, containe
     containerId: micronix.id,
     containerType: 'micronix_tube',
     currentCollectionId: micronix.collectionId,
-    currentCollectionName: (await database.select({ name: micronixPlate.name }).from(micronixPlate).where(eq(micronixPlate.id, micronix.collectionId)).get())?.name || null,
+    currentCollectionName: await micronixPlateName(database, micronix.collectionId),
     currentCollectionType: 'micronix_plate',
     currentPosition: micronix.position,
     barcode: micronix.barcode,
@@ -222,7 +238,7 @@ export async function resolveContainerByContainerId(database: Database, containe
     containerId: cryovial.id,
     containerType: 'cryovial_tube',
     currentCollectionId: cryovial.collectionId,
-    currentCollectionName: (await database.select({ name: cryovialBox.name }).from(cryovialBox).where(eq(cryovialBox.id, cryovial.collectionId)).get())?.name || null,
+    currentCollectionName: await cryovialBoxName(database, cryovial.collectionId),
     currentCollectionType: 'cryovial_box',
     currentPosition: cryovial.position,
     barcode: cryovial.barcode,
@@ -233,7 +249,7 @@ export async function resolveContainerByContainerId(database: Database, containe
     containerId: well.id,
     containerType: 'static_well',
     currentCollectionId: well.collectionId,
-    currentCollectionName: (await database.select({ name: micronixPlate.name }).from(micronixPlate).where(eq(micronixPlate.id, well.collectionId)).get())?.name || null,
+    currentCollectionName: await micronixPlateName(database, well.collectionId),
     currentCollectionType: 'micronix_plate',
     currentPosition: well.position,
     barcode: null,
@@ -244,7 +260,7 @@ export async function resolveContainerByContainerId(database: Database, containe
     containerId: paperRec.id,
     containerType: 'paper',
     currentCollectionId: paperRec.sheetId,
-    currentCollectionName: (await database.select({ name: sheet.name }).from(sheet).where(eq(sheet.id, paperRec.sheetId)).get())?.name || null,
+    currentCollectionName: await sheetName(database, paperRec.sheetId),
     currentCollectionType: 'sheet',
     currentPosition: null,
     barcode: paperRec.sublabel,

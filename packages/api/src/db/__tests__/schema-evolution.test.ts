@@ -21,6 +21,7 @@ import {
 } from '../migration-runner'
 import { drizzle } from 'drizzle-orm/bun-sqlite'
 import * as schema from '../schema'
+import { migrateEmptyDatabaseToVersion } from './fixtures/database-at-version'
 import { listContainersWithInvalidGridPosition, listSpecimensWithNonIsoCollectionDate } from '../../lib/data-audit'
 
 /** Tables that migrations 004+ alter, so older-version fixtures can migrate to current. */
@@ -1008,6 +1009,7 @@ describe('schema evolution', () => {
     sqlite.exec('CREATE TABLE schema_version (version INTEGER NOT NULL)')
     sqlite.exec('INSERT INTO schema_version (version) VALUES (16)')
     sqlite.exec(`CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT NOT NULL)`)
+    createTablesForLaterMigrations(sqlite)
 
     evolveOperationalSchema(sqlite)
     expect(getRecordedSchemaVersion(sqlite)).toBe(CURRENT_SCHEMA_VERSION)
@@ -1032,6 +1034,144 @@ describe('schema evolution', () => {
     runSqlMigration(sqlite, 17, migration!.path)
     expect(getRecordedSchemaVersion(sqlite)).toBe(17)
     sqlite.close()
+  })
+
+  describe('migration 018 (nullable Container placement, archive columns)', () => {
+    /** A version 1 install brought to version 17 by the numbered migrations, before 018 runs. */
+    function openVersion17Database(): Database {
+      const sqlite = new Database(testDbPath)
+      migrateEmptyDatabaseToVersion(sqlite, 17)
+      expect(getRecordedSchemaVersion(sqlite)).toBe(17)
+      return sqlite
+    }
+
+    /** Seed one stored Container of each type, plus a micronix tube whose plate no longer exists. */
+    function seedVersion17Containers(sqlite: Database): void {
+      sqlite.exec(`INSERT INTO location (id, name, storage_type_id, path) VALUES (1, 'Freezer', 'freezer', 'Freezer')`)
+      sqlite.exec(`INSERT INTO micronix_plate (id, location_id, name, created, last_updated) VALUES (1, 1, 'P1', 'x', 'x')`)
+      sqlite.exec(`INSERT INTO cryovial_box (id, location_id, name, created, last_updated) VALUES (1, 1, 'B1', 'x', 'x')`)
+      sqlite.exec(`INSERT INTO box (id, location_id, name, created, last_updated) VALUES (1, 1, 'Box1', 'x', 'x')`)
+      sqlite.exec(`INSERT INTO sheet (id, name, box_id) VALUES (1, 'S1', 1)`)
+      sqlite.exec(`INSERT INTO specimen_type (id, name, created, last_updated) VALUES (1, 'Blood', 'x', 'x')`)
+      sqlite.exec(`INSERT INTO study (id, title, short_code, is_longitudinal, lead_person, created, last_updated)
+        VALUES (1, 'Study', 'ST', 0, 'Lead', 'x', 'x')`)
+      sqlite.exec(`INSERT INTO study_subject (id, study_id, name, created, last_updated) VALUES (1, 1, 'S-1', 'x', 'x')`)
+      sqlite.exec(`INSERT INTO specimen (id, study_subject_id, specimen_type_id) VALUES (1, 1, 1)`)
+      sqlite.exec(`INSERT INTO unit (id, symbol, name, category) VALUES (1, 'uL', 'microliter', 'volume')`)
+      for (const id of [1, 2, 3, 4, 5]) {
+        sqlite.exec(`INSERT INTO storage_container (id, specimen_id, unit_id) VALUES (${id}, 1, 1)`)
+      }
+      sqlite.exec(`INSERT INTO micronix_tube (id, collection_id, barcode, position) VALUES (1, 1, 'M1', 'A01')`)
+      sqlite.exec(`INSERT INTO cryovial_tube (id, collection_id, barcode, position) VALUES (2, 1, 'C1', 'B02')`)
+      sqlite.exec(`INSERT INTO static_well (id, collection_id, position) VALUES (3, 1, 'C03')`)
+      sqlite.exec(`INSERT INTO paper (id, sheet_id, sublabel) VALUES (4, 1, 'spot-1')`)
+      // A legacy install can hold a tube whose plate row is gone.
+      sqlite.exec('PRAGMA foreign_keys = OFF')
+      sqlite.exec(`INSERT INTO micronix_tube (id, collection_id, barcode, position) VALUES (5, 999, 'M-DANGLING', NULL)`)
+      sqlite.exec('PRAGMA foreign_keys = ON')
+    }
+
+    const subtypeIndexNames = (sqlite: Database) =>
+      (
+        sqlite
+          .prepare(
+            `SELECT name FROM sqlite_master WHERE type = 'index'
+             AND tbl_name IN ('micronix_tube', 'cryovial_tube', 'static_well', 'paper') ORDER BY name`,
+          )
+          .all() as Array<{ name: string }>
+      ).map((row) => row.name)
+
+    it('upgrades a v17 database with a dangling collection_id, keeping every row and all 12 subtype indexes', () => {
+      const sqlite = openVersion17Database()
+      seedVersion17Containers(sqlite)
+      const indexesBefore = subtypeIndexNames(sqlite)
+      expect(indexesBefore).toHaveLength(12)
+
+      evolveOperationalSchema(sqlite)
+
+      expect(getRecordedSchemaVersion(sqlite)).toBe(CURRENT_SCHEMA_VERSION)
+      expect(sqlite.prepare('SELECT id, collection_id, barcode, position FROM micronix_tube ORDER BY id').all()).toEqual([
+        { id: 1, collection_id: 1, barcode: 'M1', position: 'A01' },
+        { id: 5, collection_id: 999, barcode: 'M-DANGLING', position: null },
+      ])
+      expect(sqlite.prepare('SELECT id, collection_id, barcode, position FROM cryovial_tube').all()).toEqual([
+        { id: 2, collection_id: 1, barcode: 'C1', position: 'B02' },
+      ])
+      expect(sqlite.prepare('SELECT id, collection_id, position FROM static_well').all()).toEqual([
+        { id: 3, collection_id: 1, position: 'C03' },
+      ])
+      expect(sqlite.prepare('SELECT id, sheet_id, sublabel FROM paper').all()).toEqual([
+        { id: 4, sheet_id: 1, sublabel: 'spot-1' },
+      ])
+      expect(subtypeIndexNames(sqlite)).toEqual(indexesBefore)
+      sqlite.close()
+    })
+
+    it('makes the subtype Collection columns nullable and adds the archive columns to storage_container', () => {
+      const sqlite = openVersion17Database()
+      evolveOperationalSchema(sqlite)
+
+      const notNull = (table: string, column: string) =>
+        (sqlite.prepare(`SELECT "notnull" AS n FROM pragma_table_info('${table}') WHERE name = ?`).get(column) as { n: number }).n
+      expect(notNull('micronix_tube', 'collection_id')).toBe(0)
+      expect(notNull('cryovial_tube', 'collection_id')).toBe(0)
+      expect(notNull('static_well', 'collection_id')).toBe(0)
+      expect(notNull('paper', 'sheet_id')).toBe(0)
+
+      const containerColumns = (
+        sqlite.prepare(`SELECT name FROM pragma_table_info('storage_container')`).all() as Array<{ name: string }>
+      ).map((row) => row.name)
+      expect(containerColumns).toEqual(
+        expect.arrayContaining([
+          'archived_at',
+          'archived_by',
+          'archive_reason',
+          'archived_from_collection_type',
+          'archived_from_collection_id',
+          'archived_from_collection_name',
+          'archived_from_position',
+          'archived_from_location_path',
+        ]),
+      )
+      const containerForeignKeys = sqlite
+        .prepare(`SELECT "from", "table" FROM pragma_foreign_key_list('storage_container')`)
+        .all() as Array<{ from: string; table: string }>
+      expect(containerForeignKeys).toContainEqual({ from: 'archived_by', table: 'users' })
+      // The snapshot names a Collection without a foreign key, so the Collection can be deleted.
+      expect(containerForeignKeys.map((fk) => fk.from)).not.toContain('archived_from_collection_id')
+
+      const archivedIndex = sqlite
+        .prepare(`SELECT sql FROM sqlite_master WHERE type = 'index' AND name = 'storage_container_archived_at_idx'`)
+        .get() as { sql: string } | null
+      expect(archivedIndex?.sql).toContain('WHERE archived_at IS NOT NULL')
+      sqlite.close()
+    })
+
+    it.each([
+      ['micronix_tube', `INSERT INTO micronix_tube (id, collection_id, barcode, position) VALUES (10, NULL, 'M10', ?)`],
+      ['cryovial_tube', `INSERT INTO cryovial_tube (id, collection_id, barcode, position) VALUES (10, NULL, 'C10', ?)`],
+      ['static_well', `INSERT INTO static_well (id, collection_id, position) VALUES (10, NULL, ?)`],
+    ])('%s rejects a Grid position without a Collection and accepts a Container with neither', (_table, insert) => {
+      const sqlite = openVersion17Database()
+      seedVersion17Containers(sqlite)
+      evolveOperationalSchema(sqlite)
+      sqlite.exec(`INSERT INTO storage_container (id, specimen_id, unit_id) VALUES (10, 1, 1)`)
+
+      expect(() => sqlite.prepare(insert).run('A01')).toThrow(/CHECK constraint failed/)
+      expect(() => sqlite.prepare(insert).run(null)).not.toThrow()
+      sqlite.close()
+    })
+
+    it('fresh databases from initial_schema.sql enforce the same Grid position CHECK', () => {
+      const { sqlite } = openOperationalDatabase(testDbPath)
+      for (const table of ['micronix_tube', 'cryovial_tube', 'static_well']) {
+        const tableSql = (
+          sqlite.prepare(`SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?`).get(table) as { sql: string }
+        ).sql
+        expect(tableSql.replace(/\s+/g, ' ')).toContain('CHECK (collection_id IS NOT NULL OR position IS NULL)')
+      }
+      sqlite.close()
+    })
   })
 
   it('fail-hard: invalid migration leaves schema_version unchanged', () => {

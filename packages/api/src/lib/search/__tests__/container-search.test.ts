@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import type { Database } from '../../../db/client'
 import { setupTestDatabase, cleanupTestDatabase } from '../../../__tests__/helpers/db-setup'
 import {
+  createTestArchivedContainer,
   createTestLocation,
   createTestMicronixPlate,
   createTestSpecimen,
@@ -62,5 +63,36 @@ describe('container-search', () => {
       locationPath: 'Search Freezer',
       url: `/containers/${container.id}`,
     })
+  })
+
+  it('finds an Archived container by barcode with no Location and no Collection id in its subtitle', async () => {
+    const archived = await createTestArchivedContainer(testDb, { containerType: 'cryovial_tube', barcode: 'CV-GONE-1' })
+
+    const results = await searchContainers(testDb, 'CV-GONE')
+
+    expect(results).toEqual([
+      expect.objectContaining({
+        id: archived.id,
+        title: 'Cryovial Tube: CV-GONE-1',
+        subtitle: 'Box: none, Position: N/A',
+        locationId: null,
+        locationPath: undefined,
+      }),
+    ])
+  })
+
+  it('finds an Archived container by id', async () => {
+    const archived = await createTestArchivedContainer(testDb, { containerType: 'micronix_tube', barcode: 'MX-GONE-7' })
+
+    const results = await searchContainers(testDb, String(archived.id))
+
+    expect(results).toEqual([
+      expect.objectContaining({
+        id: archived.id,
+        title: `Micronix Tube #${archived.id}`,
+        subtitle: 'Barcode: MX-GONE-7',
+        locationId: null,
+      }),
+    ])
   })
 })

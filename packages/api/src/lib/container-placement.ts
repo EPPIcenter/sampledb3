@@ -41,14 +41,31 @@ export type ContainerPlacementParentCollection = {
   name: string
 }
 
+export type KnownContainerSubtype = Exclude<ContainerSubtype, 'unknown'>
+
+/** A typed Container in a Collection. */
 export type KnownContainerPlacement = {
-  containerType: Exclude<ContainerSubtype, 'unknown'>
+  containerType: KnownContainerSubtype
   collection: ContainerPlacementCollection
   location: ContainerPlacementLocation | null
   parentCollection: ContainerPlacementParentCollection | null
   locationPath?: string
 }
 
+/**
+ * A typed Container with no Collection: an Archived container (ADR 0015). Its subtype row keeps its
+ * identifier but has no Collection, Grid position, or Location. The last-known placement lives in
+ * the archive snapshot on storage_container, not here.
+ */
+export type ArchivedContainerPlacement = {
+  containerType: KnownContainerSubtype
+  collection: null
+  location: null
+  parentCollection: null
+  locationPath?: undefined
+}
+
+/** A Container with no subtype row. */
 export type UnknownContainerPlacement = {
   containerType: 'unknown'
   collection: null
@@ -57,7 +74,7 @@ export type UnknownContainerPlacement = {
   locationPath?: undefined
 }
 
-export type ContainerPlacement = KnownContainerPlacement | UnknownContainerPlacement
+export type ContainerPlacement = KnownContainerPlacement | ArchivedContainerPlacement | UnknownContainerPlacement
 
 export type MicronixSubtypeDetails = {
   barcode: string | null
@@ -145,7 +162,15 @@ function isUnknownPlacement(placement: ContainerPlacement): placement is Unknown
   return placement.containerType === 'unknown'
 }
 
-function setPlacementIfUnset(map: Map<number, ContainerPlacement>, id: number, placement: KnownContainerPlacement) {
+function archivedPlacement(containerType: KnownContainerSubtype): ArchivedContainerPlacement {
+  return { containerType, collection: null, location: null, parentCollection: null }
+}
+
+function setPlacementIfUnset(
+  map: Map<number, ContainerPlacement>,
+  id: number,
+  placement: KnownContainerPlacement | ArchivedContainerPlacement,
+) {
   const current = map.get(id)
   if (current && !isUnknownPlacement(current)) return
   map.set(id, placement)
@@ -222,6 +247,10 @@ export async function resolveContainerPlacements(
   ])
 
   for (const tube of micronixTubesList) {
+    if (tube.collectionId == null) {
+      setPlacementIfUnset(placementMap, tube.id, archivedPlacement('micronix_tube'))
+      continue
+    }
     const locationPath = formatLocationPath(tube)
     setPlacementIfUnset(placementMap, tube.id, {
       containerType: 'micronix_tube',
@@ -238,6 +267,10 @@ export async function resolveContainerPlacements(
   }
 
   for (const tube of cryovialTubesList) {
+    if (tube.collectionId == null) {
+      setPlacementIfUnset(placementMap, tube.id, archivedPlacement('cryovial_tube'))
+      continue
+    }
     const locationPath = formatLocationPath(tube)
     setPlacementIfUnset(placementMap, tube.id, {
       containerType: 'cryovial_tube',
@@ -289,6 +322,10 @@ export async function resolveContainerPlacements(
   const bagLocationById = new Map(bagsWithLocation.map((row) => [row.bagId, row]))
 
   for (const p of papersList) {
+    if (p.sheetId == null) {
+      setPlacementIfUnset(placementMap, p.id, archivedPlacement('paper'))
+      continue
+    }
     let locationPath: string | undefined
     let locationFields: ContainerPlacementLocation | null = null
     let parentCollection: ContainerPlacementParentCollection | null = null
@@ -323,6 +360,10 @@ export async function resolveContainerPlacements(
   }
 
   for (const well of staticWellsList) {
+    if (well.collectionId == null) {
+      setPlacementIfUnset(placementMap, well.id, archivedPlacement('static_well'))
+      continue
+    }
     const locationPath = formatLocationPath(well)
     setPlacementIfUnset(placementMap, well.id, {
       containerType: 'static_well',

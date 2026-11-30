@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { setupTestDatabase, cleanupTestDatabase } from '../../__tests__/helpers/db-setup'
 import {
+  createTestArchivedContainer,
   createTestLocation,
   createTestMicronixPlate,
   createTestSpecimen,
@@ -338,6 +339,50 @@ describe('resolveContainerPlacements', () => {
       plateId: plate.id,
       plateName: 'Subtype Plate',
       locationId: loc.id,
+    })
+  })
+
+  it.each(['micronix_tube', 'cryovial_tube', 'static_well', 'paper'] as const)(
+    'returns the archived placement for a %s with no Collection',
+    async (containerType) => {
+      const container = await createTestArchivedContainer(testDb, { containerType })
+
+      const map = await resolveContainerPlacements(testDb, [container.id])
+
+      expect(map.get(container.id)).toEqual({
+        containerType,
+        collection: null,
+        location: null,
+        parentCollection: null,
+      })
+      expect((await resolveContainerTypes(testDb, [container.id])).get(container.id)).toBe(containerType)
+    },
+  )
+
+  it('resolveContainerSubtypeDetails keeps the identifier of an Archived container and reports no Collection', async () => {
+    const tube = await createTestArchivedContainer(testDb, { containerType: 'micronix_tube', barcode: 'MX-ARCH' })
+    const spot = await createTestArchivedContainer(testDb, {
+      containerType: 'paper',
+      sublabel: 'spot-9',
+      specimenId: tube.specimenId,
+      unitId: tube.unitId,
+    })
+
+    const { micronixById, paperById } = await resolveContainerSubtypeDetails(testDb, [tube.id, spot.id])
+
+    expect(micronixById.get(tube.id)).toEqual({
+      barcode: 'MX-ARCH',
+      position: null,
+      plateId: null,
+      plateName: null,
+      locationId: null,
+    })
+    expect(paperById.get(spot.id)).toEqual({
+      sublabel: 'spot-9',
+      sheetId: null,
+      sheetName: null,
+      boxId: null,
+      bagId: null,
     })
   })
 

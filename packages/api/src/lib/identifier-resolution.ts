@@ -70,7 +70,8 @@ export interface BarcodeMatch {
   containerType: 'micronix_tube' | 'cryovial_tube' | 'paper'
   /** The stored barcode (or sublabel), which may differ in case or whitespace under `ignoreCase`. */
   barcode: string
-  currentCollectionId: number
+  /** Null for an Archived container, which has no Collection (ADR 0015). */
+  currentCollectionId: number | null
   currentCollectionName: string | null
   currentCollectionType: 'micronix_plate' | 'cryovial_box' | 'sheet'
   currentPosition: string | null

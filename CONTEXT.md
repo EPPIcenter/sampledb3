@@ -165,7 +165,7 @@ A place in the storage hierarchy where collections are kept (e.g. freezer, shelf
 _Avoid_: Site (unless referring to an external facility), storage (too vague)
 
 **Container placement**:
-Where a **Container** sits in the physical storage hierarchy — its **grid position** within a **Collection**, the collection it belongs to, and the **Location** path where that collection is stored. For tubes and wells, the immediate **Collection** is a plate or box. For **Paper** containers, the immediate **Collection** is a **Sheet** (within a box or bag). Distinct from specimen provenance (**Source**, study/control context) and from container identity metadata (barcodes, **Tags**).
+Where a **Container** sits in the physical storage hierarchy — its **grid position** within a **Collection**, the collection it belongs to, and the **Location** path where that collection is stored. For tubes and wells, the immediate **Collection** is a plate or box. For **Paper** containers, the immediate **Collection** is a **Sheet** (within a box or bag). Distinct from specimen provenance (**Source**, study/control context) and from container identity metadata (barcodes, **Tags**). An **Archived container** has no placement, only a last-known one.
 _Avoid_: Enrichment (implementation term); conflating placement with specimen or source lookups; placing paper directly on a box or bag without a sheet
 
 **Grid position**:
@@ -175,6 +175,22 @@ _Avoid_: Well (as the domain term); treating a missing position as occupying a s
 **Unplaced container**:
 A tube or well **Container** that belongs to a plate or box but occupies no cell: it has no **Grid position**, or its stored position fails the Grid position rule for that Collection. It still counts as part of the Collection. Plate and box pages list unplaced Containers in their own section, labelled with the stored value, and plate scan validation expects them rather than treating them as extras.
 _Avoid_: Empty (an empty cell holds no Container); treating an unplaced Container as missing from its Collection
+
+**Archived container**:
+A **Container** whose physical unit is no longer in any tracked **Collection** (consumed, discarded, shipped loose, lost, or damaged), while its record, identifier, **Tags**, and provenance links are kept. It has no Collection, no **Grid position**, and no **Location**; its last-known placement is kept with it. Not the same as an **Unplaced container**, which is still in its Collection.
+_Avoid_: Deleted, Exhausted (that is **Container quantity status**), the lab-specific `Archived` **Tag**, removed container
+
+**Archive reason**:
+Why a **Container** was archived: one of consumed, discarded, shipped, lost, damaged, or other. Optional. When a whole **Collection** ships with its grid intact, the Collection moves to another **Location** instead of its Containers being archived as shipped.
+_Avoid_: Disposition, archive status
+
+**Return to storage**:
+Placing an **Archived container** back into an existing **Collection**, and into a free **Grid position** when the Collection has a grid. Ends the archive.
+_Avoid_: Unarchive, move (a **Scan move** never moves an Archived container)
+
+**Custody status**:
+Where a **Container** is held, derived from its record rather than stored: on site (in a Collection) or archived. Separate from **Container quantity status**: an Archived container can still have remaining quantity.
+_Avoid_: Status (alone), state, location status
 
 ### Export
 

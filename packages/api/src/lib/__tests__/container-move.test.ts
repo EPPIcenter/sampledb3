@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { setupTestDatabase, cleanupTestDatabase } from '../../__tests__/helpers/db-setup'
 import {
+  createTestArchivedContainer,
   createTestStorageType,
   createTestLocation,
   createTestMicronixPlate,
@@ -198,6 +199,42 @@ describe('container-move', () => {
       const result = await resolveContainerByIdentifier(testDb, { type: 'container_id', containerId: container!.id })
       expect(result).not.toBeNull()
       expect(result!.containerId).toBe(container!.id)
+    })
+
+    it.each([
+      ['micronix_tube', 'micronix_plate', 'MX-ARCH'],
+      ['cryovial_tube', 'cryovial_box', 'CV-ARCH'],
+      ['static_well', 'micronix_plate', null],
+    ] as const)('resolves an Archived %s by container_id with no current Collection', async (containerType, collectionType, barcode) => {
+      const archived = await createTestArchivedContainer(testDb, { containerType, barcode })
+
+      const result = await resolveContainerByIdentifier(testDb, { type: 'container_id', containerId: archived.id })
+
+      expect(result).toEqual({
+        containerId: archived.id,
+        containerType,
+        currentCollectionId: null,
+        currentCollectionName: null,
+        currentCollectionType: collectionType,
+        currentPosition: null,
+        barcode,
+      })
+    })
+
+    it('resolves an Archived paper by container_id with no current Sheet', async () => {
+      const archived = await createTestArchivedContainer(testDb, { containerType: 'paper', sublabel: 'spot-1' })
+
+      const result = await resolveContainerByIdentifier(testDb, { type: 'container_id', containerId: archived.id })
+
+      expect(result).toEqual({
+        containerId: archived.id,
+        containerType: 'paper',
+        currentCollectionId: null,
+        currentCollectionName: null,
+        currentCollectionType: 'sheet',
+        currentPosition: null,
+        barcode: 'spot-1',
+      })
     })
   })
 

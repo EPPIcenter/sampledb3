@@ -143,7 +143,8 @@ async function getSheetContentsForParent(
   const [sheets, papers] = await Promise.all([
     database.select().from(sheet).where(parentMatches),
     database
-      .select({ id: paper.id, sheetId: paper.sheetId, sublabel: paper.sublabel })
+      // The inner join keeps only papers on a Sheet, so sheet.id is never null here.
+      .select({ id: paper.id, sheetId: sheet.id, sublabel: paper.sublabel })
       .from(paper)
       .innerJoin(sheet, eq(sheet.id, paper.sheetId))
       .where(parentMatches)

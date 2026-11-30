@@ -664,24 +664,27 @@ export async function listLocationPathInconsistencies(db: Database): Promise<Loc
   return results
 }
 
-/** Tube or well Containers in a Collection with no grid position. Informational — not a constraint violation. */
+/**
+ * Tube or well Containers in a Collection with no grid position. Informational — not a constraint violation.
+ * A Container with no Collection (an Archived container, ADR 0015) is not in one, so it is not listed.
+ */
 export async function listContainersWithNoGridPosition(db: Database): Promise<ContainerWithNoGridPositionItem[]> {
   const results: ContainerWithNoGridPositionItem[] = []
   const micronix = await db.select({ id: micronixTube.id, collectionId: micronixTube.collectionId, position: micronixTube.position }).from(micronixTube)
   for (const row of micronix) {
-    if (row.position == null || row.position.trim() === '') {
+    if (row.collectionId != null && (row.position == null || row.position.trim() === '')) {
       results.push({ id: row.id, containerType: 'micronix_tube', collectionId: row.collectionId })
     }
   }
   const cryovial = await db.select({ id: cryovialTube.id, collectionId: cryovialTube.collectionId, position: cryovialTube.position }).from(cryovialTube)
   for (const row of cryovial) {
-    if (row.position == null || row.position.trim() === '') {
+    if (row.collectionId != null && (row.position == null || row.position.trim() === '')) {
       results.push({ id: row.id, containerType: 'cryovial_tube', collectionId: row.collectionId })
     }
   }
   const wells = await db.select({ id: staticWell.id, collectionId: staticWell.collectionId, position: staticWell.position }).from(staticWell)
   for (const row of wells) {
-    if (row.position == null || row.position.trim() === '') {
+    if (row.collectionId != null && (row.position == null || row.position.trim() === '')) {
       results.push({ id: row.id, containerType: 'static_well', collectionId: row.collectionId })
     }
   }
@@ -721,8 +724,10 @@ export async function listContainersWithInvalidGridPosition(db: Database): Promi
       .select({ id: table.id, collectionId: table.collectionId, position: table.position })
       .from(table)
       .where(isNotNull(table.position))
+      .orderBy(table.id)
     for (const row of rows) {
-      if (row.position != null && !isStoredGridPosition(row.position, gridType)) {
+      // The Grid position CHECK means a stored position always has a Collection.
+      if (row.collectionId != null && row.position != null && !isStoredGridPosition(row.position, gridType)) {
         results.push({ id: row.id, containerType, collectionId: row.collectionId, position: row.position })
       }
     }

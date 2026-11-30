@@ -7,6 +7,7 @@ import {
 import { createDataAuditRoutes } from '../data-audit'
 import { utcNow } from '../../lib/datetime'
 import {
+  createTestArchivedContainer,
   createTestLocation,
   createTestStorageType,
   createTestMicronixPlate,
@@ -537,6 +538,14 @@ describe('Data audit API', () => {
       expect(match).toBeDefined()
       expect(match!.containerType).toBe('micronix_tube')
       expect(match!.collectionId).toBe(plate.id)
+    })
+
+    it('does not list an Archived container as missing a grid position', async () => {
+      const archived = await createTestArchivedContainer(ctx.db, { containerType: 'micronix_tube', barcode: 'BC-archived' })
+
+      const rows = (await report('containersWithNoGridPosition')) as Array<{ id: number }>
+
+      expect(rows.map((row) => row.id)).not.toContain(archived.id)
     })
 
     async function report<K extends string>(key: K): Promise<unknown> {

@@ -16,7 +16,8 @@ type ContainerSearchRow = {
   position?: string | null
   collectionLabel: 'Plate' | 'Box'
   collectionName?: string | null
-  collectionId: number
+  /** Null for an Archived container (ADR 0015). */
+  collectionId: number | null
   data: unknown
   idLookup?: boolean
 }
@@ -24,7 +25,13 @@ type ContainerSearchRow = {
 function isKnownPlacement(
   placement: ContainerPlacement | undefined,
 ): placement is KnownContainerPlacement {
-  return placement !== undefined && placement.containerType !== 'unknown'
+  // An unknown-type Container and an Archived container have no Collection.
+  return placement?.collection != null
+}
+
+/** The Collection a row names when its placement is not known: its id, or `none` when it has no Collection. */
+function fallbackCollectionName(row: ContainerSearchRow): string {
+  return row.collectionId != null ? String(row.collectionId) : 'none'
 }
 
 function buildContainerSearchSubtitle(
@@ -45,10 +52,10 @@ function buildContainerSearchSubtitle(
       return known.locationPath ? `${base} • ${known.locationPath}` : base
     }
 
-    return `${row.collectionLabel}: ${row.collectionId}`
+    return `${row.collectionLabel}: ${fallbackCollectionName(row)}`
   }
 
-  const collectionName = known?.collection.name ?? row.collectionName ?? String(row.collectionId)
+  const collectionName = known?.collection.name ?? row.collectionName ?? fallbackCollectionName(row)
   const position = known?.collection.position ?? row.position ?? 'N/A'
   let subtitle = `${row.collectionLabel}: ${collectionName}, Position: ${position}`
 
