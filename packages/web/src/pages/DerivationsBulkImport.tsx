@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from 'react'
+import { Steps } from '@eppicenter/ui/react'
 import { useNavigate, Navigate, Link } from 'react-router-dom'
 import type { BulkDerivationSettings } from '../lib/api/derivations';
 import { specimenTypesApi } from '../lib/api/reference-data';
@@ -18,7 +19,10 @@ import {
   type ParentContainerType,
   type SourceType,
 } from '../lib/derivations-bulk-import'
+import type { DerivationsBulkStep } from '../lib/derivations-bulk-import/types'
 import '../styles/storage.css'
+
+const DERIVATIONS_BULK_STEPS: readonly DerivationsBulkStep[] = ['upload', 'collections', 'review', 'import']
 
 const CONTAINER_TYPES = [
   { value: 'micronix_tube', label: 'Micronix Tube' },
@@ -192,35 +196,10 @@ export default function DerivationsBulkImport() {
 
         {/* Step indicator: upload | collections (conditional) | import */}
         <div className="storage-card p-4 mb-6 storage-reveal storage-reveal-1">
-          <div className="storage-step-indicator">
-            <div
-              className={`storage-step-item ${currentStep === 'upload' ? 'storage-step-item--active' : ''}`}
-            >
-              <span className="storage-step-item__circle">1</span>
-              <span>Upload</span>
-            </div>
-            <div className="storage-step-connector" />
-            <div
-              className={`storage-step-item ${currentStep === 'collections' ? 'storage-step-item--active' : ''}`}
-            >
-              <span className="storage-step-item__circle">2</span>
-              <span>Collections</span>
-            </div>
-            <div className="storage-step-connector" />
-            <div
-              className={`storage-step-item ${currentStep === 'review' ? 'storage-step-item--active' : ''}`}
-            >
-              <span className="storage-step-item__circle">3</span>
-              <span>Review & Edit</span>
-            </div>
-            <div className="storage-step-connector" />
-            <div
-              className={`storage-step-item ${currentStep === 'import' ? 'storage-step-item--active' : ''}`}
-            >
-              <span className="storage-step-item__circle">4</span>
-              <span>Import</span>
-            </div>
-          </div>
+          <Steps
+            steps={['Upload', 'Collections', 'Review & Edit', 'Import']}
+            current={DERIVATIONS_BULK_STEPS.indexOf(currentStep)}
+          />
         </div>
 
         {bootstrapError && (

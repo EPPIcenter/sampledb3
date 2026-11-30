@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react'
+import { Steps } from '@eppicenter/ui/react'
 import { useSearchParams, Link } from 'react-router-dom'
 import type { BulkCombinedAtomicMode } from '../lib/api/imports';
 import {
@@ -31,6 +32,7 @@ import { mapBulkImportTemplateCsv, parseCsv } from '@sampledb/contract'
 
 export type ImportType = LibImportType
 type Step = 'upload' | 'collections' | 'import'
+const STEP_ORDER: readonly Step[] = ['upload', 'collections', 'import']
 
 type MissingCollection = BulkImportMissingCollection
 
@@ -416,22 +418,14 @@ export default function BulkImportFlow({ fixedStudyShortCode, backLink }: BulkIm
         )}
         {(importType === 'specimens' || importType === 'combined') && (
           <div className="storage-card p-4 mb-6 storage-reveal storage-reveal-1">
-            <div className="storage-step-indicator">
-              <div className={`storage-step-item ${effectiveStep === 'upload' ? 'storage-step-item--active' : ''}`}>
-                <span className="storage-step-item__circle">1</span>
-                <span>Upload & Validate</span>
-              </div>
-              <div className="storage-step-connector" />
-              <div className={`storage-step-item ${effectiveStep === 'collections' ? 'storage-step-item--active' : ''}`}>
-                <span className="storage-step-item__circle">2</span>
-                <span>Collection Locations{missingCollections.length === 0 && effectiveStep === 'upload' ? ' (if needed)' : ''}</span>
-              </div>
-              <div className="storage-step-connector" />
-              <div className={`storage-step-item ${effectiveStep === 'import' ? 'storage-step-item--active' : ''}`}>
-                <span className="storage-step-item__circle">3</span>
-                <span>Import</span>
-              </div>
-            </div>
+            <Steps
+              steps={[
+                'Upload & Validate',
+                `Collection Locations${missingCollections.length === 0 && effectiveStep === 'upload' ? ' (if needed)' : ''}`,
+                'Import',
+              ]}
+              current={STEP_ORDER.indexOf(effectiveStep)}
+            />
           </div>
         )}
 

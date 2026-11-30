@@ -274,7 +274,7 @@ describe('CollectionMove', () => {
 
       expect(await screen.findByRole('heading', { name: /move partly completed/i })).toBeInTheDocument()
       expect(screen.getByText(/moved 1 collection to f2/i)).toBeInTheDocument()
-      const errors = screen.getByRole('list')
+      const errors = screen.getByRole('list', { name: 'Errors' })
       expect(within(errors).getByText(/\(box b, cryovial boxes\): collection is already at location 2/i)).toBeInTheDocument()
       expect(invalidate).toHaveBeenCalled()
     })

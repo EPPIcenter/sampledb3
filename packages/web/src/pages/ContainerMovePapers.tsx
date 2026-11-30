@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react'
+import { Steps } from '@eppicenter/ui/react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
 import { invalidateAfterBulkWrite } from '../lib/query-client'
@@ -38,6 +39,7 @@ interface Collection {
 }
 
 type Step = 'select-source' | 'select-sheets' | 'select-destination' | 'confirm' | 'execute'
+const STEP_ORDER: readonly Step[] = ['select-source', 'select-sheets', 'select-destination', 'confirm', 'execute']
 
 export default function ContainerMovePapers() {
   const navigate = useNavigate()
@@ -222,32 +224,10 @@ export default function ContainerMovePapers() {
 
         {/* Step indicator */}
         <div className="storage-card p-4 mb-6 storage-reveal storage-reveal-1">
-          <div className="storage-step-indicator">
-            <div className={`storage-step-item ${currentStep === 'select-source' ? 'storage-step-item--active' : ''}`}>
-              <span className="storage-step-item__circle">1</span>
-              <span>Choose Source</span>
-            </div>
-            <div className="storage-step-connector" />
-            <div className={`storage-step-item ${currentStep === 'select-sheets' ? 'storage-step-item--active' : ''}`}>
-              <span className="storage-step-item__circle">2</span>
-              <span>Select Sheets</span>
-            </div>
-            <div className="storage-step-connector" />
-            <div className={`storage-step-item ${currentStep === 'select-destination' ? 'storage-step-item--active' : ''}`}>
-              <span className="storage-step-item__circle">3</span>
-              <span>Choose Destination</span>
-            </div>
-            <div className="storage-step-connector" />
-            <div className={`storage-step-item ${currentStep === 'confirm' ? 'storage-step-item--active' : ''}`}>
-              <span className="storage-step-item__circle">4</span>
-              <span>Review & Confirm</span>
-            </div>
-            <div className="storage-step-connector" />
-            <div className={`storage-step-item ${currentStep === 'execute' ? 'storage-step-item--active' : ''}`}>
-              <span className="storage-step-item__circle">5</span>
-              <span>Complete</span>
-            </div>
-          </div>
+          <Steps
+            steps={['Choose Source', 'Select Sheets', 'Choose Destination', 'Review & Confirm', 'Complete']}
+            current={STEP_ORDER.indexOf(currentStep)}
+          />
         </div>
 
         {/* Step 1: Choose Source Collection */}

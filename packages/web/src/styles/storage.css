@@ -312,54 +312,6 @@
   border-color: rgb(var(--app-accent) / 0.3);
 }
 
-/* Wizard step indicator – shared by Import, DerivationsBulkImport, CollectionMove, ContainerMove* */
-.storage-page .storage-step-indicator {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem;
-}
-
-.storage-page .storage-step-item {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  color: rgb(var(--app-text-muted));
-  font-size: 0.875rem;
-  font-weight: 500;
-}
-
-.storage-page .storage-step-item--active {
-  color: rgb(var(--app-accent));
-  font-weight: 600;
-}
-
-.storage-page .storage-step-item__circle {
-  width: 2rem;
-  height: 2rem;
-  border-radius: 9999px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: rgb(var(--app-border));
-  color: rgb(var(--app-text-muted));
-  font-size: 0.875rem;
-  font-weight: 600;
-  flex-shrink: 0;
-}
-
-.storage-page .storage-step-item--active .storage-step-item__circle {
-  background: rgb(var(--app-accent));
-  color: rgb(var(--app-on-accent));
-}
-
-.storage-page .storage-step-connector {
-  flex: 1;
-  height: 2px;
-  min-width: 1rem;
-  background: rgb(var(--app-border));
-}
-
 /* StatCard / StatChart number styling */
 .storage-page .stat-card-title {
   color: rgb(var(--app-text-muted));

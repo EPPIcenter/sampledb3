@@ -1,4 +1,5 @@
 import type { ChangeEvent, ReactNode, RefObject } from 'react'
+import { Steps } from '@eppicenter/ui/react'
 import type { Location } from '../../lib/api/types'
 import { blockingErrors, type ScanMoveFile, type ScanMoveValidationError } from '../../lib/scan-move'
 import type { ScanMoveWorkflow } from '../../hooks/useScanMoveWorkflow'
@@ -73,6 +74,12 @@ export default function ScanMovePageShell({
   const { files, pendingDestinations, createDestinationsStepUsed, atomicMode, moveResult } = wf.state
   const step = wf.step
   const createStepUsed = createDestinationsStepUsed
+  const progressSteps = [
+    { id: 'upload', label: 'Upload & Configure' },
+    ...(createStepUsed ? [{ id: 'create_plates', label: copy.createStepNavLabel }] : []),
+    { id: 'resolve', label: 'Resolve' },
+    { id: 'execute', label: 'Execute' },
+  ]
 
   return (
     <div className="storage-page">
@@ -89,31 +96,7 @@ export default function ScanMovePageShell({
           )}
 
           <div className="storage-card p-4 mb-6 storage-reveal storage-reveal-1">
-            <div className="storage-step-indicator">
-              <div className={`storage-step-item ${step === 'upload' ? 'storage-step-item--active' : ''}`}>
-                <span className="storage-step-item__circle">1</span>
-                <span>Upload & Configure</span>
-              </div>
-              <div className="storage-step-connector" />
-              {createStepUsed && (
-                <>
-                  <div className={`storage-step-item ${step === 'create_plates' ? 'storage-step-item--active' : ''}`}>
-                    <span className="storage-step-item__circle">2</span>
-                    <span>{copy.createStepNavLabel}</span>
-                  </div>
-                  <div className="storage-step-connector" />
-                </>
-              )}
-              <div className={`storage-step-item ${step === 'resolve' ? 'storage-step-item--active' : ''}`}>
-                <span className="storage-step-item__circle">{createStepUsed ? '3' : '2'}</span>
-                <span>Resolve</span>
-              </div>
-              <div className="storage-step-connector" />
-              <div className={`storage-step-item ${step === 'execute' ? 'storage-step-item--active' : ''}`}>
-                <span className="storage-step-item__circle">{createStepUsed ? '4' : '3'}</span>
-                <span>Execute</span>
-              </div>
-            </div>
+            <Steps steps={progressSteps.map((s) => s.label)} current={progressSteps.findIndex((s) => s.id === step)} />
           </div>
 
           {step === 'upload' && (

@@ -1,7 +1,7 @@
 import { useEffect, useState, useRef } from 'react'
 import { useParams, Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
-import { Pill } from '@eppicenter/ui/react'
+import { Pill, Steps } from '@eppicenter/ui/react'
 import { api } from '../lib/api/client'
 import { containersApi, type ContainerDetail } from '../lib/api/containers'
 import { qpcrResultsUploadMessage } from '../lib/qpcr-results-upload-message'
@@ -502,39 +502,12 @@ export default function QpcrExperimentDetail() {
         </div>
 
         {/* Step indicator */}
-        <nav aria-label="Workflow steps" className="mb-8">
-          <ol className="flex flex-wrap items-center gap-2 sm:gap-4">
-            {STEPS.map((step, index) => {
-              const isActive = currentStep === step.id
-              const isPast = currentStep > step.id
-              return (
-                <li key={step.id} className="flex items-center gap-2 sm:gap-4">
-                  <span
-                    className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-sm font-medium transition-colors ${
-                      isActive
-                        ? 'bg-app-accent text-app-on-accent'
-                        : isPast
-                          ? 'bg-app-accent-muted text-app-accent-on-tint'
-                          : 'bg-app-surface text-app-text-muted'
-                    }`}
-                  >
-                    {step.id}
-                  </span>
-                  <span
-                    className={`text-sm font-medium hidden sm:inline ${
-                      isActive ? 'text-app-text' : isPast ? 'text-app-text-muted' : 'text-app-text-muted'
-                    }`}
-                  >
-                    {step.label}
-                  </span>
-                  {index < STEPS.length - 1 && (
-                    <span className="h-px w-4 bg-app-border sm:w-8" aria-hidden />
-                  )}
-                </li>
-              )
-            })}
-          </ol>
-        </nav>
+        <Steps
+          aria-label="Workflow steps"
+          className="mb-8"
+          steps={STEPS.map((step) => step.label)}
+          current={experiment.status === 'results_uploaded' ? STEPS.length : currentStep - 1}
+        />
 
         {/* Step 1: Plate layout */}
         <section className="qpcr-card p-6 mb-6">

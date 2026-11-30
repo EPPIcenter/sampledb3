@@ -1,4 +1,5 @@
 import { useState, useMemo } from 'react'
+import { Steps } from '@eppicenter/ui/react'
 import { useQueryClient } from '@tanstack/react-query'
 import { invalidateAfterBulkWrite } from '../lib/query-client'
 import { collectionsApi } from '../lib/api/collections'
@@ -13,6 +14,7 @@ import '../styles/storage.css'
 
 export type CollectionType = 'micronix_plate' | 'cryovial_box' | 'box' | 'bag'
 type Step = 'select-collections' | 'select-destination' | 'confirm' | 'execute'
+const STEP_ORDER: readonly Step[] = ['select-collections', 'select-destination', 'confirm', 'execute']
 type CollectionMoveAtomicMode = 'all_or_nothing' | 'best_effort'
 
 function toKey(c: { type: CollectionType; id: number }): string {
@@ -201,27 +203,10 @@ function CollectionMoveContent() {
 
         {/* Step indicator */}
         <div className="storage-card p-4 mb-6 storage-reveal storage-reveal-1">
-          <div className="storage-step-indicator">
-            <div className={`storage-step-item ${currentStep === 'select-collections' ? 'storage-step-item--active' : ''}`}>
-              <span className="storage-step-item__circle">1</span>
-              <span>Select Collections</span>
-            </div>
-            <div className="storage-step-connector" />
-            <div className={`storage-step-item ${currentStep === 'select-destination' ? 'storage-step-item--active' : ''}`}>
-              <span className="storage-step-item__circle">2</span>
-              <span>Choose Destination</span>
-            </div>
-            <div className="storage-step-connector" />
-            <div className={`storage-step-item ${currentStep === 'confirm' ? 'storage-step-item--active' : ''}`}>
-              <span className="storage-step-item__circle">3</span>
-              <span>Review & Confirm</span>
-            </div>
-            <div className="storage-step-connector" />
-            <div className={`storage-step-item ${currentStep === 'execute' ? 'storage-step-item--active' : ''}`}>
-              <span className="storage-step-item__circle">4</span>
-              <span>Complete</span>
-            </div>
-          </div>
+          <Steps
+            steps={['Select Collections', 'Choose Destination', 'Review & Confirm', 'Complete']}
+            current={STEP_ORDER.indexOf(currentStep)}
+          />
         </div>
 
         {/* Step 1: Select Collections */}
@@ -457,7 +442,7 @@ function CollectionMoveContent() {
                   {moveResult.errors && moveResult.errors.length > 0 && (
                     <div className="bg-app-trend-down/10 border border-app-trend-down rounded p-4">
                       <h3 className="font-medium text-app-danger-text mb-2">Errors:</h3>
-                      <ul className="list-disc list-inside text-sm text-app-danger-text space-y-1">
+                      <ul aria-label="Errors" className="list-disc list-inside text-sm text-app-danger-text space-y-1">
                         {moveResult.errors.map((error, idx) => (
                           <li key={idx}>
                             {describeErrorRow(error.row)}: {error.error}

@@ -426,7 +426,7 @@ function ControlBatchWizardContent() {
                     className="w-8 h-8 rounded-full flex items-center justify-center"
                     style={{
                       background: effectiveStep === step.id ? 'rgb(var(--app-accent))' : canProceedToStep(step.id) ? 'rgb(var(--app-border))' : 'rgb(var(--app-surface))',
-                      color: effectiveStep === step.id ? 'white' : 'rgb(var(--app-text-muted))',
+                      color: effectiveStep === step.id ? 'rgb(var(--app-on-accent))' : 'rgb(var(--app-text-muted))',
                     }}
                   >
                     {step.number}
