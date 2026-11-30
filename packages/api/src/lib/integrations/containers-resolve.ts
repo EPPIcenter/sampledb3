@@ -1,7 +1,8 @@
-import { and, eq, inArray, or, sql } from 'drizzle-orm'
+import { and, eq, inArray, sql } from 'drizzle-orm'
 import { parseGridPosition } from '@sampledb/contract'
 import {
   MAX_RESOLVE_CANDIDATES,
+  controlTypeWireSchema,
   type ContainersResolveRequest,
   type ContainersResolveResponse,
   type IntegrationContainerWire,
@@ -34,6 +35,7 @@ import {
 import { toEnrichedContainerApi } from '../container-api-enrichment'
 import { loadContainerReadViewsByIds, type ContainerReadView } from '../container-read-view'
 import { mapEnrichedContainerToWire } from '../container-wire-mapper'
+import { parseStoredTimestamp } from '../datetime'
 import { AmbiguousBarcodeError, resolveContainerByBarcode } from '../identifier-resolution'
 import type { SpecimenSource } from '../specimens/provenance'
 import { chunkArray, SQL_IN_CHUNK_SIZE } from '../sql-helpers'
@@ -61,11 +63,16 @@ export function toSpecimenSourceWire(source: SpecimenSource | null): SpecimenSou
       },
     }
   }
+  const parsedControlType = controlTypeWireSchema.safeParse(source.controlType)
+  if (!parsedControlType.success) {
+    // Orphan control batch with missing/invalid control_definition; omit broken source (matches loadSubjectSources).
+    return undefined
+  }
   return {
     type: 'control',
     id: source.id,
     name: source.name,
-    controlType: source.controlType as Extract<SpecimenSourceWire, { type: 'control' }>['controlType'],
+    controlType: parsedControlType.data,
     ...(source.productionDate != null ? { productionDate: source.productionDate } : {}),
     ...(source.definitionName != null ? { definitionName: source.definitionName } : {}),
     ...(source.definition != null ? { definition: source.definition } : {}),
@@ -77,16 +84,16 @@ export function toSpecimenSourceWire(source: SpecimenSource | null): SpecimenSou
 
 /**
  * Map a `ContainerReadView` to the omit-on-wire `IntegrationContainerWire` + `IntegrationSpecimenSummaryWire`
- * + `SpecimenSourceWire` bundle.
+ * + `SpecimenSourceWire` bundle. Returns `null` when a legacy orphan Container has no Specimen.
  */
 export function mapContainerReadViewToIntegration(
   view: ContainerReadView,
   latestQpcr?: LatestQpcrWire,
-): ResolvedContainerWire {
-  const wireContainer = mapEnrichedContainerToWire(toEnrichedContainerApi(view)) as IntegrationContainerWire
+): ResolvedContainerWire | null {
   if (!view.specimen) {
-    throw new Error(`Container ${view.container.id} has no associated Specimen`)
+    return null
   }
+  const wireContainer = mapEnrichedContainerToWire(toEnrichedContainerApi(view)) as IntegrationContainerWire
   const spec = view.specimen
   const specimenWire: IntegrationSpecimenSummaryWire = {
     id: spec.id,
@@ -155,9 +162,11 @@ async function resolveIdentifierToContainerIds(
       const anyValidPos = (platePos?.ok ?? false) || (boxPos?.ok ?? false)
       if (!anyValidPos) {
         const errorMsg =
-          (platePos && !platePos.ok ? platePos.error : undefined) ??
-          (boxPos && !boxPos.ok ? boxPos.error : undefined) ??
-          `Invalid grid position "${identifier.position}"`
+          identifier.collectionType !== undefined
+            ? (platePos && !platePos.ok ? platePos.error : undefined) ??
+              (boxPos && !boxPos.ok ? boxPos.error : undefined) ??
+              `Invalid grid position "${identifier.position}"`
+            : `Position "${identifier.position}" is not a valid grid position (micronix plate A01–H12 or cryovial box A01–J10)`
         return { containerIds: [], invalidPositionError: errorMsg }
       }
 
@@ -273,10 +282,18 @@ async function resolveIdentifierToContainerIds(
         .where(and(...specConditions))
       if (specimens.length === 0) return { containerIds: [] }
 
-      const containerRows = await database
-        .select({ id: storageContainer.id })
-        .from(storageContainer)
-        .where(inArray(storageContainer.specimenId, specimens.map((s) => s.id)))
+      const containerRows: Array<{ id: number }> = []
+      for (const chunk of chunkArray(
+        specimens.map((s) => s.id),
+        SQL_IN_CHUNK_SIZE,
+      )) {
+        containerRows.push(
+          ...(await database
+            .select({ id: storageContainer.id })
+            .from(storageContainer)
+            .where(inArray(storageContainer.specimenId, chunk))),
+        )
+      }
 
       return {
         containerIds: containerRows.map((c) => c.id).sort((a, b) => a - b),
@@ -302,6 +319,20 @@ async function loadContainerReadViewsChunked(
     }
   }
   return result
+}
+
+function compareStoredTimestamps(a: string, b: string): number {
+  const parsedA = parseStoredTimestamp(a)
+  const parsedB = parseStoredTimestamp(b)
+  if (parsedA !== null && parsedB !== null) {
+    const diff = parsedA.getTime() - parsedB.getTime()
+    if (diff !== 0) return diff
+  }
+  return a < b ? -1 : a > b ? 1 : 0
+}
+
+function compareStringsCodePoint(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0
 }
 
 async function loadLatestQpcrByContainer(
@@ -403,13 +434,13 @@ async function loadLatestQpcrByContainer(
         .where(
           and(
             inArray(qpcrWellResult.qpcrRunId, chunk),
-            or(sql`${qpcrWellResult.targetName} IS NOT NULL AND ${qpcrWellResult.targetName} != ''`),
+            sql`${qpcrWellResult.targetName} IS NOT NULL AND ${qpcrWellResult.targetName} != ''`,
           ),
         )),
     )
   }
 
-  // Group results by (runId, wellPosition)
+  // Group results by (runId, wellPosition) and sort deterministically by targetName
   const resultsByRunWell = new Map<string, QpcrWellResultWire[]>()
   for (const wr of wellResultRows) {
     if (!wr.targetName) continue
@@ -423,6 +454,9 @@ async function loadLatestQpcrByContainer(
     })
     resultsByRunWell.set(key, list)
   }
+  for (const list of resultsByRunWell.values()) {
+    list.sort((a, b) => compareStringsCodePoint(a.targetName, b.targetName))
+  }
 
   // Group runs by experimentId, sorted newest first (created DESC, id DESC)
   const runsByExp = new Map<number, Array<{ id: number; qpcrExperimentId: number; created: string }>>()
@@ -433,7 +467,7 @@ async function loadLatestQpcrByContainer(
   }
   for (const list of runsByExp.values()) {
     list.sort((a, b) => {
-      const cmp = b.created.localeCompare(a.created)
+      const cmp = compareStoredTimestamps(b.created, a.created)
       return cmp !== 0 ? cmp : b.id - a.id
     })
   }
@@ -475,11 +509,11 @@ async function loadLatestQpcrByContainer(
         }
         if (
           !best ||
-          candidate.qpcrRunCreated.localeCompare(best.qpcrRunCreated) > 0 ||
-          (candidate.qpcrRunCreated === best.qpcrRunCreated &&
+          compareStoredTimestamps(candidate.qpcrRunCreated, best.qpcrRunCreated) > 0 ||
+          (compareStoredTimestamps(candidate.qpcrRunCreated, best.qpcrRunCreated) === 0 &&
             (candidate.qpcrRunId > best.qpcrRunId ||
               (candidate.qpcrRunId === best.qpcrRunId &&
-                candidate.wellPosition.localeCompare(best.wellPosition) < 0)))
+                compareStringsCodePoint(candidate.wellPosition, best.wellPosition) < 0)))
         ) {
           best = candidate
         }
@@ -540,19 +574,43 @@ export async function resolveIntegrationContainers(
   // 2. Load full ContainerReadViews in batched queries (ADR 0009 + ADR 0007).
   const viewById = await loadContainerReadViewsChunked(database, [...containerIdsToLoad])
 
-  // 3. Optionally load latest qPCR results for resolved Containers.
+  // Keep only views that have a valid associated Specimen so orphan rows never violate the contract or 500 a batch.
+  const validViewById = new Map<number, ContainerReadView>()
+  for (const [id, view] of viewById) {
+    if (view.specimen) {
+      validViewById.set(id, view)
+    }
+  }
+
+  // 3. Optionally load latest qPCR results for valid Containers.
   const latestQpcrByContainer = includeQpcr
-    ? await loadLatestQpcrByContainer(database, [...viewById.values()])
+    ? await loadLatestQpcrByContainer(database, [...validViewById.values()])
     : new Map<number, LatestQpcrWire>()
 
-  // 4. Count how many resolved rows hit each Container id to flag duplicate_container warnings.
-  const resolvedContainerCounts = new Map<number, number>()
-  for (const lookup of rowLookups) {
-    if (lookup.containerIds.length === 1) {
-      const id = lookup.containerIds[0]!
-      if (viewById.has(id)) {
-        resolvedContainerCounts.set(id, (resolvedContainerCounts.get(id) ?? 0) + 1)
+  // 4. Filter each row's matched Container ids against loaded valid views before branching so
+  // `ambiguous` always has >= 2 valid candidates and counts stay consistent.
+  const validIdsPerRow: Array<{ ids: number[]; totalCandidates: number }> = rowLookups.map(
+    (lookup) => {
+      if (lookup.containerIds.length === 0) {
+        return { ids: [], totalCandidates: 0 }
       }
+      const checkedPrefix = lookup.containerIds.slice(0, MAX_RESOLVE_CANDIDATES)
+      const validPrefix = checkedPrefix.filter((id) => validViewById.has(id))
+      const droppedInPrefix = checkedPrefix.length - validPrefix.length
+      const totalCandidates = Math.max(
+        validPrefix.length,
+        lookup.containerIds.length - droppedInPrefix,
+      )
+      return { ids: validPrefix, totalCandidates }
+    },
+  )
+
+  // Count how many resolved rows hit each Container id to flag duplicate_container warnings.
+  const resolvedContainerCounts = new Map<number, number>()
+  for (const entry of validIdsPerRow) {
+    if (entry.ids.length === 1 && entry.totalCandidates === 1) {
+      const id = entry.ids[0]!
+      resolvedContainerCounts.set(id, (resolvedContainerCounts.get(id) ?? 0) + 1)
     }
   }
 
@@ -568,9 +626,10 @@ export async function resolveIntegrationContainers(
   for (let rowIndex = 0; rowIndex < request.rows.length; rowIndex++) {
     const row = request.rows[rowIndex]!
     const lookup = rowLookups[rowIndex]!
+    const { ids: validIds, totalCandidates } = validIdsPerRow[rowIndex]!
     const issues: ResolveIssue[] = []
 
-    if (lookup.containerIds.length === 0) {
+    if (validIds.length === 0) {
       notFound++
       if (lookup.invalidPositionError) {
         issues.push({
@@ -594,38 +653,40 @@ export async function resolveIntegrationContainers(
       continue
     }
 
-    if (lookup.containerIds.length > 1) {
+    if (validIds.length > 1) {
       ambiguous++
-      const candidateIds = lookup.containerIds.slice(0, MAX_RESOLVE_CANDIDATES)
       const candidates: ResolvedContainerWire[] = []
-      for (const id of candidateIds) {
-        const view = viewById.get(id)
-        if (view) {
-          candidates.push(mapContainerReadViewToIntegration(view, latestQpcrByContainer.get(id)))
+      for (const id of validIds) {
+        const view = validViewById.get(id)!
+        const mapped = mapContainerReadViewToIntegration(view, latestQpcrByContainer.get(id))
+        if (mapped) {
+          candidates.push(mapped)
         }
       }
       const truncatedNote =
-        lookup.containerIds.length > MAX_RESOLVE_CANDIDATES
+        totalCandidates > MAX_RESOLVE_CANDIDATES
           ? ` (showing first ${MAX_RESOLVE_CANDIDATES})`
           : ''
       issues.push({
         code: 'ambiguous',
-        message: `Identifier for row "${row.rowKey}" matched ${lookup.containerIds.length} Containers${truncatedNote}.`,
+        message: `Identifier for row "${row.rowKey}" matched ${totalCandidates} Containers${truncatedNote}.`,
         rowIndex,
       })
       rows.push({
         rowKey: row.rowKey,
         status: 'ambiguous',
         candidates,
-        totalCandidates: lookup.containerIds.length,
+        totalCandidates,
         issues,
       })
       continue
     }
 
-    const containerId = lookup.containerIds[0]!
-    const view = viewById.get(containerId)
-    if (!view) {
+    const containerId = validIds[0]!
+    const view = validViewById.get(containerId)!
+    const latestQpcr = latestQpcrByContainer.get(containerId)
+    const match = mapContainerReadViewToIntegration(view, latestQpcr)
+    if (!match) {
       notFound++
       issues.push({
         code: 'not_found',
@@ -646,9 +707,6 @@ export async function resolveIntegrationContainers(
     } else if (view.source?.type === 'control') {
       controlSpecimens++
     }
-
-    const latestQpcr = latestQpcrByContainer.get(containerId)
-    const match = mapContainerReadViewToIntegration(view, latestQpcr)
 
     if ((resolvedContainerCounts.get(containerId) ?? 0) > 1) {
       warnings++

@@ -174,6 +174,7 @@ export async function deleteSpecimenFromBatch(
         ...(batchRow?.name ? { controlBatchName: batchRow.name } : {}),
         containersDeleted: containerIds.length,
         ...(targetsTruncated ? { targetsTruncated: true } : {}),
+        destructive: true,
       },
       targets: [
         { entityType: 'specimen', entityId: specimenId, relation: 'deleted' },

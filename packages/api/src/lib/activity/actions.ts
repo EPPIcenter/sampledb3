@@ -511,6 +511,7 @@ export const ACTIVITY_ACTION_REGISTRY = {
         controlBatchName: z.string().min(1).optional(),
         containersDeleted: nonNegInt,
         targetsTruncated: z.boolean().optional(),
+        destructive: z.boolean().optional(),
       })
       .strict(),
   },

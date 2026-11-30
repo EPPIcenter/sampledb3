@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { existsSync, unlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -87,15 +87,43 @@ describe('api-token CLI script', () => {
     expect(revoked.record.revokedAt).toBe('2026-11-29 12:02:00')
   })
 
-  it('returns non-zero on unknown subcommand, missing args, or unknown token id', async () => {
+  it('returns non-zero on unknown subcommand, missing args, or unknown token id without creating a DB on validation error', async () => {
     const unknownCap = captureIo()
     expect(await runApiTokenCli(['nope', `--db=${dbPath}`], unknownCap.io)).toBe(2)
+    expect(existsSync(dbPath)).toBe(false)
 
     const missingNameCap = captureIo()
     expect(await runApiTokenCli(['create', `--db=${dbPath}`], missingNameCap.io)).toBe(2)
+    expect(existsSync(dbPath)).toBe(false)
+
+    // Bare --db, empty --db=, bare --scope, and invalid subcommand flags fail explicitly with exit code 2
+    expect(await runApiTokenCli(['list', '--db', '--json'], captureIo().io)).toBe(2)
+    expect(await runApiTokenCli(['list', '--db='], captureIo().io)).toBe(2)
+    expect(await runApiTokenCli(['create', '--name', 'x', '--scope'], captureIo().io)).toBe(2)
+    expect(await runApiTokenCli(['list', '--name', 'foo', `--db=${dbPath}`], captureIo().io)).toBe(2)
+    expect(existsSync(dbPath)).toBe(false)
+
+    // Subcommand --help exits 0 without touching the DB
+    const helpCap = captureIo()
+    expect(await runApiTokenCli(['create', '--help', `--db=${dbPath}`], helpCap.io)).toBe(0)
+    expect(helpCap.out.join('\n')).toContain('bun run api-token create')
+    expect(existsSync(dbPath)).toBe(false)
 
     const missingIdCap = captureIo()
     expect(await runApiTokenCli(['revoke', 'nonexistent', `--db=${dbPath}`], missingIdCap.io)).toBe(1)
     expect(missingIdCap.err.join('\n')).toContain('not found')
+  })
+
+  it('suppresses non-production DB open console logs when --json is passed', async () => {
+    const consoleSpy = vi.spyOn(console, 'log').mockImplementation(() => {})
+    try {
+      const cap = captureIo()
+      const code = await runApiTokenCli(['list', `--db=${dbPath}`, '--json'], cap.io)
+      expect(code).toBe(0)
+      expect(consoleSpy).not.toHaveBeenCalled()
+      expect(JSON.parse(cap.out.join('\n'))).toEqual({ tokens: [] })
+    } finally {
+      consoleSpy.mockRestore()
+    }
   })
 })

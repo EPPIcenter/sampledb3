@@ -92,8 +92,8 @@ async function loadProvenanceStudySubjects(
     id: number
     studyId: number
     name: string
-    studyShortCode: string | null
-    studyTitle: string | null
+    studyShortCode: string
+    studyTitle: string
   }> = []
   for (const chunk of chunkArray(studySubjectIds, SQL_IN_CHUNK_SIZE)) {
     subjectRows.push(
@@ -106,13 +106,14 @@ async function loadProvenanceStudySubjects(
           studyTitle: study.title,
         })
         .from(studySubject)
-        .leftJoin(study, eq(studySubject.studyId, study.id))
+        .innerJoin(study, eq(studySubject.studyId, study.id))
         .where(inArray(studySubject.id, chunk))),
     )
   }
-  if (subjectRows.length === 0) return []
+  const validSubjectRows = subjectRows.filter((row) => row.studyShortCode.length > 0)
+  if (validSubjectRows.length === 0) return []
 
-  const foundSubjectIds = subjectRows.map((s) => s.id)
+  const foundSubjectIds = validSubjectRows.map((s) => s.id)
   const containerIdsBySubject = new Map<number, number[]>()
   for (const chunk of chunkArray(foundSubjectIds, SQL_IN_CHUNK_SIZE)) {
     const links = await database
@@ -132,13 +133,13 @@ async function loadProvenanceStudySubjects(
     }
   }
 
-  return subjectRows
+  return validSubjectRows
     .sort((a, b) => a.id - b.id)
     .map((row) => ({
       id: row.id,
       studyId: row.studyId,
-      studyShortCode: row.studyShortCode ?? '',
-      studyTitle: row.studyTitle ?? '',
+      studyShortCode: row.studyShortCode,
+      studyTitle: row.studyTitle,
       name: row.name,
       containerIds: [...new Set(containerIdsBySubject.get(row.id) ?? [])].sort((a, b) => a - b),
     }))
@@ -235,24 +236,28 @@ async function loadProvenanceContainers(
     }
   }
 
-  return [...viewById.values()]
-    .sort((a, b) => a.container.id - b.container.id)
-    .map((view) => {
-      const resolved = mapContainerReadViewToIntegration(view)
-      const studyId = view.source?.type === 'subject' ? view.source.study.id : undefined
-      return {
-        id: view.container.id,
-        specimenId: view.container.specimenId,
-        ...(view.specimen?.studySubjectId != null
-          ? { studySubjectId: view.specimen.studySubjectId }
-          : {}),
-        ...(studyId != null ? { studyId } : {}),
-        ...(view.specimen?.controlBatchId != null
-          ? { controlBatchId: view.specimen.controlBatchId }
-          : {}),
-        container: resolved.container,
-        specimen: resolved.specimen,
-        ...(resolved.source ? { source: resolved.source } : {}),
-      }
+  const results: ProvenanceContainer[] = []
+  for (const view of [...viewById.values()].sort((a, b) => a.container.id - b.container.id)) {
+    const resolved = mapContainerReadViewToIntegration(view)
+    if (!resolved) {
+      // Skip legacy orphan Container with no Specimen instead of failing the whole batch.
+      continue
+    }
+    const studyId = view.source?.type === 'subject' ? view.source.study.id : undefined
+    results.push({
+      id: view.container.id,
+      specimenId: view.container.specimenId,
+      ...(view.specimen?.studySubjectId != null
+        ? { studySubjectId: view.specimen.studySubjectId }
+        : {}),
+      ...(studyId != null ? { studyId } : {}),
+      ...(view.specimen?.controlBatchId != null
+        ? { controlBatchId: view.specimen.controlBatchId }
+        : {}),
+      container: resolved.container,
+      specimen: resolved.specimen,
+      ...(resolved.source ? { source: resolved.source } : {}),
     })
+  }
+  return results
 }

@@ -10,6 +10,7 @@ import {
   redactTransferUrl,
 } from './observability'
 import { getRequestId } from '../middleware/request-context'
+import { getActorContext } from './activity/context'
 import { UnrecordedActivityError } from './activity/guard'
 
 function logPersistFailure(logErr: unknown): void {
@@ -88,7 +89,7 @@ export function handleRouteError(error: unknown, c: Context): Response {
   const userAgent = c.req.header('user-agent')
   
   const errorContext: ErrorLogContext = {
-    userId: user?.id,
+    userId: user?.id ?? getActorContext()?.userId,
     url,
     userAgent,
     requestId: getRequestId(c),

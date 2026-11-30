@@ -12,6 +12,7 @@ import type { Database } from '../db/client'
 import { users } from '../db/schema'
 import { updateActorContext } from '../lib/activity'
 import { checkLoginCredentials, toActorRole } from '../lib/auth/auth-service'
+import { parseStoredTimestamp, toStoredTimestamp } from '../lib/datetime'
 import {
   PayloadTooLargeError,
   RouteError,
@@ -60,12 +61,20 @@ function integrationError(
   )
 }
 
+function normalizeWireTimestamp(raw: string | null): string | undefined {
+  if (raw === null || raw.trim() === '') return undefined
+  const parsed = parseStoredTimestamp(raw)
+  return parsed ? toStoredTimestamp(parsed) : undefined
+}
+
 function toIntegrationUser(row: typeof users.$inferSelect): IntegrationUser {
   const role = toActorRole(row.role)
-  const deleted = row.deletedAt !== null
-  const approved = row.approvedAt !== null
+  const deleted = row.deletedAt !== null && row.deletedAt.trim() !== ''
+  const approved = row.approvedAt !== null && row.approvedAt.trim() !== ''
   const active = !deleted && approved
   const status = deleted ? 'deleted' : approved ? 'active' : 'pending_approval'
+  const approvedAt = normalizeWireTimestamp(row.approvedAt)
+  const deletedAt = normalizeWireTimestamp(row.deletedAt)
 
   return {
     id: row.id,
@@ -75,8 +84,8 @@ function toIntegrationUser(row: typeof users.$inferSelect): IntegrationUser {
     role,
     status,
     active,
-    ...(row.approvedAt !== null ? { approvedAt: row.approvedAt } : {}),
-    ...(row.deletedAt !== null ? { deletedAt: row.deletedAt } : {}),
+    ...(approvedAt !== undefined ? { approvedAt } : {}),
+    ...(deletedAt !== undefined ? { deletedAt } : {}),
   }
 }
 

@@ -5,6 +5,7 @@ import {
   requestContextMiddleware,
   resolveRequestId,
 } from '../request-context'
+import { updateActorContext } from '../../lib/activity/context'
 
 describe('request-context middleware', () => {
   let consoleLog: ReturnType<typeof vi.spyOn>
@@ -108,6 +109,27 @@ describe('request-context middleware', () => {
       expect(anonRes.status).toBe(200)
       const anonPayload = JSON.parse(String(consoleLog.mock.calls[0][0]))
       expect(anonPayload.context?.userId).toBeUndefined()
+    })
+
+    it('includes serviceTokenId and acting userId on the request log line for integration requests', async () => {
+      const app = new Hono()
+      app.use('*', requestContextMiddleware())
+      app.get('/api/integrations/v1/test', (c) => {
+        c.set('serviceTokenId', 'tok_public_123')
+        updateActorContext({
+          actorType: 'user',
+          userId: 42,
+          actorName: 'Acting Viewer',
+          actorRole: 'viewer',
+        })
+        return c.json({ ok: true })
+      })
+
+      const res = await app.request('http://localhost/api/integrations/v1/test')
+      expect(res.status).toBe(200)
+      const payload = JSON.parse(String(consoleLog.mock.calls[0][0]))
+      expect(payload.context?.serviceTokenId).toBe('tok_public_123')
+      expect(payload.context?.userId).toBe(42)
     })
   })
 })
