@@ -260,6 +260,16 @@ export const controlTypeWireSchema = z.enum([
   'negative',
 ])
 
+export const controlStrainShareWireSchema = z
+  .object({
+    strainId: integrationEntityIdSchema,
+    name: z.string(),
+    percentage: z.number().min(0).max(100).optional(),
+  })
+  .strict()
+
+export type ControlStrainShareWire = z.infer<typeof controlStrainShareWireSchema>
+
 export const controlSourceWireSchema = z
   .object({
     type: z.literal('control'),
@@ -277,7 +287,10 @@ export const controlSourceWireSchema = z
       .optional(),
     targetDensity: z.number().optional(),
     targetDensityUnit: z.string().optional(),
+    targetDensityUnitId: integrationEntityIdSchema.optional(),
     strainComposition: z.string().optional(),
+    strains: z.array(controlStrainShareWireSchema).optional(),
+    propertiesError: nonEmptyStringSchema.optional(),
   })
   .strict()
 

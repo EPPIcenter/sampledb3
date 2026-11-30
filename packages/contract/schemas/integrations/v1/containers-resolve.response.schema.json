@@ -1105,8 +1105,43 @@
                           "targetDensityUnit": {
                             "type": "string"
                           },
+                          "targetDensityUnitId": {
+                            "type": "integer",
+                            "exclusiveMinimum": 0,
+                            "maximum": 9007199254740991
+                          },
                           "strainComposition": {
                             "type": "string"
+                          },
+                          "strains": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "strainId": {
+                                  "type": "integer",
+                                  "exclusiveMinimum": 0,
+                                  "maximum": 9007199254740991
+                                },
+                                "name": {
+                                  "type": "string"
+                                },
+                                "percentage": {
+                                  "type": "number",
+                                  "minimum": 0,
+                                  "maximum": 100
+                                }
+                              },
+                              "required": [
+                                "strainId",
+                                "name"
+                              ],
+                              "additionalProperties": false
+                            }
+                          },
+                          "propertiesError": {
+                            "type": "string",
+                            "minLength": 1
                           }
                         },
                         "required": [
@@ -2396,8 +2431,43 @@
                             "targetDensityUnit": {
                               "type": "string"
                             },
+                            "targetDensityUnitId": {
+                              "type": "integer",
+                              "exclusiveMinimum": 0,
+                              "maximum": 9007199254740991
+                            },
                             "strainComposition": {
                               "type": "string"
+                            },
+                            "strains": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "strainId": {
+                                    "type": "integer",
+                                    "exclusiveMinimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "name": {
+                                    "type": "string"
+                                  },
+                                  "percentage": {
+                                    "type": "number",
+                                    "minimum": 0,
+                                    "maximum": 100
+                                  }
+                                },
+                                "required": [
+                                  "strainId",
+                                  "name"
+                                ],
+                                "additionalProperties": false
+                              }
+                            },
+                            "propertiesError": {
+                              "type": "string",
+                              "minLength": 1
                             }
                           },
                           "required": [

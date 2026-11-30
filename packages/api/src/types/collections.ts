@@ -27,7 +27,10 @@ export type ContainerSource =
       controlType: string
       targetDensity: number | null
       targetDensityUnit: string | null
+      targetDensityUnitId?: number | null
       strainComposition: string | null
+      strains?: Array<{ strainId: number; name: string; percentage: number | null }>
+      propertiesError?: string | null
     }
   | null
 

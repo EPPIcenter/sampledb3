@@ -1,6 +1,7 @@
-import { eq, inArray } from 'drizzle-orm'
+import { eq, inArray, sql } from 'drizzle-orm'
 import type { Database } from '../../db/client'
 import { specimen, studySubject, study, controlBatch, controlDefinition, unit, strain } from '../../db/schema'
+import type { ParsedControlProperties } from '../../types/properties'
 import { parseControlProperties } from '../control-properties'
 
 /**
@@ -27,6 +28,12 @@ export type SubjectSource = {
   }
 }
 
+export type ControlStrainShare = {
+  strainId: number
+  name: string
+  percentage: number | null
+}
+
 export type ControlSource = {
   type: 'control'
   id: number
@@ -37,7 +44,10 @@ export type ControlSource = {
   definition: { id: number; name: string } | null
   targetDensity: number | null
   targetDensityUnit: string | null
+  targetDensityUnitId: number | null
   strainComposition: string | null
+  strains: ControlStrainShare[]
+  propertiesError: string | null
 }
 
 export type SpecimenSource = SubjectSource | ControlSource
@@ -151,7 +161,8 @@ async function loadControlSources(
       definitionId: controlDefinition.id,
       definitionName: controlDefinition.name,
       controlType: controlDefinition.controlType,
-      definitionProperties: controlDefinition.properties,
+      // Read raw JSON text so corrupt legacy rows are reported via `propertiesError` instead of crashing Drizzle's JSON mapper.
+      definitionProperties: sql<string | null>`${controlDefinition.properties}`,
     })
     .from(controlBatch)
     .leftJoin(controlDefinition, eq(controlBatch.controlDefinitionId, controlDefinition.id))
@@ -160,10 +171,28 @@ async function loadControlSources(
   const strainRows = await database.select().from(strain)
   const strainMap = new Map(strainRows.map((s) => [s.id, { name: s.name }]))
 
-  const parsedByBatch = batches.map((batch) => ({
-    batch,
-    parsed: parseControlProperties(batch.definitionProperties, strainMap),
-  }))
+  const emptyParsed: ParsedControlProperties = {
+    strains: [],
+    targetDensity: undefined,
+    unitSymbol: undefined,
+    targetDensityUnitId: undefined,
+  }
+
+  const parsedByBatch = batches.map((batch) => {
+    try {
+      return {
+        batch,
+        parsed: parseControlProperties(batch.definitionProperties, strainMap),
+        propertiesError: null as string | null,
+      }
+    } catch (error) {
+      return {
+        batch,
+        parsed: emptyParsed,
+        propertiesError: error instanceof Error ? error.message : 'Invalid control properties JSON',
+      }
+    }
+  })
 
   const pendingUnitIds = [
     ...new Set(
@@ -181,14 +210,22 @@ async function loadControlSources(
     for (const u of units) unitSymbolById.set(u.id, u.symbol)
   }
 
-  for (const { batch, parsed } of parsedByBatch) {
+  for (const { batch, parsed, propertiesError } of parsedByBatch) {
     const targetDensityUnit =
       parsed.unitSymbol ??
       (parsed.targetDensityUnitId != null ? unitSymbolById.get(parsed.targetDensityUnitId) ?? null : null)
 
+    const strains: ControlStrainShare[] = parsed.strains.map((s) => ({
+      strainId: s.id,
+      name: s.name,
+      percentage: s.percentage ?? null,
+    }))
+
     const strainComposition =
-      parsed.strains.length > 0
-        ? parsed.strains.map((s) => `${s.name} (${s.percentage ?? 0}%)`).join('; ')
+      strains.length > 0
+        ? strains
+            .map((s) => (s.percentage != null ? `${s.name} (${s.percentage}%)` : s.name))
+            .join('; ')
         : null
 
     sources.set(batch.id, {
@@ -201,7 +238,10 @@ async function loadControlSources(
       definition: batch.definitionId != null ? { id: batch.definitionId, name: batch.definitionName ?? '' } : null,
       targetDensity: parsed.targetDensity ?? null,
       targetDensityUnit,
+      targetDensityUnitId: parsed.targetDensityUnitId ?? null,
       strainComposition,
+      strains,
+      propertiesError,
     })
   }
 

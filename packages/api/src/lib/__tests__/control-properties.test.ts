@@ -87,4 +87,62 @@ describe('parseControlProperties', () => {
       strains: [],
     })
   })
+
+  it('prefers authoritative strainMap names over stale or missing names on object strain entries', () => {
+    const strainMap = new Map<number, { name: string }>([
+      [1, { name: '3D7-Renamed' }],
+      [2, { name: 'Dd2' }],
+    ])
+    expect(
+      parseControlProperties(
+        {
+          strains: [
+            { id: 1, name: '3D7-Old', percentage: 60 },
+            { id: 2, percentage: 40 },
+            { id: 3, name: 'StoredOnly', percentage: 0 },
+          ],
+        },
+        strainMap,
+      ),
+    ).toEqual({
+      strains: [
+        { id: 1, name: '3D7-Renamed', percentage: 60 },
+        { id: 2, name: 'Dd2', percentage: 40 },
+        { id: 3, name: 'StoredOnly', percentage: 0 },
+      ],
+      targetDensity: undefined,
+      unitSymbol: undefined,
+      targetDensityUnitId: undefined,
+    })
+  })
+
+  it('extracts targetDensityUnitId from nested targetDensityUnit object when top-level id is absent', () => {
+    expect(
+      parseControlProperties({
+        targetDensity: 5000,
+        targetDensityUnit: { id: 4, symbol: 'p/uL' },
+      }),
+    ).toEqual({
+      strains: [],
+      targetDensity: 5000,
+      unitSymbol: 'p/uL',
+      targetDensityUnitId: 4,
+    })
+  })
+
+  it('treats JSON "null" as empty properties and rejects malformed shapes', () => {
+    expect(parseControlProperties('null')).toEqual({
+      strains: [],
+      targetDensity: undefined,
+      unitSymbol: undefined,
+      targetDensityUnitId: undefined,
+    })
+    expect(() => parseControlProperties('[]')).toThrow('Invalid control properties JSON')
+    expect(() => parseControlProperties('123')).toThrow('Invalid control properties JSON')
+    expect(() => parseControlProperties({ strains: 'not-an-array' })).toThrow('strains must be an array')
+    expect(() => parseControlProperties({ strains: [0] })).toThrow('positive integer')
+    expect(() => parseControlProperties({ strains: [{ id: 1, percentage: 150 }] })).toThrow('between 0 and 100')
+    expect(() => parseControlProperties({ targetDensity: 'not-a-number' })).toThrow('finite number')
+    expect(() => parseControlProperties({ targetDensityUnitId: 'abc' })).toThrow('positive integer')
+  })
 })
