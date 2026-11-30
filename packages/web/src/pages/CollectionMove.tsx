@@ -6,6 +6,7 @@ import { collectionsApi } from '../lib/api/collections'
 import { moveResultFromRejection, type MoveResult } from '../lib/move-result'
 import CollectionMoveTreePicker, { type Collection } from '../components/CollectionMoveTreePicker'
 import LocationTreePicker, { type LocationSelection } from '../components/LocationTreePicker'
+import ResultBanner from '../components/ResultBanner'
 import WriteGuard from '../components/WriteGuard'
 import { useAllCollections } from '../hooks/useCollections'
 import { useLocationsList } from '../hooks/useLocations'
@@ -387,83 +388,39 @@ function CollectionMoveContent() {
 
         {/* Step 4: Results */}
         {loadStatus !== 'error' && currentStep === 'execute' && moveResult && (
-          <div className="storage-card p-6 mb-6 storage-reveal storage-reveal-2">
-            {moveResult.success ? (
-              <>
-                <div className="mb-4">
-                  <div className="flex items-center text-app-success-text mb-2">
-                    <svg
-                      className="w-6 h-6 mr-2"
-                      fill="none"
-                      stroke="currentColor"
-                      viewBox="0 0 24 24"
-                    >
-                      <path
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        strokeWidth={2}
-                        d="M5 13l4 4L19 7"
-                      />
-                    </svg>
-                    <h2 className="text-xl font-semibold">Move Completed Successfully</h2>
-                  </div>
-                  <p className="text-app-text">
-                    Successfully moved {moveResult.moved} collection
-                    {moveResult.moved !== 1 ? 's' : ''} to {targetLocationPath || `location ${targetLocationId}`}.
-                  </p>
-                </div>
-              </>
-            ) : (
-              <>
-                <div className="mb-4">
-                  <div className="flex items-center text-app-danger-text mb-2">
-                    <svg
-                      className="w-6 h-6 mr-2"
-                      fill="none"
-                      stroke="currentColor"
-                      viewBox="0 0 24 24"
-                    >
-                      <path
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        strokeWidth={2}
-                        d="M6 18L18 6M6 6l12 12"
-                      />
-                    </svg>
-                    <h2 className="text-xl font-semibold">
-                      {moveResult.moved > 0 ? 'Move Partly Completed' : 'Move Failed'}
-                    </h2>
-                  </div>
-                  <p className="text-app-text mb-4">
-                    {moveResult.moved > 0
-                      ? `Moved ${moveResult.moved} collection${moveResult.moved !== 1 ? 's' : ''} to ${targetLocationPath || `location ${targetLocationId}`}. The rows below did not move.`
-                      : 'No collections were moved.'}
-                  </p>
-                  {moveResult.errors && moveResult.errors.length > 0 && (
-                    <div className="bg-app-trend-down/10 border border-app-trend-down rounded p-4">
-                      <h3 className="font-medium text-app-danger-text mb-2">Errors:</h3>
-                      <ul aria-label="Errors" className="list-disc list-inside text-sm text-app-danger-text space-y-1">
-                        {moveResult.errors.map((error, idx) => (
-                          <li key={idx}>
-                            {describeErrorRow(error.row)}: {error.error}
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
-                  )}
-                </div>
-              </>
-            )}
-
-            <div className="mt-6">
-              <button
-                onClick={handleStartOver}
-                className="storage-btn-primary"
-              >
+          <ResultBanner
+            outcome={moveResult.success ? 'success' : moveResult.moved > 0 ? 'partial' : 'failed'}
+            className="mb-6 storage-reveal storage-reveal-2"
+            title={
+              moveResult.success
+                ? 'Move Completed Successfully'
+                : moveResult.moved > 0
+                  ? 'Move Partly Completed'
+                  : 'Move Failed'
+            }
+            actions={
+              <button onClick={handleStartOver} className="storage-btn-primary">
                 Move More Collections
               </button>
-            </div>
-          </div>
+            }
+          >
+            <p>
+              {moveResult.success
+                ? `Successfully moved ${moveResult.moved} collection${moveResult.moved !== 1 ? 's' : ''} to ${targetLocationPath || `location ${targetLocationId}`}.`
+                : moveResult.moved > 0
+                  ? `Moved ${moveResult.moved} collection${moveResult.moved !== 1 ? 's' : ''} to ${targetLocationPath || `location ${targetLocationId}`}. The rows below did not move.`
+                  : 'No collections were moved.'}
+            </p>
+            {!moveResult.success && moveResult.errors && moveResult.errors.length > 0 && (
+              <ul aria-label="Errors" className="mt-2 list-disc list-inside space-y-1 text-app-danger-text">
+                {moveResult.errors.map((error, idx) => (
+                  <li key={idx}>
+                    {describeErrorRow(error.row)}: {error.error}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </ResultBanner>
         )}
       </div>
       </div>

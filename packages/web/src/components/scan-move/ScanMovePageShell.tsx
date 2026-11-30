@@ -8,6 +8,7 @@ import CollectionDestinationPicker, {
   type DestinationCollection,
 } from '../CollectionDestinationPicker'
 import LocationPicker from '../LocationPicker'
+import ResultBanner from '../ResultBanner'
 import { PageError } from '../../ui'
 import type { ScanMovePageShellConfig } from './copy'
 
@@ -519,21 +520,13 @@ export default function ScanMovePageShell({
 
           {step === 'execute' && moveResult && (
             <>
-              <div
-                className={`border rounded-lg p-6 mb-6 ${
-                  moveResult.success
-                    ? 'bg-app-trend-up/10 border-app-trend-up/30'
-                    : 'bg-app-trend-down/10 border-app-trend-down'
-                }`}
+              <ResultBanner
+                outcome={moveResult.success ? 'success' : moveResult.moved > 0 ? 'partial' : 'failed'}
+                titleAs="h3"
+                className="mb-6"
+                title={moveResult.success ? 'Moves Successful' : moveResult.moved > 0 ? 'Moves Partly Completed' : 'Moves Failed'}
               >
-                <h3
-                  className={`text-lg font-semibold mb-2 ${
-                    moveResult.success ? 'text-app-success-text' : 'text-app-danger-text'
-                  }`}
-                >
-                  {moveResult.success ? 'Moves Successful' : 'Moves Failed'}
-                </h3>
-                <p className={moveResult.success ? 'text-app-success-text' : 'text-app-danger-text'}>
+                <p>
                   {moveResult.success
                     ? `Successfully moved ${moveResult.moved} tube(s) across ${files.length} file(s)`
                     : moveResult.moved > 0
@@ -542,38 +535,9 @@ export default function ScanMovePageShell({
                         : `Failed to move tubes. ${moveResult.moved} moved before error.`
                       : 'No tubes were moved due to validation errors.'}
                 </p>
-
-                {moveResult.fileResults && moveResult.fileResults.length > 0 && (
-                  <div className="mt-4 space-y-3">
-                    <h4 className="font-semibold text-app-text">Per-File Results:</h4>
-                    {moveResult.fileResults.map((result, i) => (
-                      <div key={i} className="bg-app-card border border-app-border rounded p-3">
-                        <div className="flex items-center justify-between mb-1">
-                          <span className="font-medium text-app-text">{result.filename}</span>
-                          {result.moved !== undefined && (
-                            <span className={`text-sm ${result.moved > 0 ? 'text-app-success-text' : 'text-app-text-muted'}`}>
-                              {result.moved} moved
-                            </span>
-                          )}
-                        </div>
-                        <p className="text-sm text-app-text-muted">Destination: {result.destinationName}</p>
-                        {result.errors && result.errors.length > 0 && (
-                          <ul className="mt-2 list-disc list-inside text-sm text-app-danger-text">
-                            {result.errors.map((error, j) => (
-                              <li key={j}>
-                                {error.row > 0 ? `Row ${error.row}: ` : ''}{error.error}
-                              </li>
-                            ))}
-                          </ul>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                )}
-
                 {moveResult.errors && moveResult.errors.length > 0 && (
-                  <div className="mt-4">
-                    <h4 className="font-semibold text-app-danger-text mb-2">Errors:</h4>
+                  <div className="mt-3">
+                    <h4 className="font-semibold text-app-danger-text mb-1">Errors:</h4>
                     <ul className="list-disc list-inside space-y-2 text-app-danger-text">
                       {moveResult.errors.map((error, i) => (
                         <li key={i} className="text-sm">
@@ -584,7 +548,35 @@ export default function ScanMovePageShell({
                     </ul>
                   </div>
                 )}
-              </div>
+              </ResultBanner>
+
+              {moveResult.fileResults && moveResult.fileResults.length > 0 && (
+                <div className="storage-card p-6 mb-6 space-y-3">
+                  <h4 className="font-semibold text-app-text">Per-File Results:</h4>
+                  {moveResult.fileResults.map((result, i) => (
+                    <div key={i} className="bg-app-surface border border-app-border rounded p-3">
+                      <div className="flex items-center justify-between mb-1">
+                        <span className="font-medium text-app-text">{result.filename}</span>
+                        {result.moved !== undefined && (
+                          <span className={`text-sm ${result.moved > 0 ? 'text-app-success-text' : 'text-app-text-muted'}`}>
+                            {result.moved} moved
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-sm text-app-text-muted">Destination: {result.destinationName}</p>
+                      {result.errors && result.errors.length > 0 && (
+                        <ul className="mt-2 list-disc list-inside text-sm text-app-danger-text">
+                          {result.errors.map((error, j) => (
+                            <li key={j}>
+                              {error.row > 0 ? `Row ${error.row}: ` : ''}{error.error}
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
 
               <div className="flex justify-end gap-4">
                 <button

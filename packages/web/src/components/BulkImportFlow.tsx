@@ -27,6 +27,7 @@ import {
   type BulkImportCombinedSummary,
 } from '../lib/bulk-import-success-message'
 import LocationPicker from './LocationPicker'
+import ResultBanner from './ResultBanner'
 import '../styles/storage.css'
 import { mapBulkImportTemplateCsv, parseCsv } from '@sampledb/contract'
 
@@ -758,13 +759,12 @@ export default function BulkImportFlow({ fixedStudyShortCode, backLink }: BulkIm
                 </div>
               )}
               {importResult && (
-                <div className={`border rounded p-4 ${importResult.success ? 'bg-app-trend-up/10 border-app-trend-up/30' : 'bg-app-standard-muted border-app-standard/30'}`}>
-                  <h3 className={`font-semibold mb-2 ${importResult.success ? 'text-app-success-text' : 'text-app-warning-text'}`}>
-                    Import {importResult.success ? 'Successful' : 'Completed with Errors'}
-                  </h3>
-                  <p className={importResult.success ? 'text-app-success-text' : 'text-app-warning-text'}>
-                    {formatBulkImportSuccessMessage(importResult, importType)}
-                  </p>
+                <ResultBanner
+                  outcome={importResult.success ? 'success' : 'partial'}
+                  titleAs="h3"
+                  title={`Import ${importResult.success ? 'Successful' : 'Completed with Errors'}`}
+                >
+                  <p>{formatBulkImportSuccessMessage(importResult, importType)}</p>
                   {importResult.errors && importResult.errors.length > 0 && (
                     <div className="mt-2">
                       <p className="font-medium text-app-warning-text mb-1">Errors:</p>
@@ -777,7 +777,7 @@ export default function BulkImportFlow({ fixedStudyShortCode, backLink }: BulkIm
                       </ul>
                     </div>
                   )}
-                </div>
+                </ResultBanner>
               )}
 
               {!importResult && workflowLoading && (

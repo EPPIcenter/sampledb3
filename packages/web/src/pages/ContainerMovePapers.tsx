@@ -5,6 +5,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { invalidateAfterBulkWrite } from '../lib/query-client'
 import { collectionsApi } from '../lib/api/collections'
 import CollectionTreePicker from '../components/CollectionTreePicker'
+import ResultBanner from '../components/ResultBanner'
 import { useUser } from '../contexts/UserContext'
 import { usePaperMoveBootstrap, usePaperMoveSheets } from '../hooks/useMoveWorkflow'
 import { PageError, fromQuery, getQueryErrorMessage } from '../ui'
@@ -593,100 +594,85 @@ export default function ContainerMovePapers() {
             ) : moveResult ? (
               <>
                 {moveResult.success ? (
-                  <div className="storage-card p-6 mb-6 storage-reveal storage-reveal-2">
-                    <div className="flex items-center mb-6">
-                      <div className="w-12 h-12 rounded-full bg-app-trend-up/10 flex items-center justify-center mr-4">
-                        <svg className="w-6 h-6 text-app-success-text" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
-                        </svg>
-                      </div>
-                      <div>
-                        <h2 className="text-2xl font-bold text-app-text">Move Completed Successfully</h2>
-                        <p className="text-app-text-muted mt-1">
-                          {moveResult.moved} sheet{moveResult.moved !== 1 ? 's' : ''} moved successfully
-                        </p>
-                      </div>
-                    </div>
-
-                    <div className="space-y-6 border-t pt-6">
-                      {/* Source Collection */}
-                      <div>
-                        <h3 className="text-sm font-semibold text-app-text-muted uppercase tracking-wide mb-3">
-                          From
-                        </h3>
-                        <Link
-                          to={`/collections/${sourceCollectionType === 'box' ? 'boxes' : 'bags'}/${sourceCollectionId}`}
-                          className="inline-flex items-center px-4 py-3 bg-app-accent-muted border border-app-accent/50 rounded-lg hover:bg-app-accent-muted transition-colors group"
-                        >
-                          <div className="flex-1">
-                            <div className="font-semibold text-app-text group-hover:text-app-text">
-                              {sourceCollectionName}
-                            </div>
-                            <div className="text-sm text-app-text mt-0.5">
-                              {sourceCollectionType === 'box' ? 'Box' : 'Bag'} • View collection →
-                            </div>
-                          </div>
-                          <svg className="w-5 h-5 text-app-text ml-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
-                          </svg>
-                        </Link>
-                      </div>
-
-                      {/* Moved Sheets */}
-                      <div>
-                        <h3 className="text-sm font-semibold text-app-text-muted uppercase tracking-wide mb-3">
-                          Sheets Moved ({moveResult.movedSheets?.length || 0})
-                        </h3>
-                        <div className="space-y-2">
-                          {moveResult.movedSheets?.map((sheet) => (
-                            <div key={sheet.id} className="px-4 py-3 bg-app-surface border border-app-border rounded-lg">
-                              <div className="font-medium text-app-text">{sheet.name}</div>
-                              <div className="text-xs text-app-text-muted mt-1">
-                                {sheet.papers.length} paper{sheet.papers.length !== 1 ? 's' : ''}
+                  <>
+                    <ResultBanner
+                      outcome="success"
+                      className="mb-6 storage-reveal storage-reveal-2"
+                      title="Move Completed Successfully"
+                    >
+                      {moveResult.moved} sheet{moveResult.moved !== 1 ? 's' : ''} moved successfully
+                    </ResultBanner>
+                    <div className="storage-card p-6 mb-6 storage-reveal storage-reveal-2">
+                      <div className="space-y-6">
+                        {/* Source Collection */}
+                        <div>
+                          <h3 className="text-sm font-semibold text-app-text-muted uppercase tracking-wide mb-3">
+                            From
+                          </h3>
+                          <Link
+                            to={`/collections/${sourceCollectionType === 'box' ? 'boxes' : 'bags'}/${sourceCollectionId}`}
+                            className="inline-flex items-center px-4 py-3 bg-app-accent-muted border border-app-accent/50 rounded-lg hover:bg-app-accent-muted transition-colors group"
+                          >
+                            <div className="flex-1">
+                              <div className="font-semibold text-app-text group-hover:text-app-text">
+                                {sourceCollectionName}
+                              </div>
+                              <div className="text-sm text-app-text mt-0.5">
+                                {sourceCollectionType === 'box' ? 'Box' : 'Bag'} • View collection →
                               </div>
                             </div>
-                          ))}
+                            <svg className="w-5 h-5 text-app-text ml-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
+                            </svg>
+                          </Link>
+                        </div>
+
+                        {/* Moved Sheets */}
+                        <div>
+                          <h3 className="text-sm font-semibold text-app-text-muted uppercase tracking-wide mb-3">
+                            Sheets Moved ({moveResult.movedSheets?.length || 0})
+                          </h3>
+                          <div className="space-y-2">
+                            {moveResult.movedSheets?.map((sheet) => (
+                              <div key={sheet.id} className="px-4 py-3 bg-app-surface border border-app-border rounded-lg">
+                                <div className="font-medium text-app-text">{sheet.name}</div>
+                                <div className="text-xs text-app-text-muted mt-1">
+                                  {sheet.papers.length} paper{sheet.papers.length !== 1 ? 's' : ''}
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+
+                        {/* Destination Collection */}
+                        <div>
+                          <h3 className="text-sm font-semibold text-app-text-muted uppercase tracking-wide mb-3">
+                            To
+                          </h3>
+                          <Link
+                            to={`/collections/${destinationCollectionType === 'box' ? 'boxes' : 'bags'}/${destinationCollectionId}`}
+                            className="inline-flex items-center px-4 py-3 bg-app-accent-muted border border-app-accent/50 rounded-lg hover:bg-app-accent-muted transition-colors group"
+                          >
+                            <div className="flex-1">
+                              <div className="font-semibold text-app-text group-hover:text-app-text">
+                                {destinationCollectionName}
+                              </div>
+                              <div className="text-sm text-app-text mt-0.5">
+                                {destinationCollectionType === 'box' ? 'Box' : 'Bag'} • View collection →
+                              </div>
+                            </div>
+                            <svg className="w-5 h-5 text-app-text ml-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
+                            </svg>
+                          </Link>
                         </div>
                       </div>
-
-                      {/* Destination Collection */}
-                      <div>
-                        <h3 className="text-sm font-semibold text-app-text-muted uppercase tracking-wide mb-3">
-                          To
-                        </h3>
-                        <Link
-                          to={`/collections/${destinationCollectionType === 'box' ? 'boxes' : 'bags'}/${destinationCollectionId}`}
-                          className="inline-flex items-center px-4 py-3 bg-purple-50 border border-purple-200 rounded-lg hover:bg-purple-100 transition-colors group"
-                        >
-                          <div className="flex-1">
-                            <div className="font-semibold text-purple-900 group-hover:text-purple-700">
-                              {destinationCollectionName}
-                            </div>
-                            <div className="text-sm text-purple-600 mt-0.5">
-                              {destinationCollectionType === 'box' ? 'Box' : 'Bag'} • View collection →
-                            </div>
-                          </div>
-                          <svg className="w-5 h-5 text-purple-600 ml-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
-                          </svg>
-                        </Link>
-                      </div>
                     </div>
-                  </div>
+                  </>
                 ) : (
-                  <div className="storage-card p-6 mb-6 storage-reveal storage-reveal-2">
-                    <div className="flex items-center mb-4">
-                      <div className="w-12 h-12 rounded-full bg-app-trend-down/10 flex items-center justify-center mr-4">
-                        <svg className="w-6 h-6 text-app-danger-text" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-                        </svg>
-                      </div>
-                      <div>
-                        <h2 className="text-2xl font-bold text-app-text">Move Failed</h2>
-                        <p className="text-app-danger-text mt-1">{moveResult.error || 'An error occurred'}</p>
-                      </div>
-                    </div>
-                  </div>
+                  <ResultBanner outcome="failed" className="mb-6 storage-reveal storage-reveal-2" title="Move Failed">
+                    {moveResult.error || 'An error occurred'}
+                  </ResultBanner>
                 )}
 
                 <div className="flex justify-end gap-4">
