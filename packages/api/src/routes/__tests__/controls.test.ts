@@ -824,6 +824,42 @@ describe('Controls API', () => {
       })
       expect(delRes.status).toBe(404)
     })
+
+    it('returns 403 when a non-admin member tries to delete a specimen from a batch', async () => {
+      const strain = await createTestStrain(ctx.db, { name: 'Strain MemberForbid' })
+      const definition = await createTestControlDefinition(ctx.db, {
+        name: 'DefMemberForbid',
+        properties: {
+          strains: [{ id: strain.id, name: 'Strain MemberForbid', percentage: 100 }],
+          targetDensity: 900,
+        },
+      })
+      const createRes = await ctx.request(`${BASE}/${definition.id}/batches`, {
+        method: 'POST',
+        json: { name: 'BatchMemberForbid', productionDate: '2026-04-01' },
+      })
+      expect(createRes.status).toBe(201)
+      const { batch } = (await createRes.json()) as { batch: { id: number } }
+
+      const specType = await createTestSpecimenType(ctx.db, { name: 'Blood MemberForbid' })
+      const [spec] = await ctx.db
+        .insert(specimen)
+        .values({
+          controlBatchId: batch.id,
+          specimenTypeId: specType.id,
+          collectionDate: '2026-04-01',
+        })
+        .returning()
+
+      const delRes = await ctx.request(`${BASE}/batches/${batch.id}/specimens/${spec.id}`, {
+        method: 'DELETE',
+        cookie: ctx.cookies.member,
+      })
+      expect(delRes.status).toBe(403)
+
+      const remaining = await ctx.db.select().from(specimen).where(eq(specimen.id, spec.id)).get()
+      expect(remaining).toBeDefined()
+    })
   })
 
   describe(`POST ${BASE}`, () => {

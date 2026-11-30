@@ -14,7 +14,8 @@
     "test:ui": "vitest --ui",
     "test:coverage": "NODE_ENV=test bun test src eslint-rules --coverage",
     "demo:seed": "bun src/lib/demo-seed.ts",
-    "data-fix": "bun src/scripts/data-fix.ts"
+    "data-fix": "bun src/scripts/data-fix.ts",
+    "api-token": "bun src/scripts/api-token.ts"
   },
   "dependencies": {
     "@hono/swagger-ui": "^0.5.3",

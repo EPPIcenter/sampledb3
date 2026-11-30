@@ -59,13 +59,46 @@ function isTrustProxyEnabled(): boolean {
 }
 
 /**
+ * Client address key for an authenticated server-to-server integration endpoint (such as
+ * `POST /api/integrations/v1/auth/verify`) where the trusted caller forwards the end-user IP
+ * in `X-Forwarded-For`.
+ *
+ * - Without `TRUST_PROXY` (direct connection from the integration client), the client's
+ *   `X-Forwarded-For` carries the end-user IP as its last (only) hop.
+ * - With `TRUST_PROXY` (one reverse proxy in front of SampleDB), the proxy appends the
+ *   integration server's IP as the final hop, so the hop immediately before it is the
+ *   end-user IP the integration server forwarded.
+ * - When `X-Forwarded-For` is absent, falls back to `rateLimitClientKey(c)`.
+ */
+export function forwardedIntegrationClientKey(c: Context): string {
+  const hops = (c.req.header('x-forwarded-for') ?? '')
+    .split(',')
+    .map((h) => h.trim())
+    .filter(Boolean)
+
+  if (hops.length > 0) {
+    if (isTrustProxyEnabled() && hops.length >= 2) {
+      return hops[hops.length - 2]!
+    }
+    return hops[hops.length - 1]!
+  }
+
+  return rateLimitClientKey(c)
+}
+
+export interface RateLimitOptions {
+  keyGenerator?: (c: Context) => string
+}
+
+/**
  * Rate limiting middleware
  * @param maxRequests Maximum number of requests allowed in the time window
  * @param windowMs Time window in milliseconds
  */
-export function rateLimit(maxRequests: number, windowMs: number) {
+export function rateLimit(maxRequests: number, windowMs: number, options?: RateLimitOptions) {
   const rateLimitStore = new Map<string, RateLimitRecord>()
   rateLimitStores.add(rateLimitStore)
+  const getKey = options?.keyGenerator ?? rateLimitClientKey
 
   return async (c: Context, next: Next) => {
     // Skip rate limiting in test environment to avoid flaky tests
@@ -73,7 +106,7 @@ export function rateLimit(maxRequests: number, windowMs: number) {
       return next()
     }
 
-    const ip = rateLimitClientKey(c)
+    const ip = getKey(c)
     
     const now = Date.now()
     const record = rateLimitStore.get(ip)

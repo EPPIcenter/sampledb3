@@ -578,6 +578,14 @@ export function formatActivitySentence(
       const deletedCount = asNumber(summary.deletedCount) ?? 0
       return `Cleaned up ${plural(deletedCount, 'error log')}`
     }
+    case 'api_token.created': {
+      const tokenName = asString(summary.name) ?? targetLabel
+      return `Created Service token${tokenName ? ` ${tokenName}` : ''}`
+    }
+    case 'api_token.revoked': {
+      const tokenName = asString(summary.name) ?? targetLabel
+      return `Revoked Service token${tokenName ? ` ${tokenName}` : ''}`
+    }
 
     default: {
       // Generic fallback for any new or future actions added in parallel tickets

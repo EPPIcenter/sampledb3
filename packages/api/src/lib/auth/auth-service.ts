@@ -150,12 +150,22 @@ export async function recordFailedLoginAttempt(
   })
 }
 
-export async function verifyLoginCredentials(
+export type LoginCredentialCheckResult =
+  | { ok: true; user: typeof usersTable.$inferSelect }
+  | { ok: false; reason: 'invalid_credentials' | 'pending_approval'; message: string }
+
+/**
+ * Shared credential verification used by both browser sign-in (`POST /api/auth/login`)
+ * and server-to-server credential verification (`POST /api/integrations/v1/auth/verify`).
+ * Performs email-first lookup, constant-time bcrypt verification, soft-delete exclusion,
+ * approval check, and grouped failed-sign-in Activity event recording.
+ */
+export async function checkLoginCredentials(
   database: Database,
   emailOrUsername: string,
   password: string,
   options?: { now?: Date },
-): Promise<typeof usersTable.$inferSelect> {
+): Promise<LoginCredentialCheckResult> {
   const user = await findActiveUserByEmailOrUsername(database, emailOrUsername)
   const valid = await verifyPasswordConstantTime(password, user?.passwordHash)
   if (!user || !valid) {
@@ -164,7 +174,7 @@ export async function verifyLoginCredentials(
       reason: 'invalid_credentials',
       now: options?.now,
     })
-    throw new UnauthorizedError('Invalid credentials')
+    return { ok: false, reason: 'invalid_credentials', message: 'Invalid credentials' }
   }
   if (!user.approvedAt) {
     await recordFailedLoginAttempt(database, {
@@ -172,9 +182,22 @@ export async function verifyLoginCredentials(
       reason: 'pending_approval',
       now: options?.now,
     })
-    throw new UnauthorizedError('Account pending approval')
+    return { ok: false, reason: 'pending_approval', message: 'Account pending approval' }
   }
-  return user
+  return { ok: true, user }
+}
+
+export async function verifyLoginCredentials(
+  database: Database,
+  emailOrUsername: string,
+  password: string,
+  options?: { now?: Date },
+): Promise<typeof usersTable.$inferSelect> {
+  const result = await checkLoginCredentials(database, emailOrUsername, password, options)
+  if (!result.ok) {
+    throw new UnauthorizedError(result.message)
+  }
+  return result.user
 }
 
 /**

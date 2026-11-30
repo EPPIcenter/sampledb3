@@ -56,6 +56,7 @@ export const ACTIVITY_ENTITY_TYPES = [
   'session',
   'setting',
   'connected_app',
+  'api_token',
   'transfer',
   'activity_event',
   'error_log',

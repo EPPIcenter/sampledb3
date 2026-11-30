@@ -41,7 +41,12 @@ import { createQpcrExperimentsRoutes } from './routes/qpcr-experiments'
 import { createMcpRoutes } from './routes/mcp'
 import { createOAuthRoutes, createOAuthWellKnownRoutes } from './routes/oauth'
 import { createTransferRoutes } from './routes/transfers'
-import { getAllowedOrigins, isMcpEndpointPath } from './lib/mcp/origin'
+import { createIntegrationsV1Routes } from './routes/integrations-v1'
+import {
+  getAllowedOrigins,
+  isIntegrationEndpointPath,
+  isMcpEndpointPath,
+} from './lib/mcp/origin'
 import { pruneOAuthArtifacts } from './lib/oauth/oauth-service'
 import {
   TRANSFER_CLEANUP_INTERVAL_MS,
@@ -102,8 +107,9 @@ const apiCors = cors({
   credentials: true,
 })
 app.use('*', async (c, next) => {
-  // The MCP endpoint grants browsers no CORS access; it validates Origin itself.
-  if (isMcpEndpointPath(new URL(c.req.url).pathname)) {
+  // The MCP endpoint and server-to-server Integration API grant browsers no CORS access.
+  const pathname = new URL(c.req.url).pathname
+  if (isMcpEndpointPath(pathname) || isIntegrationEndpointPath(pathname)) {
     return next()
   }
   return apiCors(c, next)
@@ -230,6 +236,7 @@ app.route('/api/mcp', createMcpRoutes(db, { stagingDir: transferStagingDir }))
 app.route('/api/transfers', createTransferRoutes(db, { stagingDir: transferStagingDir }))
 app.route('/api/oauth', createOAuthRoutes(db))
 app.route('/.well-known', createOAuthWellKnownRoutes(db))
+app.route('/api/integrations/v1', createIntegrationsV1Routes(db))
 
 // Serve static files from web build in production; SPA fallback for client routes
 if (process.env.NODE_ENV === 'production') {

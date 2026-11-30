@@ -297,7 +297,7 @@ CREATE TABLE IF NOT EXISTS storage_type (
 CREATE TABLE IF NOT EXISTS schema_version (
   version INTEGER NOT NULL
 );--> statement-breakpoint
-INSERT INTO schema_version (version) VALUES (16);--> statement-breakpoint
+INSERT INTO schema_version (version) VALUES (17);--> statement-breakpoint
 CREATE TABLE IF NOT EXISTS settings (
   key TEXT NOT NULL,
   user_id INTEGER REFERENCES users(id),
@@ -548,4 +548,17 @@ SELECT 'activity_tracking_started_at', NULL, json_quote(current_timestamp)
 WHERE NOT EXISTS (
   SELECT 1 FROM settings WHERE key = 'activity_tracking_started_at' AND user_id IS NULL
 );--> statement-breakpoint
+CREATE TABLE IF NOT EXISTS api_tokens (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  token_hash TEXT NOT NULL,
+  scope TEXT NOT NULL DEFAULT 'integrations:read',
+  created_by INTEGER REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT current_timestamp,
+  last_used_at TEXT,
+  expires_at INTEGER,
+  revoked_at TEXT
+);--> statement-breakpoint
+CREATE UNIQUE INDEX IF NOT EXISTS api_tokens_token_hash_idx ON api_tokens(token_hash);--> statement-breakpoint
+CREATE INDEX IF NOT EXISTS api_tokens_created_by_idx ON api_tokens(created_by);--> statement-breakpoint
 PRAGMA foreign_keys=ON;

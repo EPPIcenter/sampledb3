@@ -101,6 +101,11 @@ export function isMcpEndpointPath(pathname: string): boolean {
   return pathname === '/api/mcp' || pathname.startsWith('/api/mcp/')
 }
 
+/** True for the server-to-server Integration API path, which grants browsers no CORS access. */
+export function isIntegrationEndpointPath(pathname: string): boolean {
+  return pathname === '/api/integrations' || pathname.startsWith('/api/integrations/')
+}
+
 /** Exact origin match against the allowed origin list. */
 export function isOriginAllowed(origin: string, allowedOrigins: readonly string[]): boolean {
   const normalized = origin.trim()

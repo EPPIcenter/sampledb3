@@ -376,7 +376,8 @@ export default function ControlBatchDetail() {
                 </div>
                 <div className="p-4">
                   <SimpleTimeline specimens={specimens} />
-                  {canWrite && (
+                  {/* Deleting a Specimen and its Containers from a Control batch is admin-only (CONTEXT.md, Roles) */}
+                  {isAdmin && (
                     <div className="mt-4 pt-4 border-t space-y-2" style={{ borderColor: 'rgb(var(--app-border))' }}>
                       <p className="text-xs font-medium" style={{ color: 'rgb(var(--app-text-muted))' }}>Remove specimens</p>
                       {specimens.map((s) => (

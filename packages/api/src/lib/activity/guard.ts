@@ -200,6 +200,23 @@ export const ACTIVITY_GUARD_EXCEPTIONS: readonly ActivityGuardException[] = [
     path: '/api/oauth/token',
     reason: 'OAuth 2.1 token exchange and routine refresh rotation; approval is recorded at /api/oauth/authorize and refresh token reuse records connected_app.refresh_reused',
   },
+
+  // Read-only server-to-server integration endpoints (ADR 0014)
+  {
+    method: 'POST',
+    path: '/api/integrations/v1/auth/verify',
+    reason: 'Read-only credential verification without creating a session (failed attempts record auth.login_failed)',
+  },
+  {
+    method: 'POST',
+    path: '/api/integrations/v1/containers/resolve',
+    reason: 'Read-only batch Container lookup (reads are never recorded per ADR 0013)',
+  },
+  {
+    method: 'POST',
+    path: '/api/integrations/v1/provenance/lookup',
+    reason: 'Read-only batch provenance lookup (reads are never recorded per ADR 0013)',
+  },
 ] as const
 
 /**

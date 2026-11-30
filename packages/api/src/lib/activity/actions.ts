@@ -918,6 +918,27 @@ export const ACTIVITY_ACTION_REGISTRY = {
       })
       .strict(),
   },
+  'api_token.created': {
+    category: 'security',
+    freeTextFields: [],
+    summarySchema: z
+      .object({
+        name: z.string().min(1),
+        scope: z.string().min(1),
+        expiresAt: z.number().int().positive().optional(),
+      })
+      .strict(),
+  },
+  'api_token.revoked': {
+    category: 'security',
+    freeTextFields: [],
+    summarySchema: z
+      .object({
+        name: z.string().min(1),
+        scope: z.string().min(1).optional(),
+      })
+      .strict(),
+  },
 } as const satisfies Record<string, ActivityActionDefinition>
 
 export type ActivityAction = keyof typeof ACTIVITY_ACTION_REGISTRY

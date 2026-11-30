@@ -84,7 +84,19 @@ describe('ControlBatchDetail', () => {
     expect(screen.queryByRole('button', { name: /Delete Batch/i })).not.toBeInTheDocument()
   })
 
-  it('refreshes the Collection grids, Specimen lists and dashboard after deleting a Specimen from the batch', async () => {
+  it('hides specimen delete buttons from a member who can still edit the batch', async () => {
+    const loaded = await controlsApi.getBatchSummary(1)
+    vi.mocked(controlsApi.getBatchSummary).mockResolvedValueOnce({
+      ...loaded,
+      specimens: [{ id: 30, specimenTypeName: 'Whole blood', collectionDate: '2024-01-02' }],
+    } as never)
+    await render(<ControlBatchDetail />)
+    expect(await screen.findByRole('button', { name: /^Edit$/ })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^Delete$/ })).not.toBeInTheDocument()
+  })
+
+  it('refreshes the Collection grids, Specimen lists and dashboard after an admin deletes a Specimen from the batch', async () => {
+    userState.isAdmin = true
     const user = userEvent.setup()
     vi.spyOn(window, 'confirm').mockReturnValue(true)
     const loaded = await controlsApi.getBatchSummary(1)

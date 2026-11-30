@@ -1,0 +1,1182 @@
+import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { Hono } from 'hono'
+import type { Database as SQLiteDatabase } from 'bun:sqlite'
+import { eq } from 'drizzle-orm'
+import {
+  authVerifyResponseSchema,
+  containersResolveResponseSchema,
+  provenanceLookupResponseSchema,
+  userGetResponseSchema,
+} from '@sampledb/contract/integrations'
+import type { Database } from '../../db/client'
+import {
+  connectedApps,
+  oauthClients,
+  qpcrExperiment,
+  qpcrExperimentWell,
+  qpcrRun,
+  qpcrWellResult,
+  sessions,
+  storageContainer,
+  users,
+} from '../../db/schema'
+import { setupTestDatabase, cleanupTestDatabase } from '../../__tests__/helpers/db-setup'
+import {
+  createTestUser,
+  setupPasswordRequirements,
+  setupSessionSettings,
+} from '../../__tests__/helpers/auth-helpers'
+import { loginAndGetCookie } from '../../__tests__/helpers/test-client'
+import {
+  createTestBox,
+  createTestControlBatch,
+  createTestControlDefinition,
+  createTestCryovialBox,
+  createTestCryovialTube,
+  createTestLocation,
+  createTestMicronixPlate,
+  createTestMicronixTube,
+  createTestPaper,
+  createTestSheet,
+  createTestSpecimen,
+  createTestSpecimenType,
+  createTestStaticWell,
+  createTestStorageContainer,
+  createTestStorageType,
+  createTestStrain,
+  createTestStudy,
+  createTestStudySubject,
+  createTestTag,
+  createTestContainerTags,
+  createTestUnit,
+} from '../../__tests__/helpers/factories'
+import { setRequestDatabase } from '../../lib/db-context'
+import { activityGuardMiddleware } from '../../lib/activity/guard'
+import { handleRouteError } from '../../lib/error-handler'
+import { omitOnWireMiddleware } from '../../middleware/omit-on-wire'
+import { clearRateLimitStoreForTesting } from '../../middleware/rate-limit'
+import { createIntegrationsV1Routes } from '../integrations-v1'
+import { createAuthRoutes } from '../auth'
+import { createStudiesRoutes } from '../studies'
+import { createMcpRoutes } from '../mcp'
+import { createServiceToken, revokeServiceToken } from '../../lib/integrations/api-tokens'
+import { hashConnectedAppToken } from '../../lib/mcp/auth'
+import { clearSettingsCache, setConnectedAppsSettings } from '../../lib/settings'
+import { mergeSubjects } from '../../lib/subjects/merge'
+
+function assertNoNullValues(value: unknown, path = '$'): void {
+  if (value === null) {
+    throw new Error(`Found unexpected null at ${path}`)
+  }
+  if (Array.isArray(value)) {
+    value.forEach((item, index) => assertNoNullValues(item, `${path}[${index}]`))
+  } else if (typeof value === 'object' && value !== undefined) {
+    for (const [key, val] of Object.entries(value)) {
+      assertNoNullValues(val, `${path}.${key}`)
+    }
+  }
+}
+
+describe('Integrations v1 API (/api/integrations/v1)', () => {
+  let db: Database
+  let sqlite: SQLiteDatabase
+  let app: Hono
+  let serviceToken: string
+  let serviceTokenId: string
+  let activeViewerId: number
+  let activeMemberId: number
+  let activeAdminId: number
+  let pendingUserId: number
+  let deletedUserId: number
+  let now: Date
+
+  function buildApp(options?: { authVerifyRateLimit?: { maxRequests: number; windowMs: number } }) {
+    const a = new Hono()
+    a.use('*', async (c, next) => {
+      setRequestDatabase(c, db)
+      await next()
+    })
+    a.use('*', activityGuardMiddleware())
+    a.use('*', omitOnWireMiddleware)
+    a.onError((err, c) => handleRouteError(err, c))
+    a.route('/api/auth', createAuthRoutes(db, db))
+    a.route('/api/studies', createStudiesRoutes(db, sqlite))
+    a.route('/api/mcp', createMcpRoutes(db, { now: () => now }))
+    a.route(
+      '/api/integrations/v1',
+      createIntegrationsV1Routes(db, {
+        now: () => now,
+        authVerifyRateLimit: options?.authVerifyRateLimit,
+      }),
+    )
+    return a
+  }
+
+  function integrationFetch(
+    path: string,
+    init?: {
+      method?: string
+      token?: string | null
+      actingUser?: string | number | null
+      json?: unknown
+      headers?: Record<string, string>
+    },
+  ) {
+    const headers: Record<string, string> = { ...(init?.headers ?? {}) }
+    if (init?.token !== null) {
+      headers.Authorization = `Bearer ${init?.token ?? serviceToken}`
+    }
+    if (init?.actingUser !== undefined && init.actingUser !== null) {
+      headers['X-Acting-User'] = String(init.actingUser)
+    }
+    let body: string | undefined
+    if (init?.json !== undefined) {
+      headers['Content-Type'] = 'application/json'
+      body = JSON.stringify(init.json)
+    }
+    return app.request(`/api/integrations/v1${path}`, {
+      method: init?.method ?? (init?.json !== undefined ? 'POST' : 'GET'),
+      headers,
+      body,
+    })
+  }
+
+  beforeEach(async () => {
+    now = new Date('2026-11-29T12:00:00Z')
+    const setup = await setupTestDatabase()
+    db = setup.db
+    sqlite = setup.sqlite
+    await setupPasswordRequirements(db, 8)
+    await setupSessionSettings(db, 604800)
+
+    const admin = await createTestUser(db, {
+      email: 'admin@test.com',
+      username: 'adminuser',
+      name: 'Ada Admin',
+      password: 'password123',
+      role: 'admin',
+      approvedAt: '2026-11-01 00:00:00',
+    })
+    const member = await createTestUser(db, {
+      email: 'member@test.com',
+      username: 'memberuser',
+      name: 'Mina Member',
+      password: 'password123',
+      role: 'member',
+      approvedAt: '2026-11-02 00:00:00',
+    })
+    const viewer = await createTestUser(db, {
+      email: 'viewer@test.com',
+      username: 'vieweruser',
+      name: 'Vic Viewer',
+      password: 'password123',
+      role: 'viewer',
+      approvedAt: '2026-11-03 00:00:00',
+    })
+    const pending = await createTestUser(db, {
+      email: 'pending@test.com',
+      username: 'pendinguser',
+      name: 'Pat Pending',
+      password: 'password123',
+      role: 'member',
+      approvedAt: null,
+    })
+    const deleted = await createTestUser(db, {
+      email: 'deleted@test.com',
+      username: 'deleteduser',
+      name: 'Dan Deleted',
+      password: 'password123',
+      role: 'member',
+      approvedAt: '2026-11-01 00:00:00',
+    })
+    await db
+      .update(users)
+      .set({ deletedAt: '2026-11-10 00:00:00' })
+      .where(eq(users.id, deleted.id))
+
+    activeAdminId = admin.id
+    activeMemberId = member.id
+    activeViewerId = viewer.id
+    pendingUserId = pending.id
+    deletedUserId = deleted.id
+
+    const minted = await createServiceToken(db, {
+      name: 'commander-test',
+      createdBy: admin.id,
+      now,
+    })
+    serviceToken = minted.token
+    serviceTokenId = minted.record.id
+
+    app = buildApp()
+  })
+
+  afterEach(() => {
+    clearSettingsCache()
+    clearRateLimitStoreForTesting()
+    cleanupTestDatabase(sqlite)
+  })
+
+  describe('service token auth, scope isolation, and 404 catch-all', () => {
+    it('rejects missing, invalid, revoked, expired, and wrong-scope tokens', async () => {
+      const missing = await integrationFetch(`/users/${activeViewerId}`, { token: null })
+      expect(missing.status).toBe(401)
+      expect(await missing.json()).toMatchObject({
+        errorCode: 'UNAUTHORIZED',
+        reason: 'missing_api_token',
+      })
+
+      const invalid = await integrationFetch(`/users/${activeViewerId}`, {
+        token: 'sdb_int_does-not-exist',
+      })
+      expect(invalid.status).toBe(401)
+      expect(await invalid.json()).toMatchObject({
+        errorCode: 'UNAUTHORIZED',
+        reason: 'invalid_api_token',
+      })
+
+      const wrongScope = await createServiceToken(db, {
+        name: 'wrong-scope',
+        scope: 'other:scope',
+        now,
+      })
+      const forbidden = await integrationFetch(`/users/${activeViewerId}`, {
+        token: wrongScope.token,
+      })
+      expect(forbidden.status).toBe(403)
+      expect(await forbidden.json()).toMatchObject({
+        errorCode: 'FORBIDDEN',
+        reason: 'token_scope',
+      })
+
+      const expiring = await createServiceToken(db, {
+        name: 'expiring',
+        expiresAt: Math.floor(now.getTime() / 1000) + 10,
+        now,
+      })
+      now = new Date('2026-11-29T12:00:20Z')
+      const expired = await integrationFetch(`/users/${activeViewerId}`, { token: expiring.token })
+      expect(expired.status).toBe(401)
+      expect(await expired.json()).toMatchObject({
+        errorCode: 'UNAUTHORIZED',
+        reason: 'invalid_api_token',
+      })
+
+      await revokeServiceToken(db, serviceTokenId, { now })
+      const revoked = await integrationFetch(`/users/${activeViewerId}`)
+      expect(revoked.status).toBe(401)
+      expect(await revoked.json()).toMatchObject({
+        errorCode: 'UNAUTHORIZED',
+        reason: 'invalid_api_token',
+      })
+    })
+
+    it('refuses a service token outside /api/integrations/v1 (session routes and /api/mcp)', async () => {
+      // Regular session-authenticated route ignores Bearer service tokens
+      const studiesRes = await app.request('/api/studies', {
+        method: 'GET',
+        headers: { Authorization: `Bearer ${serviceToken}` },
+      })
+      expect(studiesRes.status).toBe(401)
+
+      // /api/mcp refuses service tokens even when Connected apps is enabled
+      await setConnectedAppsSettings(db, { enabled: true })
+      const mcpRes = await app.request('/api/mcp', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${serviceToken}`,
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+        },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} }),
+      })
+      expect(mcpRes.status).toBe(401)
+    })
+
+    it('refuses a browser session cookie and a Connected app OAuth token inside /api/integrations/v1', async () => {
+      // Browser session cookie alone -> rejected as missing_api_token
+      const cookie = await loginAndGetCookie(app, 'admin@test.com', 'password123')
+      const cookieRes = await integrationFetch(`/users/${activeViewerId}`, {
+        token: null,
+        headers: { Cookie: cookie },
+      })
+      expect(cookieRes.status).toBe(401)
+      expect(await cookieRes.json()).toMatchObject({
+        errorCode: 'UNAUTHORIZED',
+        reason: 'missing_api_token',
+      })
+
+      // Connected app OAuth access token presented as Bearer -> rejected as invalid_api_token
+      const oauthAccessToken = 'oauth-access-token-secret-value'
+      await db.insert(oauthClients).values({
+        id: 'client-1',
+        name: 'Claude Code',
+        redirectUris: ['http://127.0.0.1:9999/cb'],
+      })
+      await db.insert(connectedApps).values({
+        id: 'conn-1',
+        userId: activeMemberId,
+        clientId: 'client-1',
+        accessTokenHash: hashConnectedAppToken(oauthAccessToken),
+        accessTokenExpiresAt: Math.floor(now.getTime() / 1000) + 3600,
+      })
+
+      const mcpTokenRes = await integrationFetch(`/users/${activeViewerId}`, {
+        token: oauthAccessToken,
+      })
+      expect(mcpTokenRes.status).toBe(401)
+      expect(await mcpTokenRes.json()).toMatchObject({
+        errorCode: 'UNAUTHORIZED',
+        reason: 'invalid_api_token',
+      })
+    })
+
+    it('returns JSON 404 for unmatched paths under /api/integrations/v1 when authenticated, and 401 when unauthenticated', async () => {
+      const unauth = await integrationFetch('/does-not-exist', { token: null })
+      expect(unauth.status).toBe(401)
+
+      const get404 = await integrationFetch('/does-not-exist', { method: 'GET' })
+      expect(get404.status).toBe(404)
+      expect(get404.headers.get('content-type')).toContain('application/json')
+      expect(await get404.json()).toEqual({
+        error: 'Integration endpoint not found',
+        errorCode: 'NOT_FOUND',
+        reason: 'route_not_found',
+      })
+
+      const post404 = await integrationFetch('/sequencing-runs/resolve', {
+        method: 'POST',
+        json: {},
+      })
+      expect(post404.status).toBe(404)
+      expect(post404.headers.get('content-type')).toContain('application/json')
+      expect(await post404.json()).toMatchObject({
+        errorCode: 'NOT_FOUND',
+        reason: 'route_not_found',
+      })
+    })
+  })
+
+  describe('POST /api/integrations/v1/auth/verify', () => {
+    it('verifies email or username + password without creating a SampleDB session or cookie', async () => {
+      const byEmail = await integrationFetch('/auth/verify', {
+        json: { emailOrUsername: 'member@test.com', password: 'password123' },
+      })
+      expect(byEmail.status).toBe(200)
+      expect(byEmail.headers.get('set-cookie')).toBeNull()
+      const emailBody = await byEmail.json()
+      assertNoNullValues(emailBody)
+      expect(authVerifyResponseSchema.parse(emailBody)).toEqual({
+        user: {
+          id: activeMemberId,
+          email: 'member@test.com',
+          username: 'memberuser',
+          name: 'Mina Member',
+          role: 'member',
+          status: 'active',
+          active: true,
+          approvedAt: '2026-11-02 00:00:00',
+        },
+      })
+
+      const byUsername = await integrationFetch('/auth/verify', {
+        json: { emailOrUsername: 'vieweruser', password: 'password123' },
+      })
+      expect(byUsername.status).toBe(200)
+      const usernameBody = authVerifyResponseSchema.parse(await byUsername.json())
+      expect(usernameBody.user.id).toBe(activeViewerId)
+      expect(usernameBody.user.role).toBe('viewer')
+      expect(usernameBody.user.status).toBe('active')
+
+      // Confirm zero sessions were created
+      const allSessions = await db.select().from(sessions)
+      expect(allSessions).toHaveLength(0)
+    })
+
+    it('distinguishes invalid_credentials from pending_approval and rejects deleted users as invalid_credentials', async () => {
+      const wrongPassword = await integrationFetch('/auth/verify', {
+        json: { emailOrUsername: 'member@test.com', password: 'wrongpassword' },
+      })
+      expect(wrongPassword.status).toBe(401)
+      expect(await wrongPassword.json()).toMatchObject({
+        errorCode: 'UNAUTHORIZED',
+        reason: 'invalid_credentials',
+      })
+
+      const unknown = await integrationFetch('/auth/verify', {
+        json: { emailOrUsername: 'nobody@test.com', password: 'password123' },
+      })
+      expect(unknown.status).toBe(401)
+      expect(await unknown.json()).toMatchObject({
+        errorCode: 'UNAUTHORIZED',
+        reason: 'invalid_credentials',
+      })
+
+      const deleted = await integrationFetch('/auth/verify', {
+        json: { emailOrUsername: 'deleted@test.com', password: 'password123' },
+      })
+      expect(deleted.status).toBe(401)
+      expect(await deleted.json()).toMatchObject({
+        errorCode: 'UNAUTHORIZED',
+        reason: 'invalid_credentials',
+      })
+
+      const pending = await integrationFetch('/auth/verify', {
+        json: { emailOrUsername: 'pending@test.com', password: 'password123' },
+      })
+      expect(pending.status).toBe(401)
+      expect(await pending.json()).toMatchObject({
+        errorCode: 'UNAUTHORIZED',
+        reason: 'pending_approval',
+      })
+    })
+
+    it('rate-limits by forwarded client IP in both direct and TRUST_PROXY topologies', async () => {
+      const origNodeEnv = process.env.NODE_ENV
+      const origTrustProxy = process.env.TRUST_PROXY
+      try {
+        process.env.NODE_ENV = 'development'
+        delete process.env.TRUST_PROXY
+        clearRateLimitStoreForTesting()
+        app = buildApp({ authVerifyRateLimit: { maxRequests: 2, windowMs: 60_000 } })
+
+        // Direct topology: Commander sends single end-user IP in X-Forwarded-For
+        const hit = (xff: string) =>
+          integrationFetch('/auth/verify', {
+            headers: { 'X-Forwarded-For': xff },
+            json: { emailOrUsername: 'member@test.com', password: 'wrongpassword' },
+          })
+
+        expect((await hit('203.0.113.10')).status).toBe(401)
+        expect((await hit('203.0.113.10')).status).toBe(401)
+        const limited = await hit('203.0.113.10')
+        expect(limited.status).toBe(429)
+        expect(await limited.json()).toMatchObject({
+          errorCode: 'RATE_LIMIT_EXCEEDED',
+          retryAfter: expect.any(Number),
+        })
+        // Different client IP is not blocked
+        expect((await hit('203.0.113.11')).status).toBe(401)
+
+        // Proxied topology: TRUST_PROXY=true, proxy appends Commander IP as last hop
+        process.env.TRUST_PROXY = 'true'
+        clearRateLimitStoreForTesting()
+        app = buildApp({ authVerifyRateLimit: { maxRequests: 2, windowMs: 60_000 } })
+
+        expect((await hit('198.51.100.5, 10.0.0.1')).status).toBe(401)
+        expect((await hit('198.51.100.5, 10.0.0.1')).status).toBe(401)
+        expect((await hit('198.51.100.5, 10.0.0.1')).status).toBe(429)
+        // Different end-user IP behind the same Commander proxy hop is not blocked
+        expect((await hit('198.51.100.6, 10.0.0.1')).status).toBe(401)
+      } finally {
+        process.env.NODE_ENV = origNodeEnv
+        if (origTrustProxy === undefined) delete process.env.TRUST_PROXY
+        else process.env.TRUST_PROXY = origTrustProxy
+      }
+    })
+  })
+
+  describe('GET /api/integrations/v1/users/:id', () => {
+    it('returns active, pending_approval, and deleted users with role and status', async () => {
+      const activeRes = await integrationFetch(`/users/${activeAdminId}`)
+      expect(activeRes.status).toBe(200)
+      const activeBody = await activeRes.json()
+      assertNoNullValues(activeBody)
+      expect(userGetResponseSchema.parse(activeBody)).toEqual({
+        user: {
+          id: activeAdminId,
+          email: 'admin@test.com',
+          username: 'adminuser',
+          name: 'Ada Admin',
+          role: 'admin',
+          status: 'active',
+          active: true,
+          approvedAt: '2026-11-01 00:00:00',
+        },
+      })
+
+      const pendingRes = await integrationFetch(`/users/${pendingUserId}`)
+      expect(pendingRes.status).toBe(200)
+      const pendingBody = await pendingRes.json()
+      assertNoNullValues(pendingBody)
+      expect(userGetResponseSchema.parse(pendingBody)).toEqual({
+        user: {
+          id: pendingUserId,
+          email: 'pending@test.com',
+          username: 'pendinguser',
+          name: 'Pat Pending',
+          role: 'member',
+          status: 'pending_approval',
+          active: false,
+        },
+      })
+
+      const deletedRes = await integrationFetch(`/users/${deletedUserId}`)
+      expect(deletedRes.status).toBe(200)
+      const deletedBody = await deletedRes.json()
+      assertNoNullValues(deletedBody)
+      expect(userGetResponseSchema.parse(deletedBody)).toEqual({
+        user: {
+          id: deletedUserId,
+          email: 'deleted@test.com',
+          username: 'deleteduser',
+          name: 'Dan Deleted',
+          role: 'member',
+          status: 'deleted',
+          active: false,
+          approvedAt: '2026-11-01 00:00:00',
+          deletedAt: '2026-11-10 00:00:00',
+        },
+      })
+    })
+
+    it('returns 404 user_not_found for unknown id and 400 for invalid id', async () => {
+      const notFound = await integrationFetch('/users/999999')
+      expect(notFound.status).toBe(404)
+      expect(await notFound.json()).toMatchObject({
+        errorCode: 'NOT_FOUND',
+        reason: 'user_not_found',
+      })
+
+      const badId = await integrationFetch('/users/not-a-number')
+      expect(badId.status).toBe(400)
+      expect(await badId.json()).toMatchObject({ errorCode: 'VALIDATION_ERROR' })
+
+      const zeroId = await integrationFetch('/users/0')
+      expect(zeroId.status).toBe(400)
+    })
+  })
+
+  describe('acting-user verification on data endpoints', () => {
+    it('enforces X-Acting-User on /containers/resolve and /provenance/lookup', async () => {
+      for (const path of ['/provenance/lookup', '/containers/resolve']) {
+        const body =
+          path === '/provenance/lookup'
+            ? {}
+            : { rows: [{ rowKey: 'A01', identifier: { type: 'container_id', containerId: 1 } }] }
+
+        // Missing header -> 400
+        const missing = await integrationFetch(path, { json: body })
+        expect(missing.status).toBe(400)
+        expect(await missing.json()).toMatchObject({
+          errorCode: 'VALIDATION_ERROR',
+          reason: 'missing_acting_user',
+        })
+
+        // Malformed header -> 400
+        const malformed = await integrationFetch(path, { actingUser: 'abc', json: body })
+        expect(malformed.status).toBe(400)
+        expect(await malformed.json()).toMatchObject({
+          errorCode: 'VALIDATION_ERROR',
+          reason: 'invalid_acting_user',
+        })
+
+        // Unknown, unapproved, and deleted users -> 403 acting_user_inactive
+        for (const badUserId of [999999, pendingUserId, deletedUserId]) {
+          const res = await integrationFetch(path, { actingUser: badUserId, json: body })
+          expect(res.status).toBe(403)
+          expect(await res.json()).toMatchObject({
+            errorCode: 'FORBIDDEN',
+            reason: 'acting_user_inactive',
+            actingUserId: badUserId,
+          })
+        }
+
+        // Viewer, member, and admin are all allowed on reads
+        for (const okUserId of [activeViewerId, activeMemberId, activeAdminId]) {
+          const res = await integrationFetch(path, { actingUser: okUserId, json: body })
+          expect(res.status).toBe(200)
+        }
+      }
+    })
+  })
+
+  describe('POST /api/integrations/v1/containers/resolve', () => {
+    it('resolves barcode, paper sheet/sublabel, static well & tube positions, container_id, subject, and controls in one call', async () => {
+      const storageTypeRow = await createTestStorageType(db, { name: 'Freezer' })
+      const loc = await createTestLocation(db, {
+        name: 'F1',
+        storageTypeId: String(storageTypeRow.id),
+        canContainCollections: true,
+      })
+      const unitUl = await createTestUnit(db, {
+        symbol: 'uL',
+        name: 'microliter',
+        category: 'volume',
+      })
+      const dnaType = await createTestSpecimenType(db, { name: 'DNA' })
+      const dbsType = await createTestSpecimenType(db, { name: 'DBS' })
+      const qcTag = await createTestTag(db, { name: 'QC' })
+
+      const studyRow = await createTestStudy(db, {
+        title: 'Malaria Cohort',
+        shortCode: 'MAL',
+        leadPerson: 'Dr. Lead',
+      })
+      const subj = await createTestStudySubject(db, { studyId: studyRow.id, name: 'SUBJ-001' })
+      const specDna = await createTestSpecimen(db, dnaType.id, {
+        studySubjectId: subj.id,
+        collectionDate: '2026-05-01',
+      })
+      const specDbs = await createTestSpecimen(db, dbsType.id, {
+        studySubjectId: subj.id,
+        collectionDate: '2026-05-02',
+      })
+
+      // Positive blood control
+      const strainRow = await createTestStrain(db, { name: '3D7' })
+      const controlDef = await createTestControlDefinition(db, {
+        name: '3D7 1000p/uL',
+        controlType: 'blood',
+        properties: {
+          strains: [{ id: strainRow.id, name: '3D7', percentage: 100 }],
+          targetDensity: 1000,
+          targetDensityUnitId: unitUl.id,
+        },
+      })
+      const controlBatchRow = await createTestControlBatch(db, controlDef.id, {
+        name: 'CTRL-B1',
+        productionDate: '2026-04-15',
+      })
+      const controlSpec = await createTestSpecimen(db, dnaType.id, {
+        controlBatchId: controlBatchRow.id,
+      })
+
+      const plate = await createTestMicronixPlate(db, { name: 'Plate-A', locationId: loc.id })
+      const cryoBox = await createTestCryovialBox(db, { name: 'Box-C1', locationId: loc.id })
+      const paperBox = await createTestBox(db, { name: 'PaperBox-1', locationId: loc.id })
+      const sheetOne = await createTestSheet(db, { name: 'Sheet-One', boxId: paperBox.id })
+      const sheetTwo = await createTestSheet(db, { name: 'Sheet-Two', boxId: paperBox.id })
+
+      // 1. Micronix tube (subject specimen, with tag)
+      const cMicronix = await createTestStorageContainer(db, {
+        specimenId: specDna.id,
+        unitId: unitUl.id,
+      })
+      await createTestMicronixTube(db, {
+        containerId: cMicronix.id,
+        collectionId: plate.id,
+        barcode: 'MX-1001',
+        position: 'A01',
+      })
+      await createTestContainerTags(db, cMicronix.id, [qcTag.id])
+
+      // 2. Static well (control specimen, exhausted)
+      const cStatic = await createTestStorageContainer(db, {
+        specimenId: controlSpec.id,
+        unitId: unitUl.id,
+      })
+      await db
+        .update(storageContainer)
+        .set({ remainingQuantity: 0 })
+        .where(eq(storageContainer.id, cStatic.id))
+      await createTestStaticWell(db, {
+        containerId: cStatic.id,
+        collectionId: plate.id,
+        position: 'B02',
+      })
+
+      // 3. Single paper on sheetOne (resolvable by sheetId alone)
+      const cPaperSingle = await createTestStorageContainer(db, {
+        specimenId: specDbs.id,
+        unitId: unitUl.id,
+      })
+      await createTestPaper(db, {
+        containerId: cPaperSingle.id,
+        sheetId: sheetOne.id,
+        sublabel: 'SPOT-1',
+      })
+
+      // 4. Two papers on sheetTwo (ambiguous by sheetId alone, unique with sublabel)
+      const cPaperTwoA = await createTestStorageContainer(db, {
+        specimenId: specDbs.id,
+        unitId: unitUl.id,
+      })
+      await createTestPaper(db, {
+        containerId: cPaperTwoA.id,
+        sheetId: sheetTwo.id,
+        sublabel: 'S2-A',
+      })
+      const cPaperTwoB = await createTestStorageContainer(db, {
+        specimenId: specDbs.id,
+        unitId: unitUl.id,
+      })
+      await createTestPaper(db, {
+        containerId: cPaperTwoB.id,
+        sheetId: sheetTwo.id,
+        sublabel: 'S2-B',
+      })
+
+      // 5. Ambiguous barcode across two cryovial tubes
+      const cCryo1 = await createTestStorageContainer(db, {
+        specimenId: specDna.id,
+        unitId: unitUl.id,
+      })
+      await createTestCryovialTube(db, {
+        containerId: cCryo1.id,
+        collectionId: cryoBox.id,
+        barcode: 'DUP-CRYO',
+        position: 'A01',
+      })
+      const cCryo2 = await createTestStorageContainer(db, {
+        specimenId: specDna.id,
+        unitId: unitUl.id,
+      })
+      await createTestCryovialTube(db, {
+        containerId: cCryo2.id,
+        collectionId: cryoBox.id,
+        barcode: 'DUP-CRYO',
+        position: 'A02',
+      })
+
+      const res = await integrationFetch('/containers/resolve', {
+        actingUser: activeViewerId,
+        json: {
+          rows: [
+            { rowKey: 'r-barcode', identifier: { type: 'barcode', barcode: 'MX-1001' } },
+            {
+              rowKey: 'r-static-well',
+              identifier: { type: 'position', collectionName: 'Plate-A', position: 'b2' },
+            },
+            { rowKey: 'r-paper-sheet', identifier: { type: 'paper', sheetId: sheetOne.id } },
+            {
+              rowKey: 'r-paper-sublabel',
+              identifier: { type: 'paper', sheetId: sheetTwo.id, sublabel: 'S2-B' },
+            },
+            {
+              rowKey: 'r-paper-ambig',
+              identifier: { type: 'paper', sheetId: sheetTwo.id },
+            },
+            { rowKey: 'r-barcode-ambig', identifier: { type: 'barcode', barcode: 'DUP-CRYO' } },
+            { rowKey: 'r-missing', identifier: { type: 'barcode', barcode: 'NO-SUCH-BARCODE' } },
+            {
+              rowKey: 'r-bad-pos',
+              identifier: { type: 'position', collectionName: 'Plate-A', position: 'Z99' },
+            },
+            {
+              rowKey: 'r-dup-container',
+              identifier: { type: 'container_id', containerId: cMicronix.id },
+            },
+            {
+              rowKey: 'r-subject',
+              identifier: {
+                type: 'subject',
+                studyShortCode: 'MAL',
+                subjectName: 'subj-001',
+                specimenTypeName: 'DNA',
+                collectionDate: '2026-05-01',
+              },
+            },
+          ],
+        },
+      })
+
+      expect(res.status).toBe(200)
+      const rawBody = await res.json()
+      assertNoNullValues(rawBody)
+      const body = containersResolveResponseSchema.parse(rawBody)
+
+      expect(body.valid).toBe(false)
+      expect(body.summary).toMatchObject({
+        total: 10,
+        resolved: 5,
+        notFound: 2,
+        ambiguous: 3, // r-paper-ambig, r-barcode-ambig, r-subject (specDna has 3 containers)
+        subjectSpecimens: 4,
+        controlSpecimens: 1,
+      })
+
+      const byKey = new Map(body.rows.map((r) => [r.rowKey, r]))
+
+      // Micronix barcode resolved with Subject/Study source and duplicate_container warning
+      const rBarcode = byKey.get('r-barcode')!
+      expect(rBarcode.status).toBe('resolved')
+      if (rBarcode.status === 'resolved') {
+        expect(rBarcode.match.container.id).toBe(cMicronix.id)
+        expect(rBarcode.match.container.containerType).toBe('micronix_tube')
+        expect(rBarcode.match.source).toEqual({
+          type: 'subject',
+          id: subj.id,
+          name: 'SUBJ-001',
+          study: {
+            id: studyRow.id,
+            title: 'Malaria Cohort',
+            code: 'MAL',
+            leadPerson: 'Dr. Lead',
+          },
+        })
+        expect(rBarcode.issues?.map((i) => i.code)).toContain('duplicate_container')
+      }
+
+      // Static well resolved via normalized grid position 'b2' -> 'B02', control source & exhausted warning
+      const rStatic = byKey.get('r-static-well')!
+      expect(rStatic.status).toBe('resolved')
+      if (rStatic.status === 'resolved') {
+        expect(rStatic.match.container.id).toBe(cStatic.id)
+        expect(rStatic.match.container.containerType).toBe('static_well')
+        expect(rStatic.match.source).toMatchObject({
+          type: 'control',
+          id: controlBatchRow.id,
+          name: 'CTRL-B1',
+          controlType: 'blood',
+          targetDensity: 1000,
+          targetDensityUnit: 'uL',
+          strainComposition: '3D7 (100%)',
+        })
+        expect(rStatic.issues?.map((i) => i.code)).toContain('container_exhausted')
+      }
+
+      // Paper resolved by sheetId alone and by sheetId + sublabel
+      const rPaperSheet = byKey.get('r-paper-sheet')!
+      expect(rPaperSheet.status).toBe('resolved')
+      if (rPaperSheet.status === 'resolved') {
+        expect(rPaperSheet.match.container.id).toBe(cPaperSingle.id)
+        expect(rPaperSheet.match.container.containerType).toBe('paper')
+      }
+      const rPaperSub = byKey.get('r-paper-sublabel')!
+      expect(rPaperSub.status).toBe('resolved')
+      if (rPaperSub.status === 'resolved') {
+        expect(rPaperSub.match.container.id).toBe(cPaperTwoB.id)
+      }
+
+      // Ambiguous paper sheet and ambiguous cryovial barcode returned per-row, never whole-request error
+      const rPaperAmbig = byKey.get('r-paper-ambig')!
+      expect(rPaperAmbig.status).toBe('ambiguous')
+      if (rPaperAmbig.status === 'ambiguous') {
+        expect(rPaperAmbig.totalCandidates).toBe(2)
+        expect(rPaperAmbig.candidates.map((c) => c.container.id)).toEqual([
+          cPaperTwoA.id,
+          cPaperTwoB.id,
+        ])
+      }
+
+      const rBarcodeAmbig = byKey.get('r-barcode-ambig')!
+      expect(rBarcodeAmbig.status).toBe('ambiguous')
+      if (rBarcodeAmbig.status === 'ambiguous') {
+        expect(rBarcodeAmbig.totalCandidates).toBe(2)
+        expect(rBarcodeAmbig.candidates.map((c) => c.container.id)).toEqual([cCryo1.id, cCryo2.id])
+      }
+
+      // Not found and invalid position
+      const rMissing = byKey.get('r-missing')!
+      expect(rMissing.status).toBe('not_found')
+      expect(rMissing.issues?.[0]?.code).toBe('not_found')
+
+      const rBadPos = byKey.get('r-bad-pos')!
+      expect(rBadPos.status).toBe('not_found')
+      expect(rBadPos.issues?.[0]?.code).toBe('invalid_position')
+    })
+
+    it('includes latest qPCR results (container match and specimen fallback) when includeQpcr is true', async () => {
+      const storageTypeRow = await createTestStorageType(db, { name: 'FreezerQ' })
+      const loc = await createTestLocation(db, {
+        name: 'FQ1',
+        storageTypeId: String(storageTypeRow.id),
+        canContainCollections: true,
+      })
+      const unitUl = await createTestUnit(db, { symbol: 'uL', name: 'uL', category: 'volume' })
+      const dnaType = await createTestSpecimenType(db, { name: 'DNA' })
+      const studyRow = await createTestStudy(db, { title: 'QStudy', shortCode: 'QS' })
+      const subj = await createTestStudySubject(db, { studyId: studyRow.id, name: 'Q-1' })
+      const specWithQpcr = await createTestSpecimen(db, dnaType.id, { studySubjectId: subj.id })
+      const specNoQpcr = await createTestSpecimen(db, dnaType.id, {
+        studySubjectId: subj.id,
+        collectionDate: '2026-06-01',
+      })
+      const plate = await createTestMicronixPlate(db, { name: 'QPlate', locationId: loc.id })
+
+      const cDirect = await createTestStorageContainer(db, {
+        specimenId: specWithQpcr.id,
+        unitId: unitUl.id,
+      })
+      await createTestMicronixTube(db, {
+        containerId: cDirect.id,
+        collectionId: plate.id,
+        barcode: 'Q-DIRECT',
+        position: 'A01',
+      })
+
+      const cSibling = await createTestStorageContainer(db, {
+        specimenId: specWithQpcr.id,
+        unitId: unitUl.id,
+      })
+      await createTestMicronixTube(db, {
+        containerId: cSibling.id,
+        collectionId: plate.id,
+        barcode: 'Q-SIBLING',
+        position: 'A02',
+      })
+
+      const cNone = await createTestStorageContainer(db, {
+        specimenId: specNoQpcr.id,
+        unitId: unitUl.id,
+      })
+      await createTestMicronixTube(db, {
+        containerId: cNone.id,
+        collectionId: plate.id,
+        barcode: 'Q-NONE',
+        position: 'A03',
+      })
+
+      const [exp] = await db
+        .insert(qpcrExperiment)
+        .values({ name: 'Exp1', templateFormat: 'biorad', status: 'results_uploaded' })
+        .returning()
+      await db.insert(qpcrExperimentWell).values({
+        qpcrExperimentId: exp!.id,
+        wellPosition: 'A01',
+        storageContainerId: cDirect.id,
+        specimenId: specWithQpcr.id,
+      })
+      const [run1] = await db
+        .insert(qpcrRun)
+        .values({
+          qpcrExperimentId: exp!.id,
+          instrumentType: 'Biorad_CFX',
+          created: '2026-06-01 10:00:00',
+        })
+        .returning()
+      const [run2] = await db
+        .insert(qpcrRun)
+        .values({
+          qpcrExperimentId: exp!.id,
+          instrumentType: 'Biorad_CFX',
+          created: '2026-06-02 10:00:00',
+        })
+        .returning()
+      await db.insert(qpcrWellResult).values([
+        { qpcrRunId: run1!.id, wellPosition: 'A01', targetName: 'varATS', cq: 31.2, quantity: 10 },
+        {
+          qpcrRunId: run2!.id,
+          wellPosition: 'A01',
+          targetName: 'varATS',
+          cq: 24.5,
+          quantity: 500,
+          ampStatus: 'AMP',
+        },
+      ])
+
+      const res = await integrationFetch('/containers/resolve', {
+        actingUser: activeViewerId,
+        json: {
+          includeQpcr: true,
+          rows: [
+            { rowKey: 'direct', identifier: { type: 'barcode', barcode: 'Q-DIRECT' } },
+            { rowKey: 'sibling', identifier: { type: 'barcode', barcode: 'Q-SIBLING' } },
+            { rowKey: 'none', identifier: { type: 'barcode', barcode: 'Q-NONE' } },
+          ],
+        },
+      })
+      expect(res.status).toBe(200)
+      const body = containersResolveResponseSchema.parse(await res.json())
+      expect(body.valid).toBe(true)
+
+      const byKey = new Map(body.rows.map((r) => [r.rowKey, r]))
+      const direct = byKey.get('direct')!
+      const sibling = byKey.get('sibling')!
+      const none = byKey.get('none')!
+
+      if (direct.status === 'resolved') {
+        expect(direct.match.latestQpcr).toEqual({
+          matchedBy: 'container',
+          qpcrExperimentId: exp!.id,
+          qpcrRunId: run2!.id,
+          qpcrRunCreated: '2026-06-02 10:00:00',
+          wellPosition: 'A01',
+          results: [{ targetName: 'varATS', cq: 24.5, quantity: 500, ampStatus: 'AMP' }],
+        })
+      }
+      if (sibling.status === 'resolved') {
+        expect(sibling.match.latestQpcr?.matchedBy).toBe('specimen')
+        expect(sibling.match.latestQpcr?.qpcrRunId).toBe(run2!.id)
+      }
+      if (none.status === 'resolved') {
+        expect(none.match.latestQpcr).toBeUndefined()
+        expect(none.issues?.map((i) => i.code)).toContain('no_qpcr_result')
+      }
+    })
+  })
+
+  describe('POST /api/integrations/v1/provenance/lookup', () => {
+    it('returns studies, subjects, specimens, and containers with parents, current names, containerIds, and follows Subject merges', async () => {
+      const storageTypeRow = await createTestStorageType(db, { name: 'FreezerP' })
+      const loc = await createTestLocation(db, {
+        name: 'FP1',
+        storageTypeId: String(storageTypeRow.id),
+        canContainCollections: true,
+      })
+      const unitUl = await createTestUnit(db, { symbol: 'uL', name: 'uL', category: 'volume' })
+      const dnaType = await createTestSpecimenType(db, { name: 'DNA' })
+      const plate = await createTestMicronixPlate(db, { name: 'PPlate', locationId: loc.id })
+
+      const studyRow = await createTestStudy(db, {
+        title: 'Provenance Study',
+        shortCode: 'PROV',
+        leadPerson: 'Dr. Prov',
+      })
+      const targetSubject = await createTestStudySubject(db, {
+        studyId: studyRow.id,
+        name: 'SUBJ-TARGET',
+      })
+      const sourceSubject = await createTestStudySubject(db, {
+        studyId: studyRow.id,
+        name: 'SUBJ-SOURCE',
+      })
+
+      // Same specimenType + collectionDate so merging sourceSubject into targetSubject deletes
+      // sourceSpec and repoints cSource to targetSpec!
+      const targetSpec = await createTestSpecimen(db, dnaType.id, {
+        studySubjectId: targetSubject.id,
+        collectionDate: '2026-03-01',
+      })
+      const sourceSpec = await createTestSpecimen(db, dnaType.id, {
+        studySubjectId: sourceSubject.id,
+        collectionDate: '2026-03-01',
+      })
+
+      const cTarget = await createTestStorageContainer(db, {
+        specimenId: targetSpec.id,
+        unitId: unitUl.id,
+      })
+      await createTestMicronixTube(db, {
+        containerId: cTarget.id,
+        collectionId: plate.id,
+        barcode: 'PROV-T1',
+        position: 'A01',
+      })
+
+      const cSource = await createTestStorageContainer(db, {
+        specimenId: sourceSpec.id,
+        unitId: unitUl.id,
+      })
+      await createTestMicronixTube(db, {
+        containerId: cSource.id,
+        collectionId: plate.id,
+        barcode: 'PROV-S1',
+        position: 'A02',
+      })
+
+      // Control specimen & container
+      const controlDef = await createTestControlDefinition(db, {
+        name: 'Neg Control',
+        controlType: 'negative',
+      })
+      const controlBatchRow = await createTestControlBatch(db, controlDef.id, {
+        name: 'NEG-B1',
+      })
+      const controlSpec = await createTestSpecimen(db, dnaType.id, {
+        controlBatchId: controlBatchRow.id,
+      })
+      const cControl = await createTestStorageContainer(db, {
+        specimenId: controlSpec.id,
+        unitId: unitUl.id,
+      })
+      await createTestStaticWell(db, {
+        containerId: cControl.id,
+        collectionId: plate.id,
+        position: 'H12',
+      })
+
+      // Perform a real Subject merge!
+      await mergeSubjects(db, targetSubject.id, sourceSubject.id, activeMemberId)
+
+      const res = await integrationFetch('/provenance/lookup', {
+        actingUser: activeViewerId,
+        json: {
+          studyIds: [studyRow.id, 999999],
+          studySubjectIds: [sourceSubject.id, targetSubject.id, 888888],
+          specimenIds: [sourceSpec.id, targetSpec.id, controlSpec.id, 777777],
+          containerIds: [cSource.id, cTarget.id, cControl.id, 666666],
+        },
+      })
+
+      expect(res.status).toBe(200)
+      const rawBody = await res.json()
+      assertNoNullValues(rawBody)
+      const body = provenanceLookupResponseSchema.parse(rawBody)
+
+      // Missing and deleted-by-merge ids are omitted, never an error
+      expect(body.studies).toEqual([
+        {
+          id: studyRow.id,
+          shortCode: 'PROV',
+          title: 'Provenance Study',
+          leadPerson: 'Dr. Prov',
+        },
+      ])
+
+      // Surviving Subject lists BOTH cTarget and repointed cSource in containerIds
+      expect(body.studySubjects).toEqual([
+        {
+          id: targetSubject.id,
+          studyId: studyRow.id,
+          studyShortCode: 'PROV',
+          studyTitle: 'Provenance Study',
+          name: 'SUBJ-TARGET',
+          containerIds: [cTarget.id, cSource.id].sort((a, b) => a - b),
+        },
+      ])
+
+      // sourceSpec was deleted by merge; targetSpec lists both containers; controlSpec lists cControl
+      expect(body.specimens.map((s) => s.id)).toEqual(
+        [targetSpec.id, controlSpec.id].sort((a, b) => a - b),
+      )
+      const foundTargetSpec = body.specimens.find((s) => s.id === targetSpec.id)!
+      expect(foundTargetSpec.studySubjectId).toBe(targetSubject.id)
+      expect(foundTargetSpec.studyId).toBe(studyRow.id)
+      expect(foundTargetSpec.containerIds).toEqual([cTarget.id, cSource.id].sort((a, b) => a - b))
+      expect(foundTargetSpec.source).toMatchObject({
+        type: 'subject',
+        id: targetSubject.id,
+        name: 'SUBJ-TARGET',
+        study: { id: studyRow.id, code: 'PROV', title: 'Provenance Study' },
+      })
+
+      const foundControlSpec = body.specimens.find((s) => s.id === controlSpec.id)!
+      expect(foundControlSpec.controlBatchId).toBe(controlBatchRow.id)
+      expect(foundControlSpec.studySubjectId).toBeUndefined()
+      expect(foundControlSpec.containerIds).toEqual([cControl.id])
+      expect(foundControlSpec.source).toMatchObject({
+        type: 'control',
+        id: controlBatchRow.id,
+        name: 'NEG-B1',
+        controlType: 'negative',
+      })
+
+      // cSource still exists and now points to targetSpec and targetSubject!
+      const foundSourceContainer = body.containers.find((c) => c.id === cSource.id)!
+      expect(foundSourceContainer.specimenId).toBe(targetSpec.id)
+      expect(foundSourceContainer.studySubjectId).toBe(targetSubject.id)
+      expect(foundSourceContainer.studyId).toBe(studyRow.id)
+      expect(foundSourceContainer.source).toMatchObject({
+        type: 'subject',
+        id: targetSubject.id,
+        name: 'SUBJ-TARGET',
+      })
+
+      const foundControlContainer = body.containers.find((c) => c.id === cControl.id)!
+      expect(foundControlContainer.controlBatchId).toBe(controlBatchRow.id)
+      expect(foundControlContainer.container.containerType).toBe('static_well')
+    })
+
+    it('rejects oversized id arrays and unknown sequencing fields with 400 VALIDATION_ERROR', async () => {
+      const oversized = await integrationFetch('/provenance/lookup', {
+        actingUser: activeViewerId,
+        json: {
+          containerIds: Array.from({ length: 1001 }, (_, i) => i + 1),
+        },
+      })
+      expect(oversized.status).toBe(400)
+      expect(await oversized.json()).toMatchObject({ errorCode: 'VALIDATION_ERROR' })
+
+      const unknownSeqKey = await integrationFetch('/provenance/lookup', {
+        actingUser: activeViewerId,
+        json: {
+          librarySampleIds: [1],
+        },
+      })
+      expect(unknownSeqKey.status).toBe(400)
+      expect(await unknownSeqKey.json()).toMatchObject({ errorCode: 'VALIDATION_ERROR' })
+    })
+  })
+})
