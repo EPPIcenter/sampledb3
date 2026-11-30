@@ -1,5 +1,6 @@
 import { useState, useMemo } from 'react'
 import { useSearchParams } from 'react-router-dom'
+import { FilterChip } from '@eppicenter/ui/react'
 import type { StatisticsData } from '../lib/api/statistics'
 import StatisticsFilter, { type StatisticsFilters } from '../components/StatisticsFilter'
 import StatCard from '../components/StatCard'
@@ -29,27 +30,33 @@ function formatDateOffset(daysAgo: number): string {
   return toLocalDateString(d)
 }
 
-/** Build human-readable filter chip labels from applied filters. */
-function buildFilterChips(f: StatisticsFilters): Array<{ key: keyof StatisticsFilters; label: string }> {
-  const chips: Array<{ key: keyof StatisticsFilters; label: string }> = []
-  if (f.study) chips.push({ key: 'study', label: `Study: ${f.study}` })
+interface FilterChipItem {
+  key: keyof StatisticsFilters
+  label: string
+  value: string
+}
+
+/** One chip per applied filter: the filter's name and what it is set to. */
+function buildFilterChips(f: StatisticsFilters): FilterChipItem[] {
+  const chips: FilterChipItem[] = []
+  if (f.study) chips.push({ key: 'study', label: 'Study', value: f.study })
   if (f.sourceType) {
     const label = { subject: 'Subject', control: 'Control', reagent: 'Reagent', cell_line: 'Cell Line', plasmid: 'Plasmid', standard: 'Standard' }[f.sourceType] ?? f.sourceType
-    chips.push({ key: 'sourceType', label: `Source: ${label}` })
+    chips.push({ key: 'sourceType', label: 'Source', value: label })
   }
-  if (f.specimenTypeId) chips.push({ key: 'specimenTypeId', label: `Specimen type: ${f.specimenTypeId}` })
+  if (f.specimenTypeId) chips.push({ key: 'specimenTypeId', label: 'Specimen type', value: f.specimenTypeId })
   if (f.containerType) {
     const label = { micronix_tube: 'Micronix Tube', cryovial_tube: 'Cryovial Tube', paper: 'Paper', static_well: 'Static Well' }[f.containerType] ?? f.containerType
-    chips.push({ key: 'containerType', label: `Container: ${label}` })
+    chips.push({ key: 'containerType', label: 'Container', value: label })
   }
-  if (f.tagIds?.length) chips.push({ key: 'tagIds', label: `Tags: ${f.tagIds.length} selected` })
-  if (f.collectionDateFrom) chips.push({ key: 'collectionDateFrom', label: `Collection from: ${f.collectionDateFrom}` })
-  if (f.collectionDateTo) chips.push({ key: 'collectionDateTo', label: `Collection to: ${f.collectionDateTo}` })
-  if (f.createdFrom) chips.push({ key: 'createdFrom', label: `Specimen created from: ${f.createdFrom}` })
-  if (f.createdTo) chips.push({ key: 'createdTo', label: `Specimen created to: ${f.createdTo}` })
+  if (f.tagIds?.length) chips.push({ key: 'tagIds', label: 'Tags', value: `${f.tagIds.length} selected` })
+  if (f.collectionDateFrom) chips.push({ key: 'collectionDateFrom', label: 'Collection from', value: f.collectionDateFrom })
+  if (f.collectionDateTo) chips.push({ key: 'collectionDateTo', label: 'Collection to', value: f.collectionDateTo })
+  if (f.createdFrom) chips.push({ key: 'createdFrom', label: 'Specimen created from', value: f.createdFrom })
+  if (f.createdTo) chips.push({ key: 'createdTo', label: 'Specimen created to', value: f.createdTo })
   if (f.locationId || (f.locationSelections?.length ?? 0) > 0) {
     const name = f.locationSelections?.[0]?.name ?? `Location ${f.locationId ?? ''}`
-    chips.push({ key: 'locationId', label: `Location: ${name}` })
+    chips.push({ key: 'locationId', label: 'Location', value: name })
   }
   return chips
 }
@@ -363,24 +370,14 @@ export default function Statistics() {
         {/* Filter chips */}
         {filterChips.length > 0 && (
           <div className="flex flex-wrap items-center gap-2 mb-4">
-            {filterChips.map(({ key, label }) => (
-              <span
+            {filterChips.map(({ key, label, value }) => (
+              <FilterChip
                 key={key}
-                className="statistics-chip inline-flex items-center gap-1.5 pl-3 pr-1 py-1"
-              >
-                <span>{label}</span>
-                <button
-                  type="button"
-                  onClick={() => handleRemoveFilter(key)}
-                  className="rounded p-0.5 hover:bg-black/10 focus:outline-none focus-visible:ring-2"
-                  style={{ color: 'rgb(var(--app-text))' }}
-                  aria-label={`Remove ${label}`}
-                >
-                  <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-                  </svg>
-                </button>
-              </span>
+                label={label}
+                value={value}
+                active
+                onRemove={() => handleRemoveFilter(key)}
+              />
             ))}
             <button
               type="button"

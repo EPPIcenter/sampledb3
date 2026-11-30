@@ -86,27 +86,6 @@
   outline-offset: 2px;
 }
 
-.statistics-page .statistics-badge {
-  background: rgb(var(--app-accent-muted));
-  color: rgb(var(--app-accent-on-tint));
-  font-weight: 500;
-}
-
-/* Filter chips */
-.statistics-page .statistics-chip {
-  background: rgb(var(--app-accent-muted));
-  color: rgb(var(--app-text));
-  border: 1px solid rgb(var(--app-border));
-  border-radius: 9999px;
-  font-size: 0.875rem;
-  transition: background-color 0.15s ease, border-color 0.15s ease;
-}
-
-.statistics-page .statistics-chip:hover {
-  background: rgb(var(--app-accent) / 0.15);
-  border-color: rgb(var(--app-accent) / 0.5);
-}
-
 /* Override blue to teal when inside statistics-page */
 .statistics-page .bg-blue-50,
 .statistics-page .bg-blue-100 {
