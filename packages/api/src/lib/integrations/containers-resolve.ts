@@ -68,6 +68,14 @@ export function toSpecimenSourceWire(source: SpecimenSource | null): SpecimenSou
     // Orphan control batch with missing/invalid control_definition; omit broken source (matches loadSubjectSources).
     return undefined
   }
+  const wireStrains =
+    source.strains.length > 0
+      ? source.strains.map((s) => ({
+          strainId: s.strainId,
+          name: s.name,
+          ...(s.percentage != null ? { percentage: s.percentage } : {}),
+        }))
+      : undefined
   return {
     type: 'control',
     id: source.id,
@@ -78,7 +86,10 @@ export function toSpecimenSourceWire(source: SpecimenSource | null): SpecimenSou
     ...(source.definition != null ? { definition: source.definition } : {}),
     ...(source.targetDensity != null ? { targetDensity: source.targetDensity } : {}),
     ...(source.targetDensityUnit != null ? { targetDensityUnit: source.targetDensityUnit } : {}),
+    ...(source.targetDensityUnitId != null ? { targetDensityUnitId: source.targetDensityUnitId } : {}),
     ...(source.strainComposition != null ? { strainComposition: source.strainComposition } : {}),
+    ...(wireStrains ? { strains: wireStrains } : {}),
+    ...(source.propertiesError ? { propertiesError: source.propertiesError } : {}),
   }
 }
 

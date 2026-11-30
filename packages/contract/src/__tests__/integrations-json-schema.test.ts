@@ -7,6 +7,7 @@ import {
   MAX_RESOLVE_ROWS,
   authVerifyRequestSchema,
   containersResolveRequestSchema,
+  controlSourceWireSchema,
   generateIntegrationV1JsonSchemas,
   provenanceLookupRequestSchema,
 } from '../integrations'
@@ -99,6 +100,95 @@ describe('integrations/v1 JSON Schema exports', () => {
     expect(
       provenanceLookupRequestSchema.safeParse({
         studyIds: Array.from({ length: MAX_PROVENANCE_IDS_PER_KIND + 1 }, (_, i) => i + 1),
+      }).success,
+    ).toBe(false)
+  })
+
+  it('validates structured positive-control strain composition and propertiesError on controlSourceWireSchema', () => {
+    expect(
+      controlSourceWireSchema.safeParse({
+        type: 'control',
+        id: 1,
+        name: 'Batch-1',
+        controlType: 'blood',
+        targetDensity: 10000,
+        targetDensityUnit: 'p/uL',
+        targetDensityUnitId: 3,
+        strainComposition: '3D7 (60%); Dd2 (40%)',
+        strains: [
+          { strainId: 1, name: '3D7', percentage: 60 },
+          { strainId: 2, name: 'Dd2', percentage: 40 },
+        ],
+      }).success,
+    ).toBe(true)
+
+    // Legacy strain-id-only entry omits percentage
+    expect(
+      controlSourceWireSchema.safeParse({
+        type: 'control',
+        id: 2,
+        name: 'Legacy-Batch',
+        controlType: 'blood',
+        strainComposition: '3D7',
+        strains: [{ strainId: 1, name: '3D7' }],
+      }).success,
+    ).toBe(true)
+
+    // Unparseable control properties carries propertiesError and omits strains
+    expect(
+      controlSourceWireSchema.safeParse({
+        type: 'control',
+        id: 3,
+        name: 'Corrupt-Batch',
+        controlType: 'blood',
+        propertiesError: 'Invalid control properties JSON',
+      }).success,
+    ).toBe(true)
+
+    // Rejects invalid strainId, out-of-range percentage, empty strains/propertiesError, and null values
+    expect(
+      controlSourceWireSchema.safeParse({
+        type: 'control',
+        id: 4,
+        name: 'Bad-StrainId',
+        controlType: 'blood',
+        strains: [{ strainId: 0, name: '3D7', percentage: 100 }],
+      }).success,
+    ).toBe(false)
+    expect(
+      controlSourceWireSchema.safeParse({
+        type: 'control',
+        id: 5,
+        name: 'Bad-Pct',
+        controlType: 'blood',
+        strains: [{ strainId: 1, name: '3D7', percentage: 101 }],
+      }).success,
+    ).toBe(false)
+    expect(
+      controlSourceWireSchema.safeParse({
+        type: 'control',
+        id: 6,
+        name: 'Empty-Strains',
+        controlType: 'blood',
+        strains: [],
+      }).success,
+    ).toBe(false)
+    expect(
+      controlSourceWireSchema.safeParse({
+        type: 'control',
+        id: 7,
+        name: 'Empty-Err',
+        controlType: 'blood',
+        propertiesError: '',
+      }).success,
+    ).toBe(false)
+    expect(
+      controlSourceWireSchema.safeParse({
+        type: 'control',
+        id: 8,
+        name: 'Null-Pct',
+        controlType: 'blood',
+        strains: [{ strainId: 1, name: '3D7', percentage: null }],
       }).success,
     ).toBe(false)
   })

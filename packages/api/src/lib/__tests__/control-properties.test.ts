@@ -87,4 +87,139 @@ describe('parseControlProperties', () => {
       strains: [],
     })
   })
+
+  it('prefers authoritative strainMap names over stale or missing names on object strain entries', () => {
+    const strainMap = new Map<number, { name: string }>([
+      [1, { name: '3D7-Renamed' }],
+      [2, { name: 'Dd2' }],
+    ])
+    expect(
+      parseControlProperties(
+        {
+          strains: [
+            { id: 1, name: '3D7-Old', percentage: 60 },
+            { id: 2, percentage: 40 },
+            { id: 3, name: 'StoredOnly', percentage: 0 },
+          ],
+        },
+        strainMap,
+      ),
+    ).toEqual({
+      strains: [
+        { id: 1, name: '3D7-Renamed', percentage: 60 },
+        { id: 2, name: 'Dd2', percentage: 40 },
+        { id: 3, name: 'StoredOnly', percentage: 0 },
+      ],
+      targetDensity: undefined,
+      unitSymbol: undefined,
+      targetDensityUnitId: undefined,
+    })
+  })
+
+  it('extracts targetDensityUnitId from nested targetDensityUnit object when top-level id is absent', () => {
+    expect(
+      parseControlProperties({
+        targetDensity: 5000,
+        targetDensityUnit: { id: 4, symbol: 'p/uL' },
+      }),
+    ).toEqual({
+      strains: [],
+      targetDensity: 5000,
+      unitSymbol: 'p/uL',
+      targetDensityUnitId: 4,
+    })
+  })
+
+  it('treats JSON "null" and whitespace strings as empty, unwraps double-encoded JSON, and prefers top-level targetDensityUnitSymbol', () => {
+    expect(parseControlProperties('null')).toEqual({
+      strains: [],
+      targetDensity: undefined,
+      unitSymbol: undefined,
+      targetDensityUnitId: undefined,
+    })
+    expect(parseControlProperties('   ')).toEqual({
+      strains: [],
+      targetDensity: undefined,
+      unitSymbol: undefined,
+      targetDensityUnitId: undefined,
+    })
+
+    // Double-encoded legacy JSON object unwraps cleanly
+    const doubleEncoded = JSON.stringify(
+      JSON.stringify({
+        strains: [{ id: 1, name: '  ', percentage: 0 }],
+        targetDensity: 0,
+        targetDensityUnit: { id: 2, symbol: 'old-unit' },
+        targetDensityUnitId: 5,
+        targetDensityUnitSymbol: 'p/uL',
+      }),
+    )
+    expect(parseControlProperties(doubleEncoded, undefined, { strict: true })).toEqual({
+      strains: [{ id: 1, name: 'Strain 1', percentage: 0 }],
+      targetDensity: 0,
+      unitSymbol: 'p/uL',
+      targetDensityUnitId: 5,
+    })
+
+    // Empty strings for targetDensity / targetDensityUnitId are treated as unset
+    expect(parseControlProperties({ targetDensity: '', targetDensityUnitId: '  ' }, undefined, { strict: true })).toEqual({
+      strains: [],
+      targetDensity: undefined,
+      unitSymbol: undefined,
+      targetDensityUnitId: undefined,
+    })
+  })
+
+  it('rejects non-object JSON in all modes and malformed shapes in strict mode without breaking lenient callers', () => {
+    expect(() => parseControlProperties('[]')).toThrow('Invalid control properties JSON')
+    expect(() => parseControlProperties('123')).toThrow('Invalid control properties JSON')
+    expect(() => parseControlProperties(0)).toThrow('Invalid control properties JSON')
+    expect(() => parseControlProperties(false)).toThrow('Invalid control properties JSON')
+
+    // Lenient mode (default) degrades gracefully instead of throwing on legacy shape quirks
+    expect(
+      parseControlProperties({
+        strains: 'not-an-array',
+        targetDensity: 'not-a-number',
+        targetDensityUnitId: 'abc',
+      }),
+    ).toEqual({
+      strains: [],
+      targetDensity: undefined,
+      unitSymbol: undefined,
+      targetDensityUnitId: undefined,
+    })
+
+    // Strict mode throws explicit errors (caught as propertiesError in resolveSpecimenSources)
+    expect(() => parseControlProperties({ strains: 'not-an-array' }, undefined, { strict: true })).toThrow(
+      'strains must be an array',
+    )
+    expect(() => parseControlProperties({ strains: [0] }, undefined, { strict: true })).toThrow('positive integer')
+    expect(() => parseControlProperties({ strains: [1e20] }, undefined, { strict: true })).toThrow('positive integer')
+    expect(() =>
+      parseControlProperties(
+        { strains: [{ id: 1, percentage: 50 }, { id: 1, percentage: 50 }] },
+        undefined,
+        { strict: true },
+      ),
+    ).toThrow('duplicate strain id 1')
+    expect(() => parseControlProperties({ strains: [{ id: 1, percentage: 150 }] }, undefined, { strict: true })).toThrow(
+      'between 0 and 100',
+    )
+    expect(() => parseControlProperties({ strains: [{ id: 1, percentage: -1 }] }, undefined, { strict: true })).toThrow(
+      'between 0 and 100',
+    )
+    expect(() => parseControlProperties({ targetDensity: 'not-a-number' }, undefined, { strict: true })).toThrow(
+      'non-negative finite number',
+    )
+    expect(() => parseControlProperties({ targetDensity: -5 }, undefined, { strict: true })).toThrow(
+      'non-negative finite number',
+    )
+    expect(() => parseControlProperties({ targetDensityUnitId: 'abc' }, undefined, { strict: true })).toThrow(
+      'positive integer',
+    )
+    expect(() =>
+      parseControlProperties({ targetDensityUnitId: '99999999999999999999' }, undefined, { strict: true }),
+    ).toThrow('positive integer')
+  })
 })

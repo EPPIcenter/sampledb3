@@ -946,7 +946,9 @@ describe('Integrations v1 API (/api/integrations/v1)', () => {
           controlType: 'blood',
           targetDensity: 1000,
           targetDensityUnit: 'uL',
+          targetDensityUnitId: unitUl.id,
           strainComposition: '3D7 (100%)',
+          strains: [{ strainId: strainRow.id, name: '3D7', percentage: 100 }],
         })
         expect(rStatic.issues?.map((i) => i.code)).toContain('container_exhausted')
       }
@@ -1489,6 +1491,208 @@ describe('Integrations v1 API (/api/integrations/v1)', () => {
           containerIds: [],
         },
       ])
+    })
+
+    it('returns structured positive-control strains, legacy id-only strains, and propertiesError on both resolve and provenance/lookup', async () => {
+      const storageTypeRow = await createTestStorageType(db, { name: 'Freezer' })
+      const loc = await createTestLocation(db, {
+        name: 'Ctrl Freezer',
+        storageTypeId: String(storageTypeRow.id),
+        canContainCollections: true,
+      })
+      const plate = await createTestMicronixPlate(db, { name: 'CTRL-PLATE', locationId: loc.id })
+      const unitP = await createTestUnit(db, { symbol: 'p/uL', name: 'parasites/uL', category: 'concentration' })
+      const ctrlSpecType = await createTestSpecimenType(db, { name: 'Control Blood' })
+
+      const strain3d7 = await createTestStrain(db, { name: '3D7' })
+      const strainDd2 = await createTestStrain(db, { name: 'Dd2' })
+
+      const mixDef = await createTestControlDefinition(db, {
+        name: '3D7+Dd2 5k',
+        controlType: 'blood',
+        properties: {
+          strains: [
+            { id: strain3d7.id, name: '3D7', percentage: 60 },
+            { id: strainDd2.id, name: 'Dd2', percentage: 40 },
+          ],
+          targetDensity: 5000,
+          targetDensityUnitId: unitP.id,
+        },
+      })
+      const legacyDef = await createTestControlDefinition(db, {
+        name: 'Legacy IDs Only',
+        controlType: 'blood',
+        properties: { strains: [strain3d7.id, strainDd2.id] },
+      })
+      const negDef = await createTestControlDefinition(db, {
+        name: 'Neg Control',
+        controlType: 'negative',
+      })
+      const corruptDef = await createTestControlDefinition(db, {
+        name: 'Corrupt Control',
+        controlType: 'blood',
+      })
+      sqlite.query('UPDATE control_definition SET properties = ? WHERE id = ?').run('{corrupt-json', corruptDef.id)
+
+      const mixBatch = await createTestControlBatch(db, mixDef.id, { name: 'MIX-B1' })
+      const legacyBatch = await createTestControlBatch(db, legacyDef.id, { name: 'LEG-B1' })
+      const negBatch = await createTestControlBatch(db, negDef.id, { name: 'NEG-B1' })
+      const corruptBatch = await createTestControlBatch(db, corruptDef.id, { name: 'BAD-B1' })
+
+      const mixSpec = await createTestSpecimen(db, ctrlSpecType.id, { controlBatchId: mixBatch.id })
+      const legacySpec = await createTestSpecimen(db, ctrlSpecType.id, { controlBatchId: legacyBatch.id })
+      const negSpec = await createTestSpecimen(db, ctrlSpecType.id, { controlBatchId: negBatch.id })
+      const corruptSpec = await createTestSpecimen(db, ctrlSpecType.id, { controlBatchId: corruptBatch.id })
+
+      const cMix = await createTestStorageContainer(db, { specimenId: mixSpec.id, unitId: unitP.id })
+      const cLegacy = await createTestStorageContainer(db, { specimenId: legacySpec.id, unitId: unitP.id })
+      const cNeg = await createTestStorageContainer(db, { specimenId: negSpec.id, unitId: unitP.id })
+      const cCorrupt = await createTestStorageContainer(db, { specimenId: corruptSpec.id, unitId: unitP.id })
+
+      await createTestStaticWell(db, { containerId: cMix.id, collectionId: plate.id, position: 'A01' })
+      await createTestStaticWell(db, { containerId: cLegacy.id, collectionId: plate.id, position: 'A02' })
+      await createTestStaticWell(db, { containerId: cNeg.id, collectionId: plate.id, position: 'A03' })
+      await createTestStaticWell(db, { containerId: cCorrupt.id, collectionId: plate.id, position: 'A04' })
+
+      // 1. Check POST /api/integrations/v1/containers/resolve
+      const resolveRes = await integrationFetch('/containers/resolve', {
+        actingUser: activeViewerId,
+        json: {
+          rows: [
+            { rowKey: 'mix', identifier: { type: 'container_id', containerId: cMix.id } },
+            { rowKey: 'legacy', identifier: { type: 'container_id', containerId: cLegacy.id } },
+            { rowKey: 'neg', identifier: { type: 'container_id', containerId: cNeg.id } },
+            { rowKey: 'corrupt', identifier: { type: 'container_id', containerId: cCorrupt.id } },
+          ],
+        },
+      })
+      expect(resolveRes.status).toBe(200)
+      const resolveRaw = await resolveRes.json()
+      assertNoNullValues(resolveRaw)
+      const resolvedBody = containersResolveResponseSchema.parse(resolveRaw)
+      expect(resolvedBody.valid).toBe(true)
+
+      const rowByKey = new Map(resolvedBody.rows.map((r) => [r.rowKey, r]))
+
+      const rMix = rowByKey.get('mix')!
+      expect(rMix.status).toBe('resolved')
+      if (rMix.status === 'resolved') {
+        expect(rMix.match.source).toEqual({
+          type: 'control',
+          id: mixBatch.id,
+          name: 'MIX-B1',
+          controlType: 'blood',
+          definitionName: '3D7+Dd2 5k',
+          definition: { id: mixDef.id, name: '3D7+Dd2 5k' },
+          targetDensity: 5000,
+          targetDensityUnit: 'p/uL',
+          targetDensityUnitId: unitP.id,
+          strainComposition: '3D7 (60%); Dd2 (40%)',
+          strains: [
+            { strainId: strain3d7.id, name: '3D7', percentage: 60 },
+            { strainId: strainDd2.id, name: 'Dd2', percentage: 40 },
+          ],
+        })
+      }
+
+      const rLegacy = rowByKey.get('legacy')!
+      expect(rLegacy.status).toBe('resolved')
+      if (rLegacy.status === 'resolved') {
+        expect(rLegacy.match.source).toEqual({
+          type: 'control',
+          id: legacyBatch.id,
+          name: 'LEG-B1',
+          controlType: 'blood',
+          definitionName: 'Legacy IDs Only',
+          definition: { id: legacyDef.id, name: 'Legacy IDs Only' },
+          strainComposition: '3D7; Dd2',
+          strains: [
+            { strainId: strain3d7.id, name: '3D7' },
+            { strainId: strainDd2.id, name: 'Dd2' },
+          ],
+        })
+      }
+
+      const rNeg = rowByKey.get('neg')!
+      expect(rNeg.status).toBe('resolved')
+      if (rNeg.status === 'resolved') {
+        expect(rNeg.match.source).toEqual({
+          type: 'control',
+          id: negBatch.id,
+          name: 'NEG-B1',
+          controlType: 'negative',
+          definitionName: 'Neg Control',
+          definition: { id: negDef.id, name: 'Neg Control' },
+        })
+      }
+
+      const rCorrupt = rowByKey.get('corrupt')!
+      expect(rCorrupt.status).toBe('resolved')
+      if (rCorrupt.status === 'resolved') {
+        expect(rCorrupt.match.source).toMatchObject({
+          type: 'control',
+          id: corruptBatch.id,
+          name: 'BAD-B1',
+          controlType: 'blood',
+          propertiesError: 'Invalid control properties JSON',
+        })
+        if (rCorrupt.match.source?.type === 'control') {
+          expect(rCorrupt.match.source.strains).toBeUndefined()
+          expect(rCorrupt.match.source.strainComposition).toBeUndefined()
+        }
+      }
+
+      // 2. Rename a strain in SampleDB and verify POST /api/integrations/v1/provenance/lookup reflects it
+      sqlite.query('UPDATE strain SET name = ? WHERE id = ?').run('3D7-Refreshed', strain3d7.id)
+
+      const provRes = await integrationFetch('/provenance/lookup', {
+        actingUser: activeViewerId,
+        json: {
+          specimenIds: [mixSpec.id, legacySpec.id, corruptSpec.id],
+          containerIds: [cMix.id, cLegacy.id, cCorrupt.id],
+        },
+      })
+      expect(provRes.status).toBe(200)
+      const provRaw = await provRes.json()
+      assertNoNullValues(provRaw)
+      const provBody = provenanceLookupResponseSchema.parse(provRaw)
+
+      const mixContainer = provBody.containers.find((c) => c.id === cMix.id)!
+      expect(mixContainer.source).toMatchObject({
+        type: 'control',
+        id: mixBatch.id,
+        targetDensity: 5000,
+        targetDensityUnit: 'p/uL',
+        targetDensityUnitId: unitP.id,
+        strainComposition: '3D7-Refreshed (60%); Dd2 (40%)',
+        strains: [
+          { strainId: strain3d7.id, name: '3D7-Refreshed', percentage: 60 },
+          { strainId: strainDd2.id, name: 'Dd2', percentage: 40 },
+        ],
+      })
+
+      const mixSpecProv = provBody.specimens.find((s) => s.id === mixSpec.id)!
+      expect(mixSpecProv.source).toEqual(mixContainer.source)
+
+      const legacyContainer = provBody.containers.find((c) => c.id === cLegacy.id)!
+      expect(legacyContainer.source).toMatchObject({
+        type: 'control',
+        id: legacyBatch.id,
+        strainComposition: '3D7-Refreshed; Dd2',
+        strains: [
+          { strainId: strain3d7.id, name: '3D7-Refreshed' },
+          { strainId: strainDd2.id, name: 'Dd2' },
+        ],
+      })
+
+      const corruptContainer = provBody.containers.find((c) => c.id === cCorrupt.id)!
+      expect(corruptContainer.source).toMatchObject({
+        type: 'control',
+        id: corruptBatch.id,
+        propertiesError: 'Invalid control properties JSON',
+      })
+      const corruptSpecProv = provBody.specimens.find((s) => s.id === corruptSpec.id)!
+      expect(corruptSpecProv.source).toEqual(corruptContainer.source)
     })
   })
 })
