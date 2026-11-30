@@ -1,4 +1,9 @@
-import type { ActivityCategoryWire, ActivityEventWire } from '@sampledb/contract/wire'
+import type { Tone } from '@eppicenter/ui/react'
+import type {
+  ActivityCategoryWire,
+  ActivityEventWire,
+  ActivityOutcomeWire,
+} from '@sampledb/contract/wire'
 
 type SummaryRecord = Record<string, unknown>
 
@@ -667,49 +672,32 @@ export function formatActivityCategoryLabel(category: ActivityCategoryWire): str
   return ACTIVITY_CATEGORY_LABELS[category]
 }
 
-const ACTIVITY_CATEGORY_BADGE_STYLES: Record<
-  ActivityCategoryWire,
-  { fill: string; border: string }
-> = {
-  import: {
-    fill: 'bg-emerald-50 text-emerald-700',
-    border: 'border-emerald-200',
-  },
-  move: {
-    fill: 'bg-amber-50 text-amber-700',
-    border: 'border-amber-200',
-  },
-  delete: {
-    fill: 'bg-rose-50 text-rose-700',
-    border: 'border-rose-200',
-  },
-  reference: {
-    fill: 'bg-indigo-50 text-indigo-700',
-    border: 'border-indigo-200',
-  },
-  security: {
-    fill: 'bg-red-50 text-red-700',
-    border: 'border-red-200',
-  },
-  settings: {
-    fill: 'bg-purple-50 text-purple-700',
-    border: 'border-purple-200',
-  },
-  connected_app: {
-    fill: 'bg-sky-50 text-sky-700',
-    border: 'border-sky-200',
-  },
-  data: {
-    fill: 'bg-app-accent-muted text-app-accent-hover',
-    border: 'border-app-accent/30',
-  },
+/**
+ * Each Activity category's @eppicenter/ui tone. Deletes take the danger tone and security events the
+ * info tone; the other six take the six category hues, so no two categories share a colour.
+ */
+const ACTIVITY_CATEGORY_TONES: Record<ActivityCategoryWire, Tone> = {
+  data: 'category-1',
+  import: 'category-2',
+  move: 'category-3',
+  reference: 'category-4',
+  settings: 'category-5',
+  connected_app: 'category-6',
+  delete: 'danger',
+  security: 'info',
 }
 
-/** Shared muted Tailwind classes for Activity category badges on the Activity page and Dashboard. */
-export function getActivityCategoryBadgeClass(
-  category: ActivityCategoryWire,
-  options?: { bordered?: boolean },
-): string {
-  const style = ACTIVITY_CATEGORY_BADGE_STYLES[category]
-  return options?.bordered ? `${style.fill} ${style.border}` : style.fill
+export function getActivityCategoryTone(category: ActivityCategoryWire): Tone {
+  return ACTIVITY_CATEGORY_TONES[category]
+}
+
+const ACTIVITY_OUTCOME_TONES: Record<ActivityOutcomeWire, Tone> = {
+  succeeded: 'success',
+  partial: 'warning',
+  failed: 'danger',
+  denied: 'danger',
+}
+
+export function getActivityOutcomeTone(outcome: ActivityOutcomeWire): Tone {
+  return ACTIVITY_OUTCOME_TONES[outcome]
 }

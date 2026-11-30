@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
+import { Pill, type Tone } from '@eppicenter/ui/react'
 import { errorLogsApi } from '../lib/api/error-logs'
 import type { ErrorLog, ErrorLogsQueryParams } from '../lib/api/error-logs'
 import { formatErrorLogForLLM } from '../lib/error-log-prompt'
@@ -10,6 +11,17 @@ import { useFocusSearchOnSlash } from '../hooks/useHotkey'
 import { Modal, PageError, fromQuery, getQueryErrorMessage } from '../ui'
 import '../styles/admin.css'
 import { formatDateTime } from '../lib/date-utils'
+
+const LEVEL_TONES: Record<string, Tone> = { error: 'danger', warning: 'warning', info: 'info' }
+const SOURCE_TONES: Record<string, Tone> = { frontend: 'category-1', backend: 'category-2' }
+
+function LevelPill({ level }: { level: string }) {
+  return <Pill tone={LEVEL_TONES[level] ?? 'neutral'}>{level}</Pill>
+}
+
+function SourcePill({ source }: { source: string }) {
+  return <Pill tone={SOURCE_TONES[source] ?? 'neutral'}>{source}</Pill>
+}
 
 export default function AdminErrorLogs() {
   const [searchParams] = useSearchParams()
@@ -151,30 +163,6 @@ export default function AdminErrorLogs() {
         setCopyFeedback(null)
         copyFeedbackTimeoutRef.current = null
       }, 2000)
-    }
-  }
-
-  const getLevelColor = (level: string) => {
-    switch (level) {
-      case 'error':
-        return 'bg-app-trend-down/10 text-app-danger-text border-app-trend-down'
-      case 'warning':
-        return 'bg-app-standard/12 text-app-warning-text border-app-standard/30'
-      case 'info':
-        return 'bg-app-accent-muted text-app-accent-on-tint border-app-accent/50'
-      default:
-        return 'bg-app-surface text-app-text border-app-border'
-    }
-  }
-
-  const getSourceColor = (source: string) => {
-    switch (source) {
-      case 'frontend':
-        return 'bg-purple-100 text-purple-800 border-purple-300'
-      case 'backend':
-        return 'bg-indigo-100 text-indigo-800 border-indigo-300'
-      default:
-        return 'bg-app-surface text-app-text border-app-border'
     }
   }
 
@@ -325,27 +313,19 @@ export default function AdminErrorLogs() {
                         {formatDate(log.timestamp)}
                       </td>
                       <td className="px-4 py-3 whitespace-nowrap">
-                        <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium border ${getSourceColor(log.source)}`}>
-                          {log.source}
-                        </span>
+                        <SourcePill source={log.source} />
                       </td>
                       <td className="px-4 py-3 whitespace-nowrap">
-                        <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium border ${getLevelColor(log.level)}`}>
-                          {log.level}
-                        </span>
+                        <LevelPill level={log.level} />
                       </td>
                       <td className="px-4 py-3 text-sm dashboard-stat-value max-w-md truncate" title={log.message}>
                         {log.message}
                       </td>
                       <td className="px-4 py-3 whitespace-nowrap">
                         {log.resolved ? (
-                          <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-app-trend-up/10 text-app-success-text border border-app-trend-up/30">
-                            Resolved
-                          </span>
+                          <Pill tone="success">Resolved</Pill>
                         ) : (
-                          <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-app-trend-down/10 text-app-danger-text border border-app-trend-down">
-                            Unresolved
-                          </span>
+                          <Pill tone="danger">Unresolved</Pill>
                         )}
                       </td>
                       <td className="px-4 py-3 whitespace-nowrap text-right text-sm font-medium">
@@ -439,31 +419,25 @@ export default function AdminErrorLogs() {
                   <div>
                     <label className="block text-sm font-medium text-app-text">Source</label>
                     <p className="mt-1">
-                      <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium border ${getSourceColor(selectedLog.source)}`}>
-                        {selectedLog.source}
-                      </span>
+                      <SourcePill source={selectedLog.source} />
                     </p>
                   </div>
                   <div>
                     <label className="block text-sm font-medium text-app-text">Level</label>
                     <p className="mt-1">
-                      <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium border ${getLevelColor(selectedLog.level)}`}>
-                        {selectedLog.level}
-                      </span>
+                      <LevelPill level={selectedLog.level} />
                     </p>
                   </div>
                   <div>
                     <label className="block text-sm font-medium text-app-text">Status</label>
                     <p className="mt-1">
                       {selectedLog.resolved ? (
-                        <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-app-trend-up/10 text-app-success-text border border-app-trend-up/30">
+                        <Pill tone="success">
                           Resolved
                           {selectedLog.resolvedAt && ` on ${formatDate(selectedLog.resolvedAt)}`}
-                        </span>
+                        </Pill>
                       ) : (
-                        <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-app-trend-down/10 text-app-danger-text border border-app-trend-down">
-                          Unresolved
-                        </span>
+                        <Pill tone="danger">Unresolved</Pill>
                       )}
                     </p>
                   </div>

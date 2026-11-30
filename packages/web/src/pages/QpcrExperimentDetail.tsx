@@ -1,6 +1,7 @@
 import { useEffect, useState, useRef } from 'react'
 import { useParams, Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
+import { Pill } from '@eppicenter/ui/react'
 import { api } from '../lib/api/client'
 import { containersApi, type ContainerDetail } from '../lib/api/containers'
 import { qpcrResultsUploadMessage } from '../lib/qpcr-results-upload-message'
@@ -13,6 +14,7 @@ import {
   useQpcrScannerConfigurations,
 } from '../hooks/useQpcrExperiments'
 import { DetailPageSkeleton, PageError, fromQuery, getQueryErrorMessage } from '../ui'
+import QpcrStatusPill from '../components/qpcr/QpcrStatusPill'
 import QpcrWellPlate from '../components/qpcr/QpcrWellPlate'
 import { getContainerTypeIcon, getContainerTypeName, getSpecimenTypeIcon } from '../lib/icons'
 import { useUser } from '../contexts/UserContext'
@@ -77,32 +79,6 @@ function targetsFromExperiment(experiment: { targets?: Array<{ id: number; targe
     fluorophore: t.fluorophore ?? DEFAULT_FLUOROPHORE,
     reporter: t.reporter ?? DEFAULT_REPORTER,
   }))
-}
-
-function getStatusLabel(status: string): string {
-  switch (status) {
-    case 'setup':
-      return 'Setup'
-    case 'in_progress':
-      return 'In progress'
-    case 'results_uploaded':
-      return 'Results imported'
-    default:
-      return status
-  }
-}
-
-function getStatusPillClass(status: string): string {
-  switch (status) {
-    case 'setup':
-      return 'qpcr-pill-setup'
-    case 'in_progress':
-      return 'qpcr-pill-template'
-    case 'results_uploaded':
-      return 'qpcr-pill-results'
-    default:
-      return 'qpcr-pill-unknown'
-  }
 }
 
 const STEPS = [
@@ -506,9 +482,7 @@ export default function QpcrExperimentDetail() {
                 {experiment.name ?? `qPCR Experiment ${experiment.id}`}
               </h1>
               <div className="mt-1.5 flex flex-wrap items-center gap-3 text-sm">
-                <span className={getStatusPillClass(experiment.status)}>
-                  {getStatusLabel(experiment.status)}
-                </span>
+                <QpcrStatusPill status={experiment.status} />
                 {experiment.plateBarcode && (
                   <span className="text-app-text-muted">Plate: {experiment.plateBarcode}</span>
                 )}
@@ -664,9 +638,7 @@ export default function QpcrExperimentDetail() {
                 ) : (
                   <>
                     <div className="mb-3">
-                      <span className="inline-flex items-center rounded-full bg-app-surface px-2.5 py-0.5 text-xs font-medium text-app-text">
-                        Well {selectedWellPosition}
-                      </span>
+                      <Pill>Well {selectedWellPosition}</Pill>
                     </div>
                     {wellDetailsLoading && (
                       <p className="text-sm text-app-text-muted">Loading…</p>

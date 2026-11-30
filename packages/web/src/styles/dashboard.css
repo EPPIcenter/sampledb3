@@ -207,3 +207,9 @@
   background: rgb(var(--app-trend-up) / 0.1);
   color: rgb(var(--app-success-text));
 }
+
+/* Activity feed: the category icon tile takes the category's tone (an .app-tone-* class). */
+.activity-category-icon {
+  background: var(--app-tone-bg);
+  color: rgb(var(--app-tone-text));
+}

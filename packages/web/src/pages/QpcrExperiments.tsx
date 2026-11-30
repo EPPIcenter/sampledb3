@@ -2,6 +2,7 @@ import { useState, useCallback } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import type { QpcrExperiment } from '../lib/api/qpcr'
 import EntityBreadcrumbs from '../components/EntityBreadcrumbs'
+import QpcrStatusPill from '../components/qpcr/QpcrStatusPill'
 import DataTable from '../components/DataTable'
 import type { Column } from '../components/DataTable'
 import { useUser } from '../contexts/UserContext'
@@ -13,32 +14,6 @@ import { parseDisplayDate } from '../lib/date-utils'
 const TEMPLATE_LABELS: Record<string, string> = {
   biorad: 'Bio-Rad CFX 96',
   quant_studio: 'Quant Studio',
-}
-
-function getStatusPillClass(status: string): string {
-  switch (status) {
-    case 'setup':
-      return 'qpcr-pill-setup'
-    case 'in_progress':
-      return 'qpcr-pill-template'
-    case 'results_uploaded':
-      return 'qpcr-pill-results'
-    default:
-      return 'qpcr-pill-unknown'
-  }
-}
-
-function getStatusLabel(status: string): string {
-  switch (status) {
-    case 'setup':
-      return 'Setup'
-    case 'in_progress':
-      return 'In progress'
-    case 'results_uploaded':
-      return 'Results imported'
-    default:
-      return status
-  }
 }
 
 function formatShortDate(iso: string | null | undefined): string {
@@ -88,11 +63,7 @@ export default function QpcrExperiments() {
       key: 'status',
       label: 'Status',
       sortType: 'text',
-      render: (_, row) => (
-        <span className={`inline-flex ${getStatusPillClass(row.status)}`}>
-          {getStatusLabel(row.status)}
-        </span>
-      ),
+      render: (_, row) => <QpcrStatusPill status={row.status} />,
     },
     {
       key: 'templateFormat',

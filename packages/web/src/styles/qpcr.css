@@ -109,49 +109,6 @@
   opacity: 0.5;
 }
 
-/* Status pills */
-.qpcr-theme .qpcr-pill-setup {
-  display: inline-flex;
-  align-items: center;
-  border-radius: 9999px;
-  background: rgb(var(--app-standard-muted));
-  padding: 0.125rem 0.625rem;
-  font-size: 0.75rem;
-  font-weight: 500;
-  color: rgb(var(--app-warning-text));
-}
-.qpcr-theme .qpcr-pill-template {
-  display: inline-flex;
-  align-items: center;
-  border-radius: 9999px;
-  background: rgb(var(--app-accent-muted));
-  padding: 0.125rem 0.625rem;
-  font-size: 0.75rem;
-  font-weight: 500;
-  color: rgb(var(--app-accent-on-tint));
-}
-.qpcr-theme .qpcr-pill-results {
-  display: inline-flex;
-  align-items: center;
-  border-radius: 9999px;
-  background: rgb(var(--app-trend-up) / 0.1);
-  padding: 0.125rem 0.625rem;
-  font-size: 0.75rem;
-  font-weight: 500;
-  color: rgb(var(--app-success-text));
-}
-
-/* Fallback pill for unknown status */
-.qpcr-theme .qpcr-pill-unknown {
-  display: inline-flex;
-  align-items: center;
-  border-radius: 9999px;
-  background: rgb(var(--app-surface));
-  padding: 0.125rem 0.625rem;
-  font-size: 0.75rem;
-  font-weight: 500;
-  color: rgb(var(--app-text-muted));
-}
 
 /* Card surface */
 .qpcr-theme .qpcr-card {

@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useParams, Link, useNavigate } from 'react-router-dom'
+import { Pill } from '@eppicenter/ui/react'
 import type { Derivation } from '../lib/api/derivations'
 import EntityBreadcrumbs from '../components/EntityBreadcrumbs'
 import { getContainerTypeIcon, getContainerTypeName, getSpecimenTypeIcon } from '../lib/icons'
@@ -426,12 +427,7 @@ export default function ContainerDetail() {
               {container.tags && Array.isArray(container.tags) && container.tags.length > 0 && (
                 <div className="flex flex-wrap gap-1.5">
                   {container.tags.map((tag: { id: number; name: string }) => (
-                    <span
-                      key={tag.id}
-                      className="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium border border-app-border bg-app-surface text-app-text"
-                    >
-                      {tag.name}
-                    </span>
+                    <Pill key={tag.id}>{tag.name}</Pill>
                   ))}
                 </div>
               )}

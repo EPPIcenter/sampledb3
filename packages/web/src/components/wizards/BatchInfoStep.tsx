@@ -1,5 +1,5 @@
 import { useState, useEffect, useEffectEvent, useRef, useMemo } from 'react'
-import { SegmentedControl } from '@eppicenter/ui/react'
+import { Pill, SegmentedControl } from '@eppicenter/ui/react'
 import { useQueryClient } from '@tanstack/react-query'
 import { controlsApi } from '../../lib/api/controls'
 import type { ControlDefinition } from '../../lib/api/controls'
@@ -557,21 +557,10 @@ export default function BatchInfoStep({
                           </div>
                           <div className="flex flex-wrap gap-1">
                             {def.strains.map((s, idx) => (
-                              <span
-                                key={s.id}
-                                className="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium border"
-                                style={{
-                                  color: 'rgb(var(--app-text))',
-                                  backgroundColor: 'rgb(var(--app-surface))',
-                                  borderColor: 'rgb(var(--app-border))',
-                                }}
-                                title={s.percentage != null ? `${s.percentage}%` : undefined}
-                              >
+                              <Pill key={s.id}>
                                 {s.name}
-                                {s.percentage != null && (
-                                  <span className="ml-1 opacity-80">({s.percentage}%)</span>
-                                )}
-                              </span>
+                                {s.percentage != null && <span className="opacity-80">({s.percentage}%)</span>}
+                              </Pill>
                             ))}
                           </div>
                         </div>

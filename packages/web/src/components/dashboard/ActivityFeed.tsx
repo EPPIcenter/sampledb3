@@ -1,13 +1,14 @@
 import { Link } from 'react-router-dom'
 import type { ActivityCategoryWire, ActivityEventWire } from '@sampledb/contract/wire'
+import { toneClassName } from '@eppicenter/ui/react'
 import { Button, SectionMessage, SkeletonList, getQueryErrorMessage } from '../../ui'
 import { formatDate, formatDateTime, parseDisplayDate } from '../../lib/date-utils'
 import {
   formatActivityActorSentence,
-  formatActivityCategoryLabel,
-  getActivityCategoryBadgeClass,
+  getActivityCategoryTone,
   getActivityTargetUrl,
 } from '../../lib/activity-sentences'
+import { ActivityCategoryPill, ActivityOutcomePill, ConnectedAppPill } from '../ActivityPills'
 
 export interface ActivityFeedProps {
   events: ActivityEventWire[]
@@ -137,7 +138,9 @@ function renderEventCardContent(event: ActivityEventWire) {
 
   return (
     <div className="flex items-start gap-3">
-      <div className={`flex-shrink-0 p-1.5 rounded-lg ${getActivityCategoryBadgeClass(event.category)}`}>
+      <div
+        className={`activity-category-icon flex-shrink-0 p-1.5 rounded-lg ${toneClassName(getActivityCategoryTone(event.category))}`}
+      >
         {getCategoryIcon(event.category)}
       </div>
       <div className="flex-1 min-w-0">
@@ -145,36 +148,14 @@ function renderEventCardContent(event: ActivityEventWire) {
           {headline}
         </p>
         <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[rgb(var(--app-text-muted))]">
-          <span className={`px-1.5 py-0.5 text-[11px] font-medium rounded ${getActivityCategoryBadgeClass(event.category)}`}>
-            {formatActivityCategoryLabel(event.category)}
-          </span>
+          <ActivityCategoryPill category={event.category} />
           {event.connectedApp?.name && (
             <>
               <span aria-hidden="true">·</span>
-              <span
-                className="inline-flex items-center px-1.5 py-0.5 rounded text-[11px] font-medium border"
-                style={{
-                  borderColor: 'rgb(var(--app-accent) / 0.35)',
-                  backgroundColor: 'rgb(var(--app-accent-muted))',
-                  color: 'rgb(var(--app-accent))',
-                }}
-              >
-                via {event.connectedApp.name}
-              </span>
+              <ConnectedAppPill name={event.connectedApp.name} />
             </>
           )}
-          {event.outcome !== 'succeeded' && (
-            <span
-              className="inline-flex items-center px-1.5 py-0.5 rounded text-[11px] font-medium border capitalize"
-              style={{
-                borderColor: 'rgb(var(--app-border))',
-                backgroundColor: 'rgb(var(--app-surface))',
-                color: 'rgb(var(--app-text-muted))',
-              }}
-            >
-              {event.outcome}
-            </span>
-          )}
+          <ActivityOutcomePill outcome={event.outcome} />
           {event.redactedAt && (
             <span className="text-[11px] italic">Text redacted</span>
           )}

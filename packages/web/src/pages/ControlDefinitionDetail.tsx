@@ -1,4 +1,5 @@
 import { useParams, Link, useNavigate } from 'react-router-dom'
+import { Pill } from '@eppicenter/ui/react'
 import { useUser } from '../contexts/UserContext'
 import EntityBreadcrumbs from '../components/EntityBreadcrumbs'
 import DataTable, { Column } from '../components/DataTable'
@@ -110,11 +111,7 @@ export default function ControlDefinitionDetail() {
       render: (_, row) => {
         const hasStock = (row.inventoryTotal || 0) > 0
         return (
-          <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${
-            hasStock ? 'bg-app-trend-up/10 text-app-success-text' : 'bg-app-trend-down/10 text-app-danger-text'
-          }`}>
-            {hasStock ? 'In Stock' : 'Exhausted'}
-          </span>
+          <Pill tone={hasStock ? 'success' : 'danger'}>{hasStock ? 'In Stock' : 'Exhausted'}</Pill>
         )
       },
     },

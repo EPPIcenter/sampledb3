@@ -1,4 +1,5 @@
 import { useState, useEffect, useEffectEvent } from 'react'
+import { Pill } from '@eppicenter/ui/react'
 import { settingsApi } from '../lib/api/settings';
 import { unitsApi } from '../lib/api/reference-data';
 import type { ContainerDefaults } from '../lib/api/settings';
@@ -276,9 +277,7 @@ export default function ContainerTypeUnitsManager({
                             <div className="flex items-center gap-2">
                               <div className="text-sm font-medium text-app-text">{unit.symbol}</div>
                               {isDefault && (
-                                <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-app-card text-app-success-text border border-app-trend-up/30">
-                                  Default
-                                </span>
+                                <Pill tone="success">Default</Pill>
                               )}
                             </div>
                             <div className="text-xs text-app-text-muted truncate">{unit.name}</div>
