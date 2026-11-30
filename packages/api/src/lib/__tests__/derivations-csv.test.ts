@@ -484,6 +484,61 @@ describe('derivations-csv', () => {
       )
     })
 
+    describe('Archived parent containers', () => {
+      const archivedHeader =
+        'parent_container_barcode,parent_container_id,parent_container_type,parent_study_short_code,parent_subject_name,parent_specimen_type_name,plate_name,position,container_barcode,quantity_used'
+
+      /** An Archived Parent container on the seeded parent's Specimen, holding 10 of 10. */
+      async function archivedParent(
+        seed: Awaited<ReturnType<typeof seedParent>>,
+        containerType: 'micronix_tube' | 'cryovial_tube' | 'paper',
+        identifier: string,
+      ) {
+        const archived = await createTestArchivedContainer(testDb, {
+          containerType,
+          ...(containerType === 'paper' ? { sublabel: identifier } : { barcode: identifier }),
+          specimenId: seed.parent.specimenId,
+          unitId: seed.unit.id,
+          archiveReason: 'consumed',
+        })
+        await testDb.update(storageContainer).set({ totalQuantity: 10, remainingQuantity: 10 }).where(eq(storageContainer.id, archived.id))
+        return archived
+      }
+
+      it.each([
+        ['micronix_tube', 'by barcode', () => `MX-ARCH,,,,,,PlateDef,B01,C1,3`],
+        ['cryovial_tube', 'by container id', (id: number) => `,${id},,,,,PlateDef,B01,C1,3`],
+        ['paper', 'by Subject provenance', () => `,,paper,DERIV,Subj1,Blood,PlateDef,B01,C1,3`],
+      ] as const)('derives from an Archived %s named %s and reduces its remaining quantity', async (containerType, _how, row) => {
+        const seed = await seedParent()
+        const archived = await archivedParent(seed, containerType, containerType === 'paper' ? 'spot-arch' : 'MX-ARCH')
+        const csv = [archivedHeader, row(archived.id)].join('\n')
+
+        const validated = await validateDerivationsCsv(testDb, csv, settings)
+        expect(validated.rows[0]).toMatchObject({ valid: true, parentContainerId: archived.id })
+
+        const imported = await importDerivationsFromCsv(testDb, csv, { settings })
+
+        expect(imported.rows[0]).toMatchObject({ success: true, parentContainerId: archived.id })
+        const [derivation] = await testDb.select().from(containerDerivation)
+        expect(derivation?.parentContainerId).toBe(archived.id)
+        const parent = await testDb.select().from(storageContainer).where(eq(storageContainer.id, archived.id)).get()
+        expect(parent).toMatchObject({ remainingQuantity: 7, archivedAt: expect.any(String), archiveReason: 'consumed' })
+      })
+
+      it('refuses to draw more than an Archived parent has left', async () => {
+        const seed = await seedParent()
+        await archivedParent(seed, 'micronix_tube', 'MX-ARCH')
+        const csv = [archivedHeader, 'MX-ARCH,,,,,,PlateDef,B01,C1,11'].join('\n')
+
+        const result = await importDerivationsFromCsv(testDb, csv, { settings })
+
+        expect(result.rows[0].success).toBe(false)
+        expect(result.rows[0].error).toContain("Quantity used (11) exceeds the Parent container's remaining quantity (10).")
+        expect(await testDb.select().from(containerDerivation)).toHaveLength(0)
+      })
+    })
+
     it('warns about a mismatched source type even when the first row has no parent', async () => {
       const { parent, plate, unit } = await seedParent()
       const plasmaType = await createTestSpecimenType(testDb, { name: 'Plasma' })
