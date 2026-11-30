@@ -24,6 +24,25 @@ interface StudyTimelineProps {
 const OTHER_SERIES_KEY = '__other__'
 /** Marker radius in CSS pixels: an 8 px mark. */
 const MARKER_RADIUS = 4
+/** Opacity of the text-coloured outline on the grey Other marks. */
+const OTHER_OUTLINE_ALPHA = 0.45
+
+const YEAR_TICK = new Intl.DateTimeFormat('en-US', { year: 'numeric' })
+const MONTH_TICK = new Intl.DateTimeFormat('en-US', { month: 'short' })
+const DAY_TICK = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric' })
+const HOUR_TICK = new Intl.DateTimeFormat('en-US', { hour: 'numeric' })
+
+/**
+ * A date-axis label in the style of d3's multi-scale format, with short month names so the rotated
+ * labels stay clear of the axis title: the year on 1 January, the month on the 1st, the day at
+ * midnight and the hour otherwise. Ticks fall on local boundaries, as d3's time scale places them.
+ */
+export function formatTimelineTick(date: Date): string {
+  if (date.getHours() !== 0) return HOUR_TICK.format(date)
+  if (date.getDate() !== 1) return DAY_TICK.format(date)
+  if (date.getMonth() !== 0) return MONTH_TICK.format(date)
+  return YEAR_TICK.format(date)
+}
 
 /** How one specimen type is drawn: its series (shared by the types folded into Other), colour and shape. */
 interface SpecimenTypeStyle {
@@ -294,20 +313,24 @@ export default function StudyTimeline({ data }: StudyTimelineProps) {
 
     ctx.setLineDash([])
 
-    // Draw points, each outlined in the card colour so overlapping marks stay apart. A highlighted
+    // Draw points, each outlined in the card colour so overlapping marks stay apart. The grey Other
+    // group is outlined in a faint text colour instead, so it doesn't fade into the card. A highlighted
     // series is drawn last, over the others dimmed.
     const highlighted = seriesData.find((series) => series.key === highlightedSeries)
     const drawOrder = highlighted ? [...seriesData.filter((series) => series !== highlighted), highlighted] : seriesData
-    ctx.strokeStyle = axisColors.card
     ctx.lineWidth = 1
     drawOrder.forEach(series => {
-      ctx.globalAlpha = highlighted && series !== highlighted ? 0.15 : 1
+      const alpha = highlighted && series !== highlighted ? 0.15 : 1
+      const isOther = series.key === OTHER_SERIES_KEY
+      ctx.globalAlpha = alpha
       ctx.fillStyle = series.color
       ctx.beginPath()
       series.points.forEach(point => {
         traceMarker(ctx, series.shape, xScale(point.x), yScale(point.y), MARKER_RADIUS)
       })
       ctx.fill()
+      ctx.strokeStyle = isOther ? axisColors.text : axisColors.card
+      ctx.globalAlpha = isOther ? alpha * OTHER_OUTLINE_ALPHA : alpha
       ctx.stroke()
     })
     ctx.globalAlpha = 1
@@ -338,6 +361,7 @@ export default function StudyTimeline({ data }: StudyTimelineProps) {
       // line crosses a mark.
       const xAxis = axisBottom(xScale)
         .ticks(10)
+        .tickFormat((value: Date | { valueOf(): number }) => formatTimelineTick(new Date(value.valueOf())))
         .tickSize(4)
         .tickSizeOuter(0)
 
@@ -360,7 +384,7 @@ export default function StudyTimeline({ data }: StudyTimelineProps) {
 
     xAxisG.append('text')
       .attr('x', width / 2)
-      .attr('y', 50)
+      .attr('y', 62)
       .attr('fill', axisColors.text)
       .style('font-size', '14px')
       .style('text-anchor', 'middle')
@@ -610,7 +634,11 @@ export default function StudyTimeline({ data }: StudyTimelineProps) {
               title={series.key === OTHER_SERIES_KEY ? series.typeNames.join(', ') : undefined}
               onClick={() => setHighlightedSeries((current) => (current === series.key ? null : series.key))}
               className={`flex items-center gap-1.5 rounded px-1.5 py-0.5 text-xs hover:bg-app-surface focus:outline-none focus-visible:ring-2 focus-visible:ring-app-accent ${
-                highlightedSeries === series.key ? 'bg-app-accent-muted text-app-accent-on-tint' : 'text-app-text-muted'
+                highlightedSeries === series.key
+                  ? 'bg-app-accent-muted text-app-accent-on-tint'
+                  : highlightedSeries !== null
+                    ? 'text-app-text-muted opacity-50'
+                    : 'text-app-text-muted'
               }`}
             >
               <MarkerSwatch shape={series.shape} color={series.color} />

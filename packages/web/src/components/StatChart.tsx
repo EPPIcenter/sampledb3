@@ -1,4 +1,4 @@
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import { BarChart, Bar, PieChart, Pie, Cell, LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from 'recharts'
 import { getAppAxisColors, getAppSeriesColors, getAppTooltipStyles } from '../lib/chart-colors'
 import { PIE_MAX_SLICES } from '../lib/chart-series'
@@ -20,10 +20,15 @@ const CHART_HEIGHT = 300
 const CATEGORY_ROW_HEIGHT = 28
 /** The widest a category name may make its axis; longer names are cut short (the tooltip has them whole). */
 const CATEGORY_LABEL_MAX_WIDTH = 220
+/** On a narrow chart the names take at most this share of its width, so the bars keep the rest. */
+const CATEGORY_LABEL_MAX_SHARE = 0.4
 const CATEGORY_LABEL_MAX_CHARS = 30
+/** Rough width of one label character at the axis font size, and the room beside the tick. */
+const CATEGORY_CHAR_WIDTH = 8
+const CATEGORY_LABEL_PADDING = 16
 
-function categoryLabel(name: string): string {
-  return name.length > CATEGORY_LABEL_MAX_CHARS ? `${name.slice(0, CATEGORY_LABEL_MAX_CHARS - 1)}…` : name
+function categoryLabel(name: string, maxChars = CATEGORY_LABEL_MAX_CHARS): string {
+  return name.length > maxChars ? `${name.slice(0, Math.max(1, maxChars - 1))}…` : name
 }
 
 interface StatChartProps {
@@ -72,13 +77,27 @@ export default function StatChart({
     [data, pieAsBar, dataKey],
   )
   const axisColors = useMemo(() => getAppAxisColors(theme), [theme])
+  /** The chart's drawn width, once ResponsiveContainer has measured it. */
+  const [chartWidth, setChartWidth] = useState<number | null>(null)
   const categoryAxisWidth = Math.min(
     CATEGORY_LABEL_MAX_WIDTH,
-    Math.max(48, ...barData.map((entry) => categoryLabel(String(entry[xKey] ?? '')).length * 8 + 16)),
+    chartWidth ? Math.max(48, Math.floor(chartWidth * CATEGORY_LABEL_MAX_SHARE)) : CATEGORY_LABEL_MAX_WIDTH,
+    Math.max(
+      48,
+      ...barData.map(
+        (entry) => categoryLabel(String(entry[xKey] ?? '')).length * CATEGORY_CHAR_WIDTH + CATEGORY_LABEL_PADDING,
+      ),
+    ),
+  )
+  const categoryLabelChars = Math.min(
+    CATEGORY_LABEL_MAX_CHARS,
+    Math.floor((categoryAxisWidth - CATEGORY_LABEL_PADDING) / CATEGORY_CHAR_WIDTH),
   )
   const chartHeight = categoryBars ? Math.max(CHART_HEIGHT, barData.length * CATEGORY_ROW_HEIGHT + 40) : CHART_HEIGHT
   /** The band behind a hovered bar: recharts' default light grey glares on a dark card. */
-  const hoverBand = { fill: axisColors.border, fillOpacity: 0.4 }
+  const hoverBand = { fill: axisColors.border, fillOpacity: 0.7 }
+  /** Gridlines in the border colour; high contrast's black border would cross the chart in heavy dashes. */
+  const gridOpacity = theme === 'high-contrast' ? 0.3 : 1
   /** Slices are outlined in the card colour, so neighbours stay apart. */
   const cardColor = axisColors.card
   const sliceColor = (entry: ChartData, index: number) =>
@@ -185,10 +204,10 @@ export default function StatChart({
   }
 
   const chartContent = (
-    <ResponsiveContainer width="100%" height={chartHeight}>
+    <ResponsiveContainer width="100%" height={chartHeight} onResize={(width) => setChartWidth(width)}>
       {categoryBars && (
         <BarChart data={barData} layout="vertical" margin={{ left: 8, right: 16 }}>
-          <CartesianGrid strokeDasharray="3 3" stroke={axisColors.border} horizontal={false} />
+          <CartesianGrid strokeDasharray="3 3" stroke={axisColors.border} strokeOpacity={gridOpacity} horizontal={false} />
           <XAxis type="number" allowDecimals={false} tick={{ fill: axisColors.text }} />
           <YAxis
             type="category"
@@ -196,15 +215,23 @@ export default function StatChart({
             width={categoryAxisWidth}
             interval={0}
             tick={{ fill: axisColors.text }}
-            tickFormatter={(name: string) => categoryLabel(String(name))}
+            tickFormatter={(name: string) => categoryLabel(String(name), categoryLabelChars)}
           />
-          <Tooltip contentStyle={tooltipStyles.contentStyle} labelStyle={tooltipStyles.labelStyle} cursor={hoverBand} />
+          <Tooltip
+            contentStyle={tooltipStyles.contentStyle}
+            labelStyle={tooltipStyles.labelStyle}
+            cursor={hoverBand}
+            // The count alone; a pie drawn as bars also gives each bar's share, as its slice did.
+            formatter={(value: any) =>
+              [pieAsBar && total > 0 ? `${value} (${((value / total) * 100).toFixed(1)}%)` : value] as [string | number]
+            }
+          />
           <Bar dataKey={pieAsBar ? dataKey : yKey} fill={singleColor} maxBarSize={CATEGORY_ROW_HEIGHT - 6} />
         </BarChart>
       )}
       {chartType === 'bar' && !categoryBars && (
         <BarChart data={data}>
-          <CartesianGrid strokeDasharray="3 3" stroke={axisColors.border} />
+          <CartesianGrid strokeDasharray="3 3" stroke={axisColors.border} strokeOpacity={gridOpacity} />
           <XAxis
             dataKey={dateKey || xKey}
             type={dateKey ? 'number' : 'category'}
@@ -221,7 +248,8 @@ export default function StatChart({
             cursor={hoverBand}
             contentStyle={tooltipStyles.contentStyle}
             labelStyle={tooltipStyles.labelStyle}
-            formatter={dateKey ? ((value: any) => [value] as [number]) : undefined}
+            // The count alone, without recharts' "value" series name in front
+            formatter={(value: any) => [value] as [number]}
             labelFormatter={dateKey ? (label: any) => {
               const name = dateValueToNameMap.get(label as number)
               return name || new Date(label as number).toLocaleDateString()
@@ -264,7 +292,7 @@ export default function StatChart({
       )}
       {chartType === 'line' && (
         <LineChart data={data}>
-          <CartesianGrid strokeDasharray="3 3" stroke={axisColors.border} />
+          <CartesianGrid strokeDasharray="3 3" stroke={axisColors.border} strokeOpacity={gridOpacity} />
           <XAxis
             dataKey={dateKey || xKey}
             type={dateKey ? 'number' : 'category'}
@@ -280,7 +308,8 @@ export default function StatChart({
           <Tooltip
             contentStyle={tooltipStyles.contentStyle}
             labelStyle={tooltipStyles.labelStyle}
-            formatter={dateKey ? ((value: any) => [value] as [number]) : undefined}
+            // The count alone, without recharts' "value" series name in front
+            formatter={(value: any) => [value] as [number]}
             labelFormatter={dateKey ? (label: any) => {
               const name = dateValueToNameMap.get(label as number)
               return name || new Date(label as number).toLocaleDateString()

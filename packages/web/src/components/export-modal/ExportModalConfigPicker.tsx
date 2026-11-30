@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom'
+import { Pill } from '@eppicenter/ui/react'
 import type { ExportConfigurationWithSource } from '../../hooks/useExportConfigurations'
 import { formatExportConfigId } from '../../lib/export-config-selection'
 
@@ -135,23 +136,17 @@ export default function ExportModalConfigPicker({
                       {config.name}
                     </span>
                     {config.isDefault && (
-                      <span
-                        className="px-1.5 py-0.5 text-[10px] font-medium bg-app-accent-muted text-app-accent-on-tint rounded flex-shrink-0"
-                        aria-label="Default configuration"
-                      >
+                      <Pill tone="info" className="flex-shrink-0" aria-label="Default configuration">
                         Default
-                      </span>
+                      </Pill>
                     )}
-                    <span
-                      className={`px-1.5 py-0.5 text-[10px] font-medium rounded flex-shrink-0 ${
-                        config.source === 'personal'
-                          ? 'bg-app-accent-muted text-app-accent-on-tint'
-                          : 'bg-app-surface text-app-text-muted'
-                      }`}
+                    <Pill
+                      tone={config.source === 'personal' ? 'category-1' : 'neutral'}
+                      className="flex-shrink-0"
                       aria-label={config.source === 'personal' ? 'Personal configuration' : 'Shared configuration'}
                     >
                       {config.source === 'personal' ? 'Personal' : 'Shared'}
-                    </span>
+                    </Pill>
                     <span
                       className="text-xs text-app-text-muted flex-shrink-0"
                       aria-label={`${config.columns.length} columns`}

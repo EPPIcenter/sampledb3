@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import userEvent from '@testing-library/user-event'
 import { render, screen, within } from '../../__tests__/helpers/render'
-import StudyTimeline from '../StudyTimeline'
+import StudyTimeline, { formatTimelineTick } from '../StudyTimeline'
 import { DateFilterProvider } from '../../contexts/DateFilterContext'
 import type { StudyTimelineData } from '../../lib/api/studies'
 
@@ -79,6 +79,15 @@ describe('StudyTimeline legend', () => {
     expect(buttons[8]).toHaveAttribute('title', 'I, J')
   })
 
+  it('dims the other legend entries while one type is highlighted', async () => {
+    const user = userEvent.setup()
+    const legend = await renderTimeline(timelineWith(['Whole Blood', 'Plasma']))
+
+    await user.click(within(legend).getByRole('button', { name: 'Plasma' }))
+    expect(within(legend).getByRole('button', { name: 'Whole Blood' })).toHaveClass('opacity-50')
+    expect(within(legend).getByRole('button', { name: 'Plasma' })).not.toHaveClass('opacity-50')
+  })
+
   it('highlights a type when picked, and clears it when picked again', async () => {
     const user = userEvent.setup()
     const legend = await renderTimeline(timelineWith(['Whole Blood', 'Plasma']))
@@ -90,5 +99,14 @@ describe('StudyTimeline legend', () => {
 
     await user.click(plasma)
     expect(plasma).toHaveAttribute('aria-pressed', 'false')
+  })
+})
+
+describe('formatTimelineTick', () => {
+  it('labels years, short months, days and hours, as d3 multi-scale ticks fall', () => {
+    expect(formatTimelineTick(new Date(2023, 0, 1))).toBe('2023')
+    expect(formatTimelineTick(new Date(2023, 9, 1))).toBe('Oct')
+    expect(formatTimelineTick(new Date(2023, 9, 15))).toBe('Oct 15')
+    expect(formatTimelineTick(new Date(2023, 9, 15, 6))).toBe('6 AM')
   })
 })

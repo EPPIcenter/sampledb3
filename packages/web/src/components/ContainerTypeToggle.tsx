@@ -77,7 +77,7 @@ export default function ContainerTypeToggle({
                   ? 'bg-app-accent text-app-on-accent hover:bg-app-accent cursor-not-allowed'
                   : 'bg-app-accent text-app-on-accent hover:bg-app-accent-hover'
                 : 'bg-app-surface text-app-text-muted hover:bg-app-border/80'
-            } ${isDisabled ? 'opacity-50 cursor-not-allowed' : ''}`}
+            } ${isDisabled && !(isSelected && isInUse) ? 'opacity-50 cursor-not-allowed' : ''}`}
             title={tooltip}
           >
             {isLoading ? (

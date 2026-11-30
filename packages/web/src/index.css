@@ -24,3 +24,31 @@
     color: rgb(var(--app-tone-text));
   }
 }
+
+/*
+ * Outside the layers so they win over page CSS and Tailwind utilities.
+ *
+ * A disabled filled button drops its fill instead of fading it, as @eppicenter/ui's Button does: the
+ * toolkit's accent is darker than the app's old one, and at half opacity it read as a pressable button.
+ * A pressed toggle keeps its fill when locked (an in-use container type), since it is still on.
+ */
+html :is(
+    .storage-btn-primary,
+    .blood-controls-btn-primary,
+    .admin-btn-primary,
+    .qpcr-btn-primary,
+    .palette-dialog-btn-primary,
+    .subject-specimen-btn-primary,
+    .statistics-btn-primary,
+    .bg-app-accent
+  ):disabled:not([aria-pressed="true"]) {
+  background: rgb(var(--app-surface));
+  box-shadow: inset 0 0 0 1px rgb(var(--app-border));
+  color: rgb(var(--app-text-muted));
+  opacity: 1;
+}
+
+/* The app's tables centre each row's cells, as they did before the toolkit, whose cells sit at the top. */
+.app-table td {
+  vertical-align: middle;
+}

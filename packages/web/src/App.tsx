@@ -268,7 +268,8 @@ export function AppContent() {
               )}
 
               {/* Page content */}
-              <main className="flex-1 overflow-auto">
+              {/* On small screens the page starts below the floating menu button rather than under it */}
+              <main className="flex-1 overflow-auto pt-14 lg:pt-0">
                 <Routes>
           <Route path="/" element={<Dashboard />} />
           <Route path="/activity" element={<Activity />} />

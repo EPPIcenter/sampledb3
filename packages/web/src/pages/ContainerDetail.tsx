@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useParams, Link, useNavigate } from 'react-router-dom'
-import { Pill } from '@eppicenter/ui/react'
+import { Pill, type Tone } from '@eppicenter/ui/react'
 import type { Derivation } from '../lib/api/derivations'
 import EntityBreadcrumbs from '../components/EntityBreadcrumbs'
 import { getContainerTypeIcon, getContainerTypeName, getSpecimenTypeIcon } from '../lib/icons'
@@ -26,18 +26,16 @@ import {
 import '../styles/storage.css'
 import { formatDate } from '../lib/date-utils'
 
-// Status pills: the status text token on a 10 % tint of its fill, with a 30 % border (the @eppicenter/ui recipe).
-const SUCCESS_PILL = 'bg-app-trend-up/10 text-app-success-text border border-app-trend-up/30'
-const DANGER_PILL = 'bg-app-trend-down/10 text-app-danger-text border border-app-trend-down/30'
-
-function statusPillClass(name: string): string {
+// The container's state, shown as solid pills beside Edit so Archived or Exhausted stands out.
+function statusTone(name: string): Tone {
   const key = name.toLowerCase()
-  if (key.includes('active') || key.includes('in use') || key.includes('in-use')) return SUCCESS_PILL
-  if (key.includes('used')) return 'bg-app-accent-muted text-app-accent-on-tint border border-app-accent/30'
-  if (key.includes('archived')) return 'bg-app-standard/12 text-app-warning-text border border-app-standard/30'
-  if (key.includes('discard') || key.includes('destroy')) return DANGER_PILL
-  return 'bg-app-surface text-app-text-muted border border-app-border'
+  if (key.includes('active') || key.includes('in use') || key.includes('in-use')) return 'success'
+  if (key.includes('used')) return 'info'
+  if (key.includes('archived')) return 'warning'
+  if (key.includes('discard') || key.includes('destroy')) return 'danger'
+  return 'neutral'
 }
+const HEADER_PILL = 'px-3 py-1 text-sm font-medium'
 
 export default function ContainerDetail() {
   const { id } = useParams<{ id: string }>()
@@ -193,7 +191,7 @@ export default function ContainerDetail() {
       <div className="storage-card storage-reveal storage-reveal-2">
         {/* Header with Title and Badges */}
         <div className="storage-card-divider px-6 py-4 border-b">
-          <div className="flex items-start justify-between">
+          <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="flex items-center gap-3">
               <div className="text-2xl" style={{ color: 'rgb(var(--app-text-muted))' }}>{containerTypeIcon}</div>
               <div>
@@ -214,7 +212,7 @@ export default function ContainerDetail() {
                 )}
               </div>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               {canWrite && (
                 <button
                   onClick={() => setShowEditModal(true)}
@@ -224,18 +222,13 @@ export default function ContainerDetail() {
                 </button>
               )}
               {container.tags?.map((tag) => (
-                <span
-                  key={tag.id}
-                  className={`inline-flex items-center px-3 py-1 rounded-md text-sm font-medium ${statusPillClass(tag.name)}`}
-                >
+                <Pill key={tag.id} tone={statusTone(tag.name)} variant="solid" className={HEADER_PILL}>
                   {tag.name}
-                </span>
+                </Pill>
               ))}
-              <span
-                className={`inline-flex items-center px-3 py-1 rounded-md text-sm font-medium ${(container.remainingQuantity ?? 0) > 0 ? SUCCESS_PILL : DANGER_PILL}`}
-              >
+              <Pill tone={(container.remainingQuantity ?? 0) > 0 ? 'success' : 'danger'} variant="solid" className={HEADER_PILL}>
                 {(container.remainingQuantity ?? 0) > 0 ? 'In Use' : 'Exhausted'}
-              </span>
+              </Pill>
             </div>
           </div>
         </div>

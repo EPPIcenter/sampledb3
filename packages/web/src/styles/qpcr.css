@@ -67,7 +67,6 @@
   background-color: rgb(var(--app-accent-hover));
 }
 .qpcr-theme .qpcr-btn-primary:disabled {
-  opacity: 0.5;
   cursor: not-allowed;
 }
 

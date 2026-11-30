@@ -170,7 +170,7 @@ export default function SpecimenFilter({ filters, onSearchChange, onSubmit, isLo
   return (
     <div className="bg-app-card rounded-xl shadow-sm border border-app-border mb-6 overflow-hidden">
       <div className="p-6">
-        <div className="flex items-center justify-between mb-6">
+        <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
           <div className="flex items-center gap-3">
             <h2 className="text-lg font-semibold text-app-text">Filters</h2>
             {hasActiveFilters && (
@@ -179,8 +179,8 @@ export default function SpecimenFilter({ filters, onSearchChange, onSubmit, isLo
               </span>
             )}
           </div>
-          <div className="flex items-center space-x-4">
-            <div className="relative">
+          <div className="flex min-w-0 flex-1 items-center justify-end space-x-4">
+            <div className="relative w-full sm:w-80">
               <input
                 type="text"
                 placeholder="Search subject, batch, or type..."
@@ -188,9 +188,11 @@ export default function SpecimenFilter({ filters, onSearchChange, onSubmit, isLo
                 value={localFilters.search || ''}
                 onChange={(e) => updateFilter('search', e.target.value)}
                 onKeyDown={(e) => e.key === 'Enter' && handleSubmit()}
-                className="form-input w-80 pr-10 rounded-lg"
+                className="form-input w-full pr-10 rounded-lg"
               />
               <button
+                type="button"
+                aria-label="Search"
                 onClick={handleSubmit}
                 className="absolute right-2 top-1/2 -translate-y-1/2 text-app-text-muted hover:text-app-accent transition-colors"
               >
