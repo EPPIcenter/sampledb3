@@ -239,6 +239,7 @@ export function collectionsPageMock(): MockApiOverrides {
   return {
     collectionsApi: {
       listAllCollections: vi.fn(),
+      deleteEmpty: vi.fn(),
     },
   }
 }

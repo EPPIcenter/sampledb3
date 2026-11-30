@@ -16,7 +16,9 @@ import {
 import { useTableViewConfigurations } from '../hooks/useTableViewConfigurations'
 import { useCollectionSheets } from '../hooks/useCollectionSheets'
 import CollectionDeleteDialog from '../components/CollectionDeleteDialog'
+import EmptyCollectionDeleteDialog from '../components/EmptyCollectionDeleteDialog'
 import CollectionDeleteButton from '../components/CollectionDeleteButton'
+import { getCollectionKindLabel } from '../lib/collections-browse'
 import '../styles/storage.css'
 
 export default function BagDetail() {
@@ -27,7 +29,7 @@ export default function BagDetail() {
   const data = dataQuery.data ?? null
   const detailStatus = fromQuery(dataQuery)
   const [viewMode, setViewMode] = useState<'sheets' | 'table'>('sheets')
-  const [showDeleteCollection, setShowDeleteCollection] = useState(false)
+  const [deleteMode, setDeleteMode] = useState<'empty' | 'cascade' | null>(null)
   const {
     configurations: viewConfigurations,
     selectedConfigId,
@@ -136,7 +138,10 @@ export default function BagDetail() {
           Bag {bag.name}
         </h1>
           </div>
-          <CollectionDeleteButton onClick={() => setShowDeleteCollection(true)} />
+          <CollectionDeleteButton
+            isEmpty={sheets.length === 0}
+            onClick={() => setDeleteMode(sheets.length === 0 ? 'empty' : 'cascade')}
+          />
         </div>
         {bag.locationPath && (
           <p className="mt-1 text-xs font-mono" style={{ color: 'rgb(var(--app-text-muted))' }}>{bag.locationPath}</p>
@@ -315,15 +320,28 @@ export default function BagDetail() {
         className="mt-6"
       />
       </div>
-      <CollectionDeleteDialog
-        isOpen={showDeleteCollection}
-        onClose={() => setShowDeleteCollection(false)}
-        collectionType="bag"
-        id={parseInt(id || '0', 10)}
-        collectionName={String(bag.name)}
-        kindLabel="Bag"
-        onDeleted={() => navigate('/collections')}
-      />
+      {deleteMode === 'empty' && (
+        <EmptyCollectionDeleteDialog
+          isOpen
+          onClose={() => setDeleteMode(null)}
+          collectionType="bag"
+          id={parseInt(id || '0', 10)}
+          collectionName={String(bag.name)}
+          kindLabel={getCollectionKindLabel('bag')}
+          onDeleted={() => navigate('/collections')}
+        />
+      )}
+      {deleteMode === 'cascade' && (
+        <CollectionDeleteDialog
+          isOpen
+          onClose={() => setDeleteMode(null)}
+          collectionType="bag"
+          id={parseInt(id || '0', 10)}
+          collectionName={String(bag.name)}
+          kindLabel={getCollectionKindLabel('bag')}
+          onDeleted={() => navigate('/collections')}
+        />
+      )}
     </div>
   )
 }

@@ -16,9 +16,11 @@ import {
   createTestStudy,
   createTestStudySubject,
   createTestBox,
+  createTestBag,
   createTestSheet,
   createTestStorageContainer,
   createTestMicronixTube,
+  createTestStaticWell,
   createTestCryovialBox,
   createTestCryovialTube,
 } from '../../__tests__/helpers/factories'
@@ -41,6 +43,8 @@ import {
   studySubject,
   users,
   errorLogs,
+  activityEvents,
+  activityEventTargets,
 } from '../../db/schema'
 
 describe('Collections API', () => {
@@ -54,7 +58,10 @@ describe('Collections API', () => {
         password: 'password123',
         role: 'admin',
       },
-      additionalUsers: [{ key: 'member', email: 'member@test.com', password: 'password123', role: 'member' }],
+      additionalUsers: [
+        { key: 'member', email: 'member@test.com', password: 'password123', role: 'member' },
+        { key: 'viewer', email: 'viewer@test.com', password: 'password123', role: 'viewer' },
+      ],
       mount: (app, { db }) => {
         app.route('/api/collections', createCollectionsRoutes(db))
       },
@@ -1265,6 +1272,239 @@ describe('Collections API', () => {
       expect(res.status).toBe(200)
       const gone = await ctx.db.select().from(micronixPlate).where(eq(micronixPlate.id, plate.id)).get()
       expect(gone).toBeUndefined()
+    })
+  })
+
+  describe('DELETE /api/collections/:collectionType/:id (empty collection delete)', () => {
+    async function createCollectionLocation(name: string) {
+      const storageType = await createTestStorageType(ctx.db, { name: `St-${name}` })
+      return createTestLocation(ctx.db, {
+        name: `Loc-${name}`,
+        storageTypeId: String(storageType.id),
+        canContainCollections: true,
+      })
+    }
+
+    async function createSpecimenForContainer(suffix: string) {
+      const specType = await createTestSpecimenType(ctx.db, { name: `Blood-${suffix}` })
+      const unit = await createTestUnit(ctx.db, { symbol: `uL-${suffix}`, name: `uL ${suffix}`, category: 'volume' })
+      const studyRec = await createTestStudy(ctx.db, {
+        title: `Study ${suffix}`,
+        shortCode: `ST${suffix}`,
+        leadPerson: 'Lead',
+      })
+      const subject = await createTestStudySubject(ctx.db, { studyId: studyRec.id, name: `Sub-${suffix}` })
+      const spec = await createTestSpecimen(ctx.db, specType.id, { studySubjectId: subject.id })
+      const container = await createTestStorageContainer(ctx.db, { specimenId: spec.id, unitId: unit.id })
+      return { spec, container }
+    }
+
+    it('lets a member delete an empty micronix plate, cryovial box, box, and bag and records activity', async () => {
+      const loc = await createCollectionLocation('EmptyMemberAll')
+      const plate = await createTestMicronixPlate(ctx.db, { name: 'EmptyPlateM', locationId: loc.id })
+      const cryo = await createTestCryovialBox(ctx.db, { name: 'EmptyCryoM', locationId: loc.id })
+      const boxRec = await createTestBox(ctx.db, { name: 'EmptyBoxM', locationId: loc.id })
+      const bagRec = await createTestBag(ctx.db, { name: 'EmptyBagM', locationId: loc.id })
+
+      const plateRes = await ctx.request(`/api/collections/micronix_plate/${plate.id}`, {
+        method: 'DELETE',
+        cookie: ctx.cookies.member,
+      })
+      expect(plateRes.status).toBe(200)
+      expect(await plateRes.json()).toEqual({ deleted: true, collectionType: 'micronix_plate', id: plate.id })
+      expect(await ctx.db.select().from(micronixPlate).where(eq(micronixPlate.id, plate.id)).get()).toBeUndefined()
+
+      const cryoRes = await ctx.request(`/api/collections/cryovial_box/${cryo.id}`, {
+        method: 'DELETE',
+        cookie: ctx.cookies.member,
+      })
+      expect(cryoRes.status).toBe(200)
+      expect(await ctx.db.select().from(cryovialBox).where(eq(cryovialBox.id, cryo.id)).get()).toBeUndefined()
+
+      const boxRes = await ctx.request(`/api/collections/box/${boxRec.id}`, {
+        method: 'DELETE',
+        cookie: ctx.cookies.member,
+      })
+      expect(boxRes.status).toBe(200)
+      expect(await ctx.db.select().from(box).where(eq(box.id, boxRec.id)).get()).toBeUndefined()
+
+      const bagRes = await ctx.request(`/api/collections/bag/${bagRec.id}`, {
+        method: 'DELETE',
+        cookie: ctx.cookies.member,
+      })
+      expect(bagRes.status).toBe(200)
+      expect(await ctx.db.select().from(bag).where(eq(bag.id, bagRec.id)).get()).toBeUndefined()
+
+      const events = await ctx.db
+        .select()
+        .from(activityEvents)
+        .where(eq(activityEvents.action, 'collection.deleted_empty'))
+        .all()
+      expect(events).toHaveLength(4)
+      expect(events[0]).toMatchObject({
+        action: 'collection.deleted_empty',
+        category: 'delete',
+        targetType: 'micronix_plate',
+        targetId: String(plate.id),
+        targetLabel: 'EmptyPlateM',
+        summary: {
+          collectionType: 'micronix_plate',
+          emptyCollectionsDeleted: 1,
+          collectionNames: ['EmptyPlateM'],
+        },
+      })
+      expect((events[0]!.summary as Record<string, unknown>).destructive).toBeUndefined()
+
+      const targets = await ctx.db
+        .select()
+        .from(activityEventTargets)
+        .where(eq(activityEventTargets.eventId, events[0]!.id))
+        .all()
+      expect(targets).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ entityType: 'micronix_plate', entityId: String(plate.id), relation: 'deleted' }),
+          expect.objectContaining({ entityType: 'location', entityId: String(loc.id), relation: 'source_location' }),
+        ]),
+      )
+    })
+
+    it('lets an admin delete an empty collection', async () => {
+      const loc = await createCollectionLocation('EmptyAdmin')
+      const plate = await createTestMicronixPlate(ctx.db, { name: 'EmptyPlateAdmin', locationId: loc.id })
+
+      const res = await ctx.request(`/api/collections/micronix_plate/${plate.id}`, { method: 'DELETE' })
+      expect(res.status).toBe(200)
+      expect(await ctx.db.select().from(micronixPlate).where(eq(micronixPlate.id, plate.id)).get()).toBeUndefined()
+    })
+
+    it('returns 403 to a viewer and keeps the empty collection', async () => {
+      const loc = await createCollectionLocation('EmptyViewer')
+      const plate = await createTestMicronixPlate(ctx.db, { name: 'EmptyPlateViewer', locationId: loc.id })
+
+      const res = await ctx.request(`/api/collections/micronix_plate/${plate.id}`, {
+        method: 'DELETE',
+        cookie: ctx.cookies.viewer,
+      })
+      expect(res.status).toBe(403)
+      expect(await ctx.db.select().from(micronixPlate).where(eq(micronixPlate.id, plate.id)).get()).toBeDefined()
+    })
+
+    it('returns 401 when unauthenticated and keeps the empty collection', async () => {
+      const loc = await createCollectionLocation('EmptyAnon')
+      const plate = await createTestMicronixPlate(ctx.db, { name: 'EmptyPlateAnon', locationId: loc.id })
+
+      const res = await authenticatedRequest(ctx.createRequestApp(), `/api/collections/micronix_plate/${plate.id}`, {
+        method: 'DELETE',
+      })
+      expect(res.status).toBe(401)
+      expect(await ctx.db.select().from(micronixPlate).where(eq(micronixPlate.id, plate.id)).get()).toBeDefined()
+    })
+
+    it('refuses to delete a non-empty micronix plate (placed tube, unplaced tube, or static well) with 400', async () => {
+      const loc = await createCollectionLocation('NonEmptyPlate')
+      const plateTube = await createTestMicronixPlate(ctx.db, { name: 'PlateWithTube', locationId: loc.id })
+      const plateUnplaced = await createTestMicronixPlate(ctx.db, { name: 'PlateWithUnplaced', locationId: loc.id })
+      const plateWell = await createTestMicronixPlate(ctx.db, { name: 'PlateWithWell', locationId: loc.id })
+
+      const c1 = await createSpecimenForContainer('P1')
+      await createTestMicronixTube(ctx.db, {
+        containerId: c1.container.id,
+        collectionId: plateTube.id,
+        barcode: 'MT-1',
+        position: 'A01',
+      })
+
+      const c2 = await createSpecimenForContainer('P2')
+      await createTestMicronixTube(ctx.db, {
+        containerId: c2.container.id,
+        collectionId: plateUnplaced.id,
+        barcode: 'MT-2',
+        position: null,
+      })
+
+      const c3 = await createSpecimenForContainer('P3')
+      await createTestStaticWell(ctx.db, {
+        containerId: c3.container.id,
+        collectionId: plateWell.id,
+        position: 'B02',
+      })
+
+      for (const p of [plateTube, plateUnplaced, plateWell]) {
+        const res = await ctx.request(`/api/collections/micronix_plate/${p.id}`, {
+          method: 'DELETE',
+          cookie: ctx.cookies.member,
+        })
+        expect(res.status).toBe(400)
+        const body = (await res.json()) as { error: string }
+        expect(body.error).toMatch(/still contains containers/i)
+        expect(await ctx.db.select().from(micronixPlate).where(eq(micronixPlate.id, p.id)).get()).toBeDefined()
+      }
+    })
+
+    it('refuses to delete a non-empty cryovial box, or a box/bag holding even an empty sheet, with 400', async () => {
+      const loc = await createCollectionLocation('NonEmptyOthers')
+      const cryo = await createTestCryovialBox(ctx.db, { name: 'CryoWithTube', locationId: loc.id })
+      const boxRec = await createTestBox(ctx.db, { name: 'BoxWithSheet', locationId: loc.id })
+      const bagRec = await createTestBag(ctx.db, { name: 'BagWithSheet', locationId: loc.id })
+
+      const c1 = await createSpecimenForContainer('C1')
+      await createTestCryovialTube(ctx.db, {
+        containerId: c1.container.id,
+        collectionId: cryo.id,
+        barcode: 'CV-1',
+        position: 'A01',
+      })
+      await createTestSheet(ctx.db, { name: 'SheetBox1', boxId: boxRec.id })
+      await createTestSheet(ctx.db, { name: 'SheetBag1', bagId: bagRec.id })
+
+      const cryoRes = await ctx.request(`/api/collections/cryovial_box/${cryo.id}`, {
+        method: 'DELETE',
+        cookie: ctx.cookies.member,
+      })
+      expect(cryoRes.status).toBe(400)
+      expect(await ctx.db.select().from(cryovialBox).where(eq(cryovialBox.id, cryo.id)).get()).toBeDefined()
+
+      const boxRes = await ctx.request(`/api/collections/box/${boxRec.id}`, {
+        method: 'DELETE',
+        cookie: ctx.cookies.member,
+      })
+      expect(boxRes.status).toBe(400)
+      expect(((await boxRes.json()) as { error: string }).error).toMatch(/still contains sheets/i)
+      expect(await ctx.db.select().from(box).where(eq(box.id, boxRec.id)).get()).toBeDefined()
+
+      const bagRes = await ctx.request(`/api/collections/bag/${bagRec.id}`, {
+        method: 'DELETE',
+        cookie: ctx.cookies.member,
+      })
+      expect(bagRes.status).toBe(400)
+      expect(((await bagRes.json()) as { error: string }).error).toMatch(/still contains sheets/i)
+      expect(await ctx.db.select().from(bag).where(eq(bag.id, bagRec.id)).get()).toBeDefined()
+    })
+
+    it('returns 404 when the collection does not exist and 400 for invalid type or id', async () => {
+      const missingRes = await ctx.request('/api/collections/micronix_plate/999999', {
+        method: 'DELETE',
+        cookie: ctx.cookies.member,
+      })
+      expect(missingRes.status).toBe(404)
+
+      const badTypeRes = await ctx.request('/api/collections/sheet/1', {
+        method: 'DELETE',
+        cookie: ctx.cookies.member,
+      })
+      expect(badTypeRes.status).toBe(400)
+
+      const badIdRes = await ctx.request('/api/collections/box/not-a-number', {
+        method: 'DELETE',
+        cookie: ctx.cookies.member,
+      })
+      expect(badIdRes.status).toBe(400)
+
+      const zeroIdRes = await ctx.request('/api/collections/box/0', {
+        method: 'DELETE',
+        cookie: ctx.cookies.member,
+      })
+      expect(zeroIdRes.status).toBe(400)
     })
   })
 })

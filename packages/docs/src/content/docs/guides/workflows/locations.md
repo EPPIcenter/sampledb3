@@ -52,7 +52,7 @@ Only administrators can edit a location. Click the pencil icon to open the **Edi
 
 You cannot clear **Can Contain Collections** while the location holds collections. The form tells you how many it holds. Move them to another location first.
 
-Members and administrators can delete a location, but only if it has no child locations and holds no collections. Click the trash icon. For an empty location, the dialog asks you to confirm. Deletion is permanent. If the location has child locations or holds collections, the dialog says so and you cannot click **Delete**. Delete the child locations or move the collections first.
+Members and administrators can delete a location, but only if it has no child locations and holds no collections. Click the trash icon. For an empty location, the dialog asks you to confirm. Deletion is permanent. If the location has child locations or holds collections, the dialog says so and you cannot click **Delete**. Delete the child locations, or move or delete empty collections first.
 
 If someone adds a child location or a collection after you opened the page, SampleDB refuses the delete. A message at the top right of the page gives the reason, and the tree reloads.
 

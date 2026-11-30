@@ -2,7 +2,14 @@ import { useState, useMemo, useCallback, useRef } from 'react'
 import { Tabs } from '@eppicenter/ui/react'
 import { Link, useSearchParams, useNavigate } from 'react-router-dom'
 import DataTable, { Column } from '../components/DataTable'
-import { filterCollections, type CollectionListItem, type CollectionTypeFilter } from '../lib/collections-browse'
+import EmptyCollectionDeleteDialog from '../components/EmptyCollectionDeleteDialog'
+import { useUser } from '../contexts/UserContext'
+import {
+  filterCollections,
+  getCollectionKindLabel,
+  type CollectionListItem,
+  type CollectionTypeFilter,
+} from '../lib/collections-browse'
 import { useAllCollections } from '../hooks/useCollections'
 import { useFocusSearchOnSlash } from '../hooks/useHotkey'
 import { AsyncPresentation, EmptyState, PageError, fromQuery, getQueryErrorMessage } from '../ui'
@@ -44,14 +51,19 @@ function getCollectionRowKey(row: CollectionListItem): string {
 
 export default function Collections() {
   const navigate = useNavigate()
+  const { canWrite } = useUser()
   const [searchParams, setSearchParams] = useSearchParams()
   const tabFromUrl = (searchParams.get('tab') as CollectionTypeFilter | null) ?? 'all'
+  const emptyOnly = searchParams.get('empty') === '1'
   const [page, setPage] = useState(1)
+  const [collectionToDelete, setCollectionToDelete] = useState<CollectionListItem | null>(null)
   const prevTabRef = useRef(tabFromUrl)
+  const prevEmptyRef = useRef(emptyOnly)
 
-  // Reset page when tab changes (e.g. back/forward or tab click); URL is source of truth
-  if (prevTabRef.current !== tabFromUrl) {
+  // Reset page when tab or empty-only filter changes (e.g. back/forward or toggle); URL is source of truth
+  if (prevTabRef.current !== tabFromUrl || prevEmptyRef.current !== emptyOnly) {
     prevTabRef.current = tabFromUrl
+    prevEmptyRef.current = emptyOnly
     setPage(1)
   }
 
@@ -64,6 +76,22 @@ export default function Collections() {
           next.delete('tab')
         } else {
           next.set('tab', tab)
+        }
+        return next
+      })
+    },
+    [setSearchParams]
+  )
+
+  const setEmptyOnly = useCallback(
+    (checked: boolean) => {
+      setPage(1)
+      setSearchParams((prev) => {
+        const next = new URLSearchParams(prev)
+        if (checked) {
+          next.set('empty', '1')
+        } else {
+          next.delete('empty')
         }
         return next
       })
@@ -86,9 +114,11 @@ export default function Collections() {
   useFocusSearchOnSlash(searchInputRef)
 
   const filteredCollections = useMemo(
-    () => filterCollections(collections, search, tabFromUrl),
-    [collections, search, tabFromUrl]
+    () => filterCollections(collections, search, tabFromUrl, { emptyOnly }),
+    [collections, search, tabFromUrl, emptyOnly]
   )
+  const totalPages = Math.max(1, Math.ceil(filteredCollections.length / PAGE_SIZE))
+  const effectivePage = Math.min(page, totalPages)
 
   const columns: Column<CollectionListItem>[] = [
     {
@@ -123,12 +153,36 @@ export default function Collections() {
       sortType: 'number',
       render: (value) => (typeof value === 'number' ? value : '—'),
     },
+    ...(canWrite
+      ? [
+          {
+            key: 'actions',
+            label: 'Actions',
+            render: (_: unknown, row: CollectionListItem) =>
+              row.itemCount === 0 ? (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    setCollectionToDelete(row)
+                  }}
+                  aria-label={`Delete ${getCollectionKindLabel(row.type)} ${row.name}`}
+                  className="px-2 py-1 text-xs rounded border text-app-danger-text border-app-trend-down/50 hover:bg-app-trend-down/10"
+                >
+                  Delete
+                </button>
+              ) : null,
+          } satisfies Column<CollectionListItem>,
+        ]
+      : []),
   ]
 
   const emptyMessage =
     search.trim() || tabFromUrl !== 'all'
       ? 'No collections match your search.'
-      : 'No collections in the system.'
+      : emptyOnly
+        ? 'No empty collections found.'
+        : 'No collections in the system.'
 
   return (
     <div className="subject-specimen-page">
@@ -150,33 +204,43 @@ export default function Collections() {
           />
 
           <div className="p-4">
-            <div className="mb-4">
-              <label htmlFor="collections-search" className="sr-only">
-                Search by name, barcode, or location
-              </label>
-              <div className="relative max-w-md">
-                <div
-                  className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none"
-                  style={{ color: 'rgb(var(--app-text-muted))' }}
-                >
-                  <svg className="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
-                  </svg>
+            <div className="mb-4 flex flex-wrap items-center gap-4">
+              <div className="flex-1 min-w-[16rem] max-w-md">
+                <label htmlFor="collections-search" className="sr-only">
+                  Search by name, barcode, or location
+                </label>
+                <div className="relative">
+                  <div
+                    className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none"
+                    style={{ color: 'rgb(var(--app-text-muted))' }}
+                  >
+                    <svg className="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+                    </svg>
+                  </div>
+                  <input
+                    id="collections-search"
+                    ref={searchInputRef}
+                    type="search"
+                    placeholder="Search by name, barcode, or location"
+                    className="block w-full pl-10 pr-3 py-2 border rounded-lg text-sm"
+                    style={{ borderColor: 'rgb(var(--app-border))' }}
+                    value={search}
+                    onChange={(e) => {
+                      setSearch(e.target.value)
+                      setPage(1)
+                    }}
+                  />
                 </div>
-                <input
-                  id="collections-search"
-                  ref={searchInputRef}
-                  type="search"
-                  placeholder="Search by name, barcode, or location"
-                  className="block w-full pl-10 pr-3 py-2 border rounded-lg text-sm"
-                  style={{ borderColor: 'rgb(var(--app-border))' }}
-                  value={search}
-                  onChange={(e) => {
-                    setSearch(e.target.value)
-                    setPage(1)
-                  }}
-                />
               </div>
+              <label className="inline-flex items-center gap-2 text-sm cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={emptyOnly}
+                  onChange={(e) => setEmptyOnly(e.target.checked)}
+                />
+                <span>Empty only</span>
+              </label>
             </div>
 
             <AsyncPresentation
@@ -210,7 +274,7 @@ export default function Collections() {
                 onRowClick={(row) => navigate(getCollectionDetailUrl(row))}
                 emptyMessage={emptyMessage}
                 pagination={{
-                  page,
+                  page: effectivePage,
                   pageSize: PAGE_SIZE,
                   onPageChange: setPage,
                   showPagination: true,
@@ -222,12 +286,27 @@ export default function Collections() {
 
         {listStatus === 'ready' && filteredCollections.length > 0 && (
           <p className="mt-2 text-sm subject-specimen-reveal subject-specimen-reveal-4" style={{ color: 'rgb(var(--app-text-muted))' }}>
-            Showing {Math.min((page - 1) * PAGE_SIZE + 1, filteredCollections.length)}–
-            {Math.min(page * PAGE_SIZE, filteredCollections.length)} of {filteredCollections.length} collections
+            Showing {Math.min((effectivePage - 1) * PAGE_SIZE + 1, filteredCollections.length)}–
+            {Math.min(effectivePage * PAGE_SIZE, filteredCollections.length)} of {filteredCollections.length} collections
             {filteredCollections.length < collections.length && ' (filtered)'}.
           </p>
         )}
       </div>
+      {collectionToDelete && (
+        <EmptyCollectionDeleteDialog
+          isOpen
+          onClose={() => setCollectionToDelete(null)}
+          collectionType={collectionToDelete.type}
+          id={collectionToDelete.id}
+          collectionName={collectionToDelete.name}
+          kindLabel={getCollectionKindLabel(collectionToDelete.type)}
+          onDeleted={() => {
+            setCollectionToDelete(null)
+            // Restore focus to the search box since the deleted row's button is gone.
+            requestAnimationFrame(() => searchInputRef.current?.focus())
+          }}
+        />
+      )}
     </div>
   )
 }

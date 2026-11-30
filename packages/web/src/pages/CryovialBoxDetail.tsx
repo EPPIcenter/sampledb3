@@ -17,9 +17,11 @@ import {
 import { useTableViewConfigurations } from '../hooks/useTableViewConfigurations'
 import { Link } from 'react-router-dom'
 import CollectionDeleteDialog from '../components/CollectionDeleteDialog'
+import EmptyCollectionDeleteDialog from '../components/EmptyCollectionDeleteDialog'
 import UnplacedContainersSection from '../components/UnplacedContainersSection'
 import { gridAxes } from '@sampledb/contract'
 import CollectionDeleteButton from '../components/CollectionDeleteButton'
+import { getCollectionKindLabel } from '../lib/collections-browse'
 import '../styles/storage.css'
 
 export default function CryovialBoxDetail() {
@@ -31,7 +33,7 @@ export default function CryovialBoxDetail() {
   const data = dataQuery.data ?? null
   const detailStatus = fromQuery(dataQuery)
   const [viewMode, setViewMode] = useState<'grid' | 'table'>('grid')
-  const [showDeleteCollection, setShowDeleteCollection] = useState(false)
+  const [deleteMode, setDeleteMode] = useState<'empty' | 'cascade' | null>(null)
   const {
     configurations: viewConfigurations,
     selectedConfigId,
@@ -172,6 +174,8 @@ export default function CryovialBoxDetail() {
   }
 
   const { box, positions, unplaced } = data
+  const isEmpty =
+    Object.values(positions).every((list) => list.length === 0) && unplaced.length === 0
 
   const breadcrumbItems = [
     { label: 'Locations', to: '/locations' },
@@ -192,7 +196,7 @@ export default function CryovialBoxDetail() {
           Cryovial Box {box.name}
         </h1>
           </div>
-          <CollectionDeleteButton onClick={() => setShowDeleteCollection(true)} />
+          <CollectionDeleteButton isEmpty={isEmpty} onClick={() => setDeleteMode(isEmpty ? 'empty' : 'cascade')} />
         </div>
         {box.barcode && (
           <p className="mt-1 text-sm font-mono" style={{ color: 'rgb(var(--app-text-muted))' }}>Barcode: {box.barcode}</p>
@@ -398,15 +402,28 @@ export default function CryovialBoxDetail() {
           className="mt-6"
         />
       </div>
-      <CollectionDeleteDialog
-        isOpen={showDeleteCollection}
-        onClose={() => setShowDeleteCollection(false)}
-        collectionType="cryovial_box"
-        id={parseInt(id || '0', 10)}
-        collectionName={String(box.name)}
-        kindLabel="Cryovial box"
-        onDeleted={() => navigate('/collections')}
-      />
+      {deleteMode === 'empty' && (
+        <EmptyCollectionDeleteDialog
+          isOpen
+          onClose={() => setDeleteMode(null)}
+          collectionType="cryovial_box"
+          id={parseInt(id || '0', 10)}
+          collectionName={String(box.name)}
+          kindLabel={getCollectionKindLabel('cryovial_box')}
+          onDeleted={() => navigate('/collections')}
+        />
+      )}
+      {deleteMode === 'cascade' && (
+        <CollectionDeleteDialog
+          isOpen
+          onClose={() => setDeleteMode(null)}
+          collectionType="cryovial_box"
+          id={parseInt(id || '0', 10)}
+          collectionName={String(box.name)}
+          kindLabel={getCollectionKindLabel('cryovial_box')}
+          onDeleted={() => navigate('/collections')}
+        />
+      )}
     </div>
   )
 }

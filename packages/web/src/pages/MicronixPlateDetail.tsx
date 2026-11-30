@@ -17,9 +17,11 @@ import {
 import { useTableViewConfigurations } from '../hooks/useTableViewConfigurations'
 import { Link } from 'react-router-dom'
 import CollectionDeleteDialog from '../components/CollectionDeleteDialog'
+import EmptyCollectionDeleteDialog from '../components/EmptyCollectionDeleteDialog'
 import UnplacedContainersSection from '../components/UnplacedContainersSection'
 import { gridAxes } from '@sampledb/contract'
 import CollectionDeleteButton from '../components/CollectionDeleteButton'
+import { getCollectionKindLabel } from '../lib/collections-browse'
 import '../styles/storage.css'
 
 export default function MicronixPlateDetail() {
@@ -31,7 +33,7 @@ export default function MicronixPlateDetail() {
   const data = dataQuery.data ?? null
   const detailStatus = fromQuery(dataQuery)
   const [viewMode, setViewMode] = useState<'grid' | 'table'>('grid')
-  const [showDeleteCollection, setShowDeleteCollection] = useState(false)
+  const [deleteMode, setDeleteMode] = useState<'empty' | 'cascade' | null>(null)
   const {
     configurations: viewConfigurations,
     selectedConfigId,
@@ -179,6 +181,7 @@ export default function MicronixPlateDetail() {
   }
 
   const { plate, wells, unplaced } = data
+  const isEmpty = Object.keys(wells).length === 0 && unplaced.length === 0
 
   const breadcrumbItems = [
     { label: 'Locations', to: '/locations' },
@@ -199,7 +202,7 @@ export default function MicronixPlateDetail() {
           Micronix Plate {plate.name}
         </h1>
           </div>
-          <CollectionDeleteButton onClick={() => setShowDeleteCollection(true)} />
+          <CollectionDeleteButton isEmpty={isEmpty} onClick={() => setDeleteMode(isEmpty ? 'empty' : 'cascade')} />
         </div>
         {plate.barcode && (
           <p className="mt-1 text-sm font-mono" style={{ color: 'rgb(var(--app-text-muted))' }}>Barcode: {plate.barcode}</p>
@@ -400,15 +403,28 @@ export default function MicronixPlateDetail() {
           className="mt-6"
         />
       </div>
-      <CollectionDeleteDialog
-        isOpen={showDeleteCollection}
-        onClose={() => setShowDeleteCollection(false)}
-        collectionType="micronix_plate"
-        id={parseInt(id || '0', 10)}
-        collectionName={String(plate.name)}
-        kindLabel="Micronix plate"
-        onDeleted={() => navigate('/collections')}
-      />
+      {deleteMode === 'empty' && (
+        <EmptyCollectionDeleteDialog
+          isOpen
+          onClose={() => setDeleteMode(null)}
+          collectionType="micronix_plate"
+          id={parseInt(id || '0', 10)}
+          collectionName={String(plate.name)}
+          kindLabel={getCollectionKindLabel('micronix_plate')}
+          onDeleted={() => navigate('/collections')}
+        />
+      )}
+      {deleteMode === 'cascade' && (
+        <CollectionDeleteDialog
+          isOpen
+          onClose={() => setDeleteMode(null)}
+          collectionType="micronix_plate"
+          id={parseInt(id || '0', 10)}
+          collectionName={String(plate.name)}
+          kindLabel={getCollectionKindLabel('micronix_plate')}
+          onDeleted={() => navigate('/collections')}
+        />
+      )}
     </div>
   )
 }

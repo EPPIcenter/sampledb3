@@ -70,7 +70,15 @@ Micronix plate and cryovial box pages include a grid of occupied and empty cells
 
 ## Delete a collection
 
-Only administrators can delete a collection. On a plate, cryovial box, box, or bag (not the sheet-only page), **Delete collection** removes:
+### Empty collections
+
+Members and administrators can delete an empty collection — a micronix plate or cryovial box with no tubes or wells (placed or unplaced), or a box or bag with no sheets. Viewers cannot delete collections.
+
+You can delete an empty collection from its detail page (**Delete collection…**) or directly from **Browse Data → Collections** (where an **Empty only** filter lists collections with zero items). Deleting an empty collection removes only the collection itself and cannot be undone.
+
+### Collections with contents (administrators only)
+
+Only administrators can delete a collection that still holds items. On a plate, cryovial box, box, or bag (not the sheet-only page), **Delete collection** removes:
 
 - The collection
 - Every container in it

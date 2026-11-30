@@ -118,4 +118,21 @@ describe('filterCollections', () => {
     const result = filterCollections(collections, '', 'all')
     expect(result.map((c) => c.name)).toEqual(['Zebra', 'Alpha', 'Middle'])
   })
+
+  it('filters to only empty collections when emptyOnly is true', () => {
+    const collections: CollectionListItem[] = [
+      mockCollection(1, 'Full Plate', 'micronix_plate', { itemCount: 12 }),
+      mockCollection(2, 'Empty Plate', 'micronix_plate', { itemCount: 0 }),
+      mockCollection(3, 'Empty Box', 'box', { itemCount: 0 }),
+      mockCollection(4, 'Full Box', 'box', { itemCount: 2 }),
+    ]
+    expect(filterCollections(collections, '', 'all', { emptyOnly: true }).map((c) => c.name)).toEqual([
+      'Empty Plate',
+      'Empty Box',
+    ])
+    expect(filterCollections(collections, '', 'box', { emptyOnly: true }).map((c) => c.name)).toEqual(['Empty Box'])
+    expect(filterCollections(collections, 'plate', 'all', { emptyOnly: true }).map((c) => c.name)).toEqual([
+      'Empty Plate',
+    ])
+  })
 })

@@ -1,4 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { Route, Routes } from 'react-router-dom'
+import { AxiosError, AxiosHeaders } from 'axios'
 import { render, screen, waitFor } from '../../__tests__/helpers/render'
 import userEvent from '@testing-library/user-event'
 import Collections from '../Collections'
@@ -50,6 +52,15 @@ vi.mock('../../lib/api/collections', async () => {
 })
 
 import { collectionsApi } from '../../lib/api/collections'
+import { authApi } from '../../lib/api/auth'
+
+type Role = 'admin' | 'member' | 'viewer'
+
+function signInAs(role: Role) {
+  vi.mocked(authApi.getCurrentUser).mockResolvedValue({
+    user: { id: 1, name: 'Test', email: 'test@test.com', role },
+  })
+}
 
 describe('Collections page', () => {
   beforeEach(() => {
@@ -201,5 +212,92 @@ describe('Collections page', () => {
     } finally {
       errorSpy.mockRestore()
     }
+  })
+
+  it('filters to empty collections when Empty only is checked or ?empty=1 is in the URL', async () => {
+    signInAs('member')
+    const user = userEvent.setup()
+    await render(<Collections />, { initialEntries: ['/collections'] })
+    await screen.findByRole('link', { name: 'Plate Alpha' })
+
+    await user.click(screen.getByRole('checkbox', { name: /Empty only/i }))
+
+    expect(screen.queryByRole('link', { name: 'Plate Alpha' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Cryo Box Beta' })).not.toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Generic Box Gamma' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Bag Delta' })).toBeInTheDocument()
+
+    // Direct URL entry with ?empty=1 starts filtered
+    await render(<Collections />, { initialEntries: ['/collections?empty=1'] })
+    const checkboxes = screen.getAllByRole('checkbox', { name: /Empty only/i })
+    expect(checkboxes[checkboxes.length - 1]).toBeChecked()
+  })
+
+  it('lets a member delete an empty collection from the table via click or Enter without navigating', async () => {
+    signInAs('member')
+    vi.mocked(collectionsApi.deleteEmpty).mockResolvedValue({
+      deleted: true,
+      collectionType: 'box',
+      id: 3,
+    })
+    const user = userEvent.setup()
+    await render(
+      <Routes>
+        <Route path="/collections" element={<Collections />} />
+        <Route path="/collections/boxes/:id" element={<h1>Box Detail Page</h1>} />
+      </Routes>,
+      { initialEntries: ['/collections'] },
+    )
+    await screen.findByRole('link', { name: 'Generic Box Gamma' })
+
+    expect(screen.queryByRole('button', { name: 'Delete Micronix plate Plate Alpha' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Delete Cryovial box Cryo Box Beta' })).not.toBeInTheDocument()
+    const deleteBoxButton = screen.getByRole('button', { name: 'Delete Box Generic Box Gamma' })
+    expect(screen.getByRole('button', { name: 'Delete Bag Bag Delta' })).toBeInTheDocument()
+
+    // Pressing Enter on the focused Delete button opens the dialog and does not navigate
+    deleteBoxButton.focus()
+    await user.keyboard('{Enter}')
+    expect(await screen.findByRole('heading', { name: 'Delete Box?' })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Box Detail Page' })).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Delete collection' }))
+    await waitFor(() => {
+      expect(collectionsApi.deleteEmpty).toHaveBeenCalledWith({ collectionType: 'box', id: 3 })
+    })
+    expect(screen.queryByRole('heading', { name: 'Box Detail Page' })).not.toBeInTheDocument()
+  })
+
+  it('shows the error and refreshes the list when deleting an empty collection from the table fails', async () => {
+    signInAs('admin')
+    vi.mocked(collectionsApi.listAllCollections).mockClear()
+    vi.mocked(collectionsApi.deleteEmpty).mockRejectedValue(
+      new AxiosError('Bad Request', '400', undefined, undefined, {
+        status: 400,
+        statusText: 'Bad Request',
+        headers: {},
+        config: { headers: new AxiosHeaders() },
+        data: { error: 'Cannot delete bag: it still contains sheets. Move or remove them first.' },
+      }),
+    )
+    const user = userEvent.setup()
+    await render(<Collections />, { initialEntries: ['/collections'] })
+    await screen.findByRole('link', { name: 'Bag Delta' })
+
+    await user.click(screen.getByRole('button', { name: 'Delete Bag Bag Delta' }))
+    await user.click(screen.getByRole('button', { name: 'Delete collection' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(/still contains sheets/i)
+    await waitFor(() => {
+      expect(collectionsApi.listAllCollections).toHaveBeenCalledTimes(2)
+    })
+  })
+
+  it('hides delete buttons from viewers', async () => {
+    signInAs('viewer')
+    await render(<Collections />, { initialEntries: ['/collections'] })
+    await screen.findByRole('link', { name: 'Generic Box Gamma' })
+
+    expect(screen.queryByRole('button', { name: /^Delete / })).not.toBeInTheDocument()
   })
 })

@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { AxiosError, AxiosHeaders } from 'axios'
 import { render, screen, waitFor, within } from '../../__tests__/helpers/render'
 import userEvent from '@testing-library/user-event'
 import MicronixPlateDetail from '../MicronixPlateDetail'
@@ -35,6 +36,9 @@ vi.mock('../../lib/api/collections', async () => {
   return createMockedDomainModule('collections', {
   collectionsApi: {
     getMicronixPlate: vi.fn(),
+    deleteEmpty: vi.fn(),
+    deletePreflight: vi.fn(),
+    deleteWithContents: vi.fn(),
   }
   })
 })
@@ -54,6 +58,7 @@ vi.mock('../../hooks/useTableViewConfigurations', () => ({
 }))
 
 import { collectionsApi } from '../../lib/api/collections'
+import { authApi } from '../../lib/api/auth'
 
 describe('MicronixPlateDetail', () => {
   beforeEach(() => {
@@ -242,5 +247,137 @@ describe('MicronixPlateDetail', () => {
       'title',
       'Created before SampleDB recorded creators'
     )
+  })
+
+  describe('empty collection delete by role', () => {
+    it('lets a member delete an empty micronix plate from the detail page', async () => {
+      vi.mocked(authApi.getCurrentUser).mockResolvedValue({
+        user: { id: 2, name: 'Member', email: 'member@test.com', role: 'member' },
+      })
+      vi.mocked(collectionsApi.getMicronixPlate).mockResolvedValue({
+        plate: mockPlate,
+        wells: {},
+        unplaced: [],
+      })
+      vi.mocked(collectionsApi.deleteEmpty).mockResolvedValue({
+        deleted: true,
+        collectionType: 'micronix_plate',
+        id: 1,
+      })
+      const user = userEvent.setup()
+
+      await render(<MicronixPlateDetail />)
+      await screen.findByText('Plate Layout')
+
+      await user.click(screen.getByRole('button', { name: /Delete collection/i }))
+      expect(await screen.findByRole('heading', { name: 'Delete Micronix plate?' })).toBeInTheDocument()
+
+      await user.click(screen.getByRole('button', { name: 'Delete collection' }))
+      await waitFor(() => {
+        expect(collectionsApi.deleteEmpty).toHaveBeenCalledWith({ collectionType: 'micronix_plate', id: 1 })
+      })
+    })
+
+    it('hides delete from a member when the plate holds placed or unplaced containers', async () => {
+      vi.mocked(authApi.getCurrentUser).mockResolvedValue({
+        user: { id: 2, name: 'Member', email: 'member@test.com', role: 'member' },
+      })
+      vi.mocked(collectionsApi.getMicronixPlate).mockResolvedValue({
+        plate: mockPlate,
+        wells: {},
+        unplaced: [
+          {
+            type: 'micronix_tube',
+            id: 102,
+            barcode: 'MTX-UNPLACED',
+            position: null,
+            container: { specimenId: 42, remainingQuantity: 1, tags: [] },
+          },
+        ],
+      })
+
+      await render(<MicronixPlateDetail />)
+      await screen.findByText('Plate Layout')
+
+      expect(screen.queryByRole('button', { name: /Delete collection/i })).not.toBeInTheDocument()
+    })
+
+    it('hides delete from a viewer even when the plate is empty', async () => {
+      vi.mocked(authApi.getCurrentUser).mockResolvedValue({
+        user: { id: 3, name: 'Viewer', email: 'viewer@test.com', role: 'viewer' },
+      })
+      vi.mocked(collectionsApi.getMicronixPlate).mockResolvedValue({
+        plate: mockPlate,
+        wells: {},
+        unplaced: [],
+      })
+
+      await render(<MicronixPlateDetail />)
+      await screen.findByText('Plate Layout')
+
+      expect(screen.queryByRole('button', { name: /Delete collection/i })).not.toBeInTheDocument()
+    })
+
+    it('refreshes the plate when a stale empty-delete is refused by the server', async () => {
+      vi.mocked(authApi.getCurrentUser).mockResolvedValue({
+        user: { id: 2, name: 'Member', email: 'member@test.com', role: 'member' },
+      })
+      vi.mocked(collectionsApi.getMicronixPlate)
+        .mockResolvedValueOnce({
+          plate: mockPlate,
+          wells: {},
+          unplaced: [],
+        })
+        .mockResolvedValueOnce({
+          plate: mockPlate,
+          wells: mockWells,
+          unplaced: [],
+        })
+      vi.mocked(collectionsApi.deleteEmpty).mockRejectedValue(
+        new AxiosError('Bad Request', '400', undefined, undefined, {
+          status: 400,
+          statusText: 'Bad Request',
+          headers: {},
+          config: { headers: new AxiosHeaders() },
+          data: { error: 'Cannot delete micronix plate: it still contains containers. Move or remove them first.' },
+        }),
+      )
+      const user = userEvent.setup()
+
+      await render(<MicronixPlateDetail />)
+      await screen.findByText('Plate Layout')
+
+      await user.click(screen.getByRole('button', { name: /Delete collection/i }))
+      await user.click(screen.getByRole('button', { name: 'Delete collection' }))
+
+      expect(await screen.findByRole('alert')).toHaveTextContent(/still contains containers/i)
+      // Stale dialog stays open until dismissed instead of swapping mid-dialog
+      expect(screen.getByRole('heading', { name: 'Delete Micronix plate?' })).toBeInTheDocument()
+
+      await user.click(screen.getByRole('button', { name: 'Cancel' }))
+      // Plate was refetched with the newly added tube, so the member no longer sees Delete
+      await waitFor(() => {
+        expect(screen.queryByRole('button', { name: /Delete collection/i })).not.toBeInTheDocument()
+      })
+    })
+
+    it('opens the cascade delete dialog for an admin on a non-empty plate', async () => {
+      vi.mocked(authApi.getCurrentUser).mockResolvedValue({
+        user: { id: 1, name: 'Admin', email: 'admin@test.com', role: 'admin' },
+      })
+      vi.mocked(collectionsApi.deletePreflight).mockResolvedValue({
+        canDelete: true,
+        blockers: [],
+        summary: { containerCount: 1, specimenCount: 1, emptySubjectCount: 0 },
+      })
+      const user = userEvent.setup()
+
+      await render(<MicronixPlateDetail />)
+      await screen.findByText('Plate Layout')
+
+      await user.click(screen.getByRole('button', { name: /Delete collection/i }))
+      expect(await screen.findByText('This removes:')).toBeInTheDocument()
+      expect(collectionsApi.deletePreflight).toHaveBeenCalledWith({ collectionType: 'micronix_plate', id: 1 })
+    })
   })
 })

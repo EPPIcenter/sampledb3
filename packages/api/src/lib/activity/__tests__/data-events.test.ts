@@ -469,9 +469,9 @@ describe('Activity events for data edits, deletes, reference data, and redaction
           collectionType: 'bag',
           emptyCollectionsDeleted: 1,
           collectionNames: ['BAG1'],
-          destructive: true,
         },
       })
+      expect((events[5]!.summary as Record<string, unknown>).destructive).toBeUndefined()
     })
 
     it('records collection.deleted_with_contents with exact counts, 500 descendant links, and targetsTruncated on cascade > 500', async () => {
@@ -1290,6 +1290,11 @@ describe('Activity events for data edits, deletes, reference data, and redaction
       for (const key of instrumentedBy172) {
         expect(exceptionKeys.has(key)).toBe(false)
       }
+    })
+
+    it('does not exempt DELETE /api/collections/:collectionType/:id', () => {
+      const exceptionKeys = new Set(ACTIVITY_GUARD_EXCEPTIONS.map((r) => `${r.method} ${r.path}`))
+      expect(exceptionKeys.has('DELETE /api/collections/:collectionType/:id')).toBe(false)
     })
   })
 })

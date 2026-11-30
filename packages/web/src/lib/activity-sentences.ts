@@ -393,6 +393,10 @@ export function formatActivitySentence(
     }
     case 'collection.deleted_empty': {
       const count = asNumber(summary.emptyCollectionsDeleted) ?? 1
+      if (count === 1 && targetLabel) {
+        const colType = formatCollectionType(asString(summary.collectionType))
+        return `Deleted empty ${colType} ${targetLabel}`
+      }
       return `Deleted ${plural(count, 'empty Collection')}`
     }
 

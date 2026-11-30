@@ -19,6 +19,8 @@ The search box placeholder is **Search by name, barcode, or location**. It filte
 
 Search is case-insensitive. You do not need to press Enter. Clear the search box to see all collections again.
 
+Check **Empty only** next to the search box to show only collections with zero items (no tubes, wells, or sheets). The filter is reflected in the URL (`?empty=1`).
+
 ## Type tabs
 
 Use the tabs below the page title to restrict the list by collection type:
@@ -40,6 +42,7 @@ The table shows:
 - **Barcode.** If present.
 - **Location.** Full path of the collection's location.
 - **Items.** Number of items (tubes, wells, or sheets) in the collection.
+- **Actions** (members and administrators). Empty collections (`0` items) show a **Delete** button to permanently remove the empty collection after confirmation.
 
 You can also click anywhere on a row to open that collection’s detail page. Sorting is available on the Name, Type, and Items columns.
 

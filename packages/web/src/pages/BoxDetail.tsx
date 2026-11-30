@@ -16,7 +16,9 @@ import {
 import { useTableViewConfigurations } from '../hooks/useTableViewConfigurations'
 import { useCollectionSheets } from '../hooks/useCollectionSheets'
 import CollectionDeleteDialog from '../components/CollectionDeleteDialog'
+import EmptyCollectionDeleteDialog from '../components/EmptyCollectionDeleteDialog'
 import CollectionDeleteButton from '../components/CollectionDeleteButton'
+import { getCollectionKindLabel } from '../lib/collections-browse'
 import '../styles/storage.css'
 
 export default function BoxDetail() {
@@ -27,7 +29,7 @@ export default function BoxDetail() {
   const data = dataQuery.data ?? null
   const detailStatus = fromQuery(dataQuery)
   const [viewMode, setViewMode] = useState<'sheets' | 'table'>('sheets')
-  const [showDeleteCollection, setShowDeleteCollection] = useState(false)
+  const [deleteMode, setDeleteMode] = useState<'empty' | 'cascade' | null>(null)
   const {
     configurations: viewConfigurations,
     selectedConfigId,
@@ -139,7 +141,10 @@ export default function BoxDetail() {
           Box {box.name}
         </h1>
           </div>
-          <CollectionDeleteButton onClick={() => setShowDeleteCollection(true)} />
+          <CollectionDeleteButton
+            isEmpty={sheets.length === 0}
+            onClick={() => setDeleteMode(sheets.length === 0 ? 'empty' : 'cascade')}
+          />
         </div>
         {box.locationPath && (
           <p className="mt-1 text-xs font-mono" style={{ color: 'rgb(var(--app-text-muted))' }}>{box.locationPath}</p>
@@ -320,15 +325,28 @@ export default function BoxDetail() {
         className="mt-6"
       />
       </div>
-      <CollectionDeleteDialog
-        isOpen={showDeleteCollection}
-        onClose={() => setShowDeleteCollection(false)}
-        collectionType="box"
-        id={parseInt(id || '0', 10)}
-        collectionName={String(box.name)}
-        kindLabel="Box"
-        onDeleted={() => navigate('/collections')}
-      />
+      {deleteMode === 'empty' && (
+        <EmptyCollectionDeleteDialog
+          isOpen
+          onClose={() => setDeleteMode(null)}
+          collectionType="box"
+          id={parseInt(id || '0', 10)}
+          collectionName={String(box.name)}
+          kindLabel={getCollectionKindLabel('box')}
+          onDeleted={() => navigate('/collections')}
+        />
+      )}
+      {deleteMode === 'cascade' && (
+        <CollectionDeleteDialog
+          isOpen
+          onClose={() => setDeleteMode(null)}
+          collectionType="box"
+          id={parseInt(id || '0', 10)}
+          collectionName={String(box.name)}
+          kindLabel={getCollectionKindLabel('box')}
+          onDeleted={() => navigate('/collections')}
+        />
+      )}
     </div>
   )
 }
