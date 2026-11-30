@@ -20,75 +20,54 @@ function readThemeTokens(theme: Theme, names: readonly string[]): string[] | nul
   }
 }
 
-/** App chart palette tokens (--app-chart-1 … --app-chart-8); each theme sets its own values. */
-const CHART_TOKEN_NAMES = [
-  '--app-chart-1',
-  '--app-chart-2',
-  '--app-chart-3',
-  '--app-chart-4',
-  '--app-chart-5',
-  '--app-chart-6',
-  '--app-chart-7',
-  '--app-chart-8',
-] as const
-
-function parseTokenRgb(value: string): string {
+function parseTokenRgb(value: string, fallback: string): string {
   const parts = value.trim().split(/\s+/)
-  if (parts.length !== 3) return 'rgb(100, 116, 139)'
-  const r = Math.max(0, Math.min(255, parseInt(parts[0] ?? '0', 10) || 0))
-  const g = Math.max(0, Math.min(255, parseInt(parts[1] ?? '0', 10) || 0))
-  const b = Math.max(0, Math.min(255, parseInt(parts[2] ?? '0', 10) || 0))
+  if (parts.length !== 3) return fallback
+  const [r, g, b] = parts.map((part) => Math.max(0, Math.min(255, parseInt(part, 10) || 0)))
   return `rgb(${r}, ${g}, ${b})`
 }
 
-export function getAppChartColors(theme: Theme): string[] {
-  const tokens = readThemeTokens(theme, CHART_TOKEN_NAMES)
-  if (!tokens) {
-    return [
-      'rgb(20, 184, 166)',
-      'rgb(13, 148, 136)',
-      'rgb(45, 212, 191)',
-      'rgb(94, 234, 212)',
-      'rgb(100, 116, 139)',
-      'rgb(148, 163, 184)',
-      'rgb(203, 213, 225)',
-      'rgb(71, 85, 105)',
-    ]
-  }
-  return CHART_TOKEN_NAMES.map((_, i) => {
-    const value = tokens[i]
-    return value ? parseTokenRgb(value) : 'rgb(100, 116, 139)'
-  })
-}
-
-/** The six @eppicenter/ui category hues (--app-category-1 … 6), for series that sort without ranking. */
-const CATEGORY_TOKEN_NAMES = [
-  '--app-category-1',
-  '--app-category-2',
-  '--app-category-3',
-  '--app-category-4',
-  '--app-category-5',
-  '--app-category-6',
+/** The @eppicenter/ui chart series tokens, in their fixed order, then the grey for "Other". */
+const SERIES_TOKEN_NAMES = [
+  '--app-series-1',
+  '--app-series-2',
+  '--app-series-3',
+  '--app-series-4',
+  '--app-series-5',
+  '--app-series-6',
+  '--app-series-7',
+  '--app-series-8',
+  '--app-series-other',
 ] as const
 
+/** The light theme's values, for rendering outside a browser. */
+const SERIES_FALLBACK = [
+  'rgb(37, 125, 224)',
+  'rgb(244, 114, 48)',
+  'rgb(0, 184, 148)',
+  'rgb(242, 166, 0)',
+  'rgb(238, 127, 172)',
+  'rgb(0, 138, 23)',
+  'rgb(106, 76, 226)',
+  'rgb(236, 70, 71)',
+  'rgb(192, 196, 204)',
+]
+
+export interface AppSeriesColors {
+  /** The eight series colours, checked by the toolkit for colour-blind readers in every theme. */
+  series: string[]
+  /** The grey for the entry that gathers everything past the eighth series. */
+  other: string
+}
+
 /**
- * Category hues as rgb() strings for categorical series (pie slices, one colour per specimen type).
- * Resolved values rather than var() references, so a canvas can use them too. A seventh series
- * repeats the first hue.
+ * The toolkit's chart series colours for `theme`, as rgb() strings rather than var() references,
+ * so a canvas can draw with them too. Pick a colour with seriesIndexes() (lib/chart-series), never by rank.
  */
-export function getAppCategoryColors(theme: Theme): string[] {
-  const tokens = readThemeTokens(theme, CATEGORY_TOKEN_NAMES)
-  if (!tokens) {
-    return [
-      'rgb(139, 92, 246)',
-      'rgb(16, 185, 129)',
-      'rgb(245, 158, 11)',
-      'rgb(236, 72, 153)',
-      'rgb(6, 182, 212)',
-      'rgb(100, 116, 139)',
-    ]
-  }
-  return tokens.map((value) => (value ? parseTokenRgb(value) : 'rgb(100, 116, 139)'))
+export function getAppSeriesColors(theme: Theme): AppSeriesColors {
+  const tokens = readThemeTokens(theme, SERIES_TOKEN_NAMES)
+  const colors = SERIES_FALLBACK.map((fallback, i) => (tokens?.[i] ? parseTokenRgb(tokens[i], fallback) : fallback))
+  return { series: colors.slice(0, 8), other: colors[8] }
 }
 
 const TOOLTIP_TOKEN_NAMES = {
@@ -102,23 +81,25 @@ export interface AppTooltipStyles {
   labelStyle: CSSProperties
 }
 
-const AXIS_TOKEN_NAMES = { text: '--app-text', border: '--app-border' } as const
+const AXIS_TOKEN_NAMES = ['--app-text', '--app-border', '--app-card'] as const
 
 export interface AppAxisColors {
   text: string
   border: string
+  /** The card behind the chart, for the ring that separates overlapping marks. */
+  card: string
 }
 
-/** Theme-aware colors for chart axes, grid lines, and labels (e.g. StudyTimeline). */
+/** Theme-aware colors for chart axes, grid lines, labels and mark outlines (e.g. StudyTimeline). */
 export function getAppAxisColors(theme: Theme): AppAxisColors {
-  const tokens = readThemeTokens(theme, [AXIS_TOKEN_NAMES.text, AXIS_TOKEN_NAMES.border])
-  if (!tokens) {
-    return { text: 'rgb(30, 41, 59)', border: 'rgb(226, 232, 240)' }
-  }
-  const [text, border] = tokens
+  const tokens = readThemeTokens(theme, AXIS_TOKEN_NAMES)
+  const fallback = { text: 'rgb(30, 41, 59)', border: 'rgb(226, 232, 240)', card: 'rgb(255, 255, 255)' }
+  if (!tokens) return fallback
+  const [text, border, card] = tokens
   return {
-    text: text ? parseTokenRgb(text) : 'rgb(30, 41, 59)',
-    border: border ? parseTokenRgb(border) : 'rgb(226, 232, 240)',
+    text: text ? parseTokenRgb(text, fallback.text) : fallback.text,
+    border: border ? parseTokenRgb(border, fallback.border) : fallback.border,
+    card: card ? parseTokenRgb(card, fallback.card) : fallback.card,
   }
 }
 

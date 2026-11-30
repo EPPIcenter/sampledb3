@@ -5,6 +5,8 @@ import type { StatisticsData } from '../lib/api/statistics'
 import StatisticsFilter, { type StatisticsFilters } from '../components/StatisticsFilter'
 import StatCard from '../components/StatCard'
 import StatChart from '../components/StatChart'
+import { CONTAINER_TYPES } from '../lib/container-types'
+import { SOURCE_TYPE_ORDER, seriesIndexes } from '../lib/chart-series'
 import { SkeletonCard } from '../ui'
 import { useStatistics } from '../hooks/useStatistics'
 import { PageError, fromQuery, getQueryErrorMessage } from '../ui'
@@ -141,9 +143,11 @@ export default function Statistics() {
   // Transform data for charts
   const sourceTypeChartData = useMemo(() => {
     if (!data) return []
+    const indexes = seriesIndexes(Object.keys(data.specimens.bySourceType), SOURCE_TYPE_ORDER)
     return Object.entries(data.specimens.bySourceType).map(([name, value]) => ({
       name: name.charAt(0).toUpperCase() + name.slice(1).replace('_', ' '),
       value,
+      seriesIndex: indexes.get(name),
     }))
   }, [data])
 
@@ -165,9 +169,14 @@ export default function Statistics() {
 
   const containerTypeChartData = useMemo(() => {
     if (!data) return []
+    const indexes = seriesIndexes(
+      Object.keys(data.containers.byType),
+      CONTAINER_TYPES.map((t) => t.value),
+    )
     return Object.entries(data.containers.byType).map(([name, value]) => ({
       name: name.replace('_', ' ').replace(/\b\w/g, l => l.toUpperCase()),
       value,
+      seriesIndex: indexes.get(name),
     }))
   }, [data])
 
@@ -289,17 +298,21 @@ export default function Statistics() {
   const locationChartData = useMemo(() => {
     if (!data) return []
     return data.storage.byLocation.slice(0, 10).map(({ location, count }) => ({
-      name: location.length > 30 ? location.substring(0, 30) + '...' : location,
+      // StatChart shortens long names on the axis; the tooltip shows them whole.
+      name: location,
       value: count,
-      fullName: location,
     }))
   }, [data])
 
   const byRootLocationChartData = useMemo(() => {
     if (!data) return []
-    return Object.entries(data.storage.byRootLocation).map(([name, value]) => ({
+    // Root Locations have no fixed list here; alphabetical order keeps each one's colour while the set holds.
+    const names = Object.keys(data.storage.byRootLocation).sort((a, b) => a.localeCompare(b))
+    const indexes = seriesIndexes(names, names)
+    return names.map((name) => ({
       name,
-      value,
+      value: data.storage.byRootLocation[name],
+      seriesIndex: indexes.get(name),
     }))
   }, [data])
 
@@ -547,6 +560,7 @@ export default function Statistics() {
                 type="bar"
                 data={collectionTimelineData}
                 title="Collection Timeline"
+                orientation="vertical"
                 xKey="name"
                 yKey="value"
                 cardClassName="statistics-card p-6"
@@ -578,6 +592,7 @@ export default function Statistics() {
                 type="bar"
                 data={creationTimelineData}
                 title="Creation Timeline"
+                orientation="vertical"
                 xKey="name"
                 yKey="value"
                 cardClassName="statistics-card p-6"

@@ -1,22 +1,54 @@
 import { useMemo, useCallback, useEffect, useRef, useState } from 'react'
 // @ts-ignore - d3 modules don't have perfect types
-import { scaleLinear } from 'd3-scale'
+import { scaleLinear, scaleTime } from 'd3-scale'
 // @ts-ignore
 import { axisBottom, axisLeft } from 'd3-axis'
 // @ts-ignore
 import { select } from 'd3-selection'
-// @ts-ignore
-import { timeFormat } from 'd3-time-format'
 import { useNavigate } from 'react-router-dom'
 import type { StudyTimelineData } from '../lib/api/studies';
 import { useDateFilter } from '../contexts/DateFilterContext'
 import { useTheme } from '../contexts/ThemeContext'
-import { getAppAxisColors, getAppCategoryColors } from '../lib/chart-colors'
+import { SCATTER_SERIES_COUNT, SERIES_COLOR_COUNT } from '@eppicenter/ui/react'
+import { getAppAxisColors, getAppSeriesColors } from '../lib/chart-colors'
+import { specimenTypeOrder } from '../lib/chart-series'
+import { MARKER_SHAPES, markerSvgPath, traceMarker, type MarkerShape } from '../lib/chart-markers'
 import DateFilterControls from './DateFilterControls'
 import { formatDate, parseDisplayDate } from '../lib/date-utils'
 
 interface StudyTimelineProps {
   data: StudyTimelineData
+}
+
+/** Key of the series that gathers the specimen types past the eighth series colour. */
+const OTHER_SERIES_KEY = '__other__'
+/** Marker radius in CSS pixels: an 8 px mark. */
+const MARKER_RADIUS = 4
+
+/** How one specimen type is drawn: its series (shared by the types folded into Other), colour and shape. */
+interface SpecimenTypeStyle {
+  seriesKey: string
+  order: number
+  color: string
+  shape: MarkerShape
+}
+
+interface TimelineSeries {
+  key: string
+  label: string
+  /** The specimen types drawn in this series: one, or several for Other. */
+  typeNames: string[]
+  color: string
+  shape: MarkerShape
+  points: ScatterDataPoint[]
+}
+
+function MarkerSwatch({ shape, color }: { shape: MarkerShape; color: string }) {
+  return (
+    <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true" className="flex-shrink-0">
+      <path d={markerSvgPath(shape, 7, 7, 4.5)} fill={color} />
+    </svg>
+  )
 }
 
 interface ScatterDataPoint {
@@ -42,16 +74,28 @@ export default function StudyTimeline({ data }: StudyTimelineProps) {
     y: number
   } | null>(null)
 
-  // Create color mapping for specimen types
-  // One category hue per specimen type, resolved for the canvas
-  const categoryColors = useMemo(() => getAppCategoryColors(theme), [theme])
-  const specimenTypeColorMap = useMemo(() => {
-    const map = new Map<string, string>()
-    data.specimenTypes.forEach((type, index) => {
-      map.set(type.name, categoryColors[index % categoryColors.length])
+  /** The specimen type whose points the reader picked in the legend, drawn on top of the dimmed rest. */
+  const [highlightedSeries, setHighlightedSeries] = useState<string | null>(null)
+
+  // Each specimen type keeps one look, from its place in the Study's list, whatever the date range.
+  // Colour alone keeps only the first three apart in a scatter plot, so past three each type also
+  // takes a shape. Past the eighth colour, the remaining types share the grey Other series.
+  const seriesColors = useMemo(() => getAppSeriesColors(theme), [theme])
+  const specimenTypeStyles = useMemo(() => {
+    const order = specimenTypeOrder(data.specimenTypes)
+    const withShapes = order.length > SCATTER_SERIES_COUNT
+    const map = new Map<string, SpecimenTypeStyle>()
+    order.forEach((name, index) => {
+      const folded = index >= SERIES_COLOR_COUNT
+      map.set(name, {
+        seriesKey: folded ? OTHER_SERIES_KEY : name,
+        order: folded ? SERIES_COLOR_COUNT : index,
+        color: folded ? seriesColors.other : seriesColors.series[index],
+        shape: withShapes && !folded ? MARKER_SHAPES[index] : 'circle',
+      })
     })
     return map
-  }, [data.specimenTypes, categoryColors])
+  }, [data.specimenTypes, seriesColors])
 
   // Pre-calculate timestamp boundaries once
   const timestampBounds = useMemo(() => {
@@ -101,29 +145,44 @@ export default function StudyTimeline({ data }: StudyTimelineProps) {
       y: indexMap.get(point.subjectId) ?? 0,
     }))
 
-    // Group by specimen type
-    const seriesMap = new Map<string, ScatterDataPoint[]>()
+    // Group by series: one per specimen type, with the types past the eighth colour together in Other
+    const otherStyle: SpecimenTypeStyle = {
+      seriesKey: OTHER_SERIES_KEY,
+      order: SERIES_COLOR_COUNT,
+      color: seriesColors.other,
+      shape: 'circle',
+    }
+    const seriesMap = new Map<string, TimelineSeries & { order: number }>()
     remappedPoints.forEach((point) => {
       const typeName = point.specimenTypeName
-      if (!seriesMap.has(typeName)) {
-        seriesMap.set(typeName, [])
+      const style = specimenTypeStyles.get(typeName) ?? otherStyle
+      let entry = seriesMap.get(style.seriesKey)
+      if (!entry) {
+        entry = { key: style.seriesKey, label: typeName, typeNames: [], color: style.color, shape: style.shape, points: [], order: style.order }
+        seriesMap.set(style.seriesKey, entry)
       }
-      seriesMap.get(typeName)!.push(point)
+      if (!entry.typeNames.includes(typeName)) entry.typeNames.push(typeName)
+      entry.points.push(point)
     })
 
-    const series = Array.from(seriesMap.entries()).map(([typeName, points]) => ({
-      name: typeName,
-      points,
-      color: specimenTypeColorMap.get(typeName) || categoryColors[categoryColors.length - 1],
-    }))
+    const series: TimelineSeries[] = Array.from(seriesMap.values())
+      .sort((a, b) => a.order - b.order)
+      .map(({ order: _order, ...entry }) =>
+        entry.key === OTHER_SERIES_KEY
+          ? { ...entry, label: `Other (${entry.typeNames.length} ${entry.typeNames.length === 1 ? 'type' : 'types'})` }
+          : entry,
+      )
 
-    // Calculate date range from all points
-    const range = remappedPoints.length > 0
-      ? {
-          min: Math.min(...remappedPoints.map((p) => p.x)),
-          max: Math.max(...remappedPoints.map((p) => p.x)),
-      }
-    : null
+    // Calculate date range from all points. Specimens all on one day get a day either side, so the
+    // axis has a span to draw and the hit-test a non-zero radius.
+    const DAY_MS = 24 * 60 * 60 * 1000
+    const minX = remappedPoints.length > 0 ? Math.min(...remappedPoints.map((p) => p.x)) : 0
+    const maxX = remappedPoints.length > 0 ? Math.max(...remappedPoints.map((p) => p.x)) : 0
+    const range = remappedPoints.length === 0
+      ? null
+      : minX === maxX
+        ? { min: minX - DAY_MS, max: maxX + DAY_MS }
+        : { min: minX, max: maxX }
 
     // Prepare Y-axis labels
     const labels = filtered.map((s) => s.name)
@@ -135,7 +194,7 @@ export default function StudyTimeline({ data }: StudyTimelineProps) {
       yAxisLabels: labels,
       seriesData: series,
     }
-  }, [data.subjects, timestampBounds, specimenTypeColorMap, categoryColors])
+  }, [data.subjects, timestampBounds, specimenTypeStyles, seriesColors])
 
   // Get max date from original data for the date input
   const maxAvailableDate = useMemo(() => {
@@ -198,9 +257,10 @@ export default function StudyTimeline({ data }: StudyTimelineProps) {
 
     const axisColors = getAppAxisColors(theme)
 
-    // Create scales
-    const xScale = scaleLinear()
-      .domain([dateRange.min, dateRange.max])
+    // Create scales. A time scale puts the ticks on calendar boundaries and labels each at its own
+    // grain (year, month or day), so a one-year Study does not read "2024" at every tick.
+    const xScale = scaleTime()
+      .domain([new Date(dateRange.min), new Date(dateRange.max)])
       .range([0, width])
 
     const yScale = scaleLinear()
@@ -214,7 +274,7 @@ export default function StudyTimeline({ data }: StudyTimelineProps) {
     
     // Vertical grid lines
     const xTicks = xScale.ticks(10)
-    xTicks.forEach((tick: number) => {
+    xTicks.forEach((tick: Date) => {
       const x = xScale(tick)
       ctx.beginPath()
       ctx.moveTo(x, 0)
@@ -234,18 +294,23 @@ export default function StudyTimeline({ data }: StudyTimelineProps) {
 
     ctx.setLineDash([])
 
-    // Draw points
-    seriesData.forEach(series => {
+    // Draw points, each outlined in the card colour so overlapping marks stay apart. A highlighted
+    // series is drawn last, over the others dimmed.
+    const highlighted = seriesData.find((series) => series.key === highlightedSeries)
+    const drawOrder = highlighted ? [...seriesData.filter((series) => series !== highlighted), highlighted] : seriesData
+    ctx.strokeStyle = axisColors.card
+    ctx.lineWidth = 1
+    drawOrder.forEach(series => {
+      ctx.globalAlpha = highlighted && series !== highlighted ? 0.15 : 1
       ctx.fillStyle = series.color
       ctx.beginPath()
       series.points.forEach(point => {
-        const x = xScale(point.x)
-        const y = yScale(point.y)
-        ctx.moveTo(x, y)
-        ctx.arc(x, y, 3, 0, 2 * Math.PI)
+        traceMarker(ctx, series.shape, xScale(point.x), yScale(point.y), MARKER_RADIUS)
       })
       ctx.fill()
+      ctx.stroke()
     })
+    ctx.globalAlpha = 1
 
     ctx.restore()
 
@@ -269,12 +334,11 @@ export default function StudyTimeline({ data }: StudyTimelineProps) {
     axisSvg.attr('width', canvas.width / axisDpr).attr('height', canvas.height / axisDpr)
 
       // X-axis
+      // The canvas draws the gridlines beneath the marks; the axes draw only short ticks, so no
+      // line crosses a mark.
       const xAxis = axisBottom(xScale)
-        .tickFormat((d: any) => {
-          const date = new Date(d as number)
-          return timeFormat('%Y')(date)
-        })
-        .tickSize(-height)
+        .ticks(10)
+        .tickSize(4)
         .tickSizeOuter(0)
 
     const xAxisG = axisSvg.append('g')
@@ -306,7 +370,7 @@ export default function StudyTimeline({ data }: StudyTimelineProps) {
       const yAxis = axisLeft(yScale)
         .tickValues(filteredSubjects.map((_, i) => i))
         .tickFormat((_d: any, i: number) => yAxisLabels[i] || '')
-        .tickSize(-width)
+        .tickSize(4)
         .tickSizeOuter(0)
 
     const yAxisG = axisSvg.append('g')
@@ -330,15 +394,13 @@ export default function StudyTimeline({ data }: StudyTimelineProps) {
       .style('font-size', '14px')
       .style('text-anchor', 'middle')
       .text('Subject')
-  }, [theme, allPoints, dateRange, filteredSubjects, yAxisLabels, seriesData])
+  }, [theme, allPoints, dateRange, filteredSubjects, yAxisLabels, seriesData, highlightedSeries])
 
-  // Handle mouse move for tooltip
-  const handleMouseMove = useCallback((event: MouseEvent) => {
+  // The specimen under the pointer, or null. A highlighted type's marks are drawn over the dimmed
+  // ones, so where marks overlap the highlighted one is picked.
+  const findPointAt = useCallback((event: MouseEvent): ScatterDataPoint | null => {
     const canvas = canvasRef.current
-    if (!canvas || !dateRange || allPoints.length === 0) {
-      setTooltip(null)
-      return
-    }
+    if (!canvas || !dateRange || allPoints.length === 0) return null
 
     const rect = canvas.getBoundingClientRect()
     const mouseX = event.clientX - rect.left
@@ -351,11 +413,9 @@ export default function StudyTimeline({ data }: StudyTimelineProps) {
     const width = canvasWidth - margin.left - margin.right
     const height = canvasHeight - margin.top - margin.bottom
 
-    // Check if mouse is within chart area
     if (mouseX < margin.left || mouseX > canvasWidth - margin.right ||
         mouseY < margin.top || mouseY > canvasHeight - margin.bottom) {
-      setTooltip(null)
-      return
+      return null
     }
 
     // Transform to data coordinates
@@ -369,115 +429,48 @@ export default function StudyTimeline({ data }: StudyTimelineProps) {
     const dataX = xScale.invert(mouseX - margin.left)
     const dataY = yScale.invert(mouseY - margin.top)
 
-    // Find nearest point using spatial index
     const hitRadiusX = ((dateRange.max - dateRange.min) / width) * 10
     const hitRadiusY = ((filteredSubjects.length) / height) * 10
 
     let nearestPoint: ScatterDataPoint | null = null
-    let minDistance = Infinity
+    let bestScore = Infinity
 
     // Search nearby cells in spatial index
     const cellX = Math.floor(dataX / 1000000000)
     const cellY = Math.floor(dataY)
-    
+
     for (let dx = -1; dx <= 1; dx++) {
       for (let dy = -1; dy <= 1; dy++) {
-        const key = `${cellX + dx},${cellY + dy}`
-        const points = spatialIndex.get(key) || []
-        
+        const points = spatialIndex.get(`${cellX + dx},${cellY + dy}`) || []
         points.forEach((point: ScatterDataPoint) => {
-          const distX = point.x - dataX
-          const distY = point.y - dataY
           const normalizedDist = Math.sqrt(
-            (distX / hitRadiusX) ** 2 + (distY / hitRadiusY) ** 2
+            ((point.x - dataX) / hitRadiusX) ** 2 + ((point.y - dataY) / hitRadiusY) ** 2
           )
-          
-          if (normalizedDist < minDistance && normalizedDist < 1) {
-            minDistance = normalizedDist
+          if (normalizedDist >= 1) return
+          const seriesKey = specimenTypeStyles.get(point.specimenTypeName)?.seriesKey ?? OTHER_SERIES_KEY
+          const dimmed = highlightedSeries !== null && seriesKey !== highlightedSeries
+          const score = normalizedDist + (dimmed ? 1 : 0)
+          if (score < bestScore) {
+            bestScore = score
             nearestPoint = point
           }
         })
       }
     }
+    return nearestPoint
+  }, [allPoints.length, dateRange, filteredSubjects, spatialIndex, specimenTypeStyles, highlightedSeries])
 
-    // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- nearestPoint may be null
-    if (nearestPoint) {
-      setTooltip({
-        point: nearestPoint,
-        x: event.clientX,
-        y: event.clientY,
-      })
-    } else {
-      setTooltip(null)
-    }
-  }, [allPoints, dateRange, filteredSubjects, spatialIndex])
+  // Handle mouse move for tooltip
+  const handleMouseMove = useCallback((event: MouseEvent) => {
+    const point = findPointAt(event)
+    setTooltip(point ? { point, x: event.clientX, y: event.clientY } : null)
+  }, [findPointAt])
 
   // Handle click
   const handleClick = useCallback((event: MouseEvent) => {
-    const canvas = canvasRef.current
-    if (!canvas || !dateRange || allPoints.length === 0) return
-
-    const rect = canvas.getBoundingClientRect()
-    const mouseX = event.clientX - rect.left
-    const mouseY = event.clientY - rect.top
-
-    const dpr = window.devicePixelRatio || 1
-    const margin = { top: 10, right: 20, bottom: 140, left: 120 } // Increased bottom margin for legend
-    const canvasWidth = canvas.width / dpr
-    const canvasHeight = canvas.height / dpr
-    const width = canvasWidth - margin.left - margin.right
-    const height = canvasHeight - margin.top - margin.bottom
-
-    if (mouseX < margin.left || mouseX > canvasWidth - margin.right ||
-        mouseY < margin.top || mouseY > canvasHeight - margin.bottom) {
-      return
-    }
-
-    const xScale = scaleLinear()
-      .domain([dateRange.min, dateRange.max])
-      .range([0, width])
-    const yScale = scaleLinear()
-      .domain([-0.5, Math.max(0, filteredSubjects.length - 0.5)])
-      .range([height, 0])
-
-    const dataX = xScale.invert(mouseX - margin.left)
-    const dataY = yScale.invert(mouseY - margin.top)
-
-    const hitRadiusX = ((dateRange.max - dateRange.min) / width) * 10
-    const hitRadiusY = ((filteredSubjects.length) / height) * 10
-
-    let nearestPoint: ScatterDataPoint | null = null
-    let minDistance = Infinity
-
-    const cellX = Math.floor(dataX / 1000000000)
-    const cellY = Math.floor(dataY)
-    
-    for (let dx = -1; dx <= 1; dx++) {
-      for (let dy = -1; dy <= 1; dy++) {
-        const key = `${cellX + dx},${cellY + dy}`
-        const points = spatialIndex.get(key) || []
-        
-        points.forEach((point: ScatterDataPoint) => {
-          const distX = point.x - dataX
-          const distY = point.y - dataY
-          const normalizedDist = Math.sqrt(
-            (distX / hitRadiusX) ** 2 + (distY / hitRadiusY) ** 2
-          )
-          
-          if (normalizedDist < minDistance && normalizedDist < 1) {
-            minDistance = normalizedDist
-            nearestPoint = point
-          }
-        })
-      }
-    }
-
-    // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- nearestPoint may be null
-    if (nearestPoint) {
-      const point = nearestPoint as ScatterDataPoint
-      navigate(`/specimens/${point.specimenId}`)
-    }
-  }, [allPoints.length, dateRange, filteredSubjects, spatialIndex, navigate])
+    const point = findPointAt(event)
+    if (point) navigate(`/specimens/${point.specimenId}`)
+  }, [findPointAt, navigate])
 
   // Set up canvas and event listeners
   useEffect(() => {
@@ -506,14 +499,15 @@ export default function StudyTimeline({ data }: StudyTimelineProps) {
     const resizeObserver = new ResizeObserver(updateCanvasSize)
     resizeObserver.observe(container)
     
+    const handleMouseLeave = () => setTooltip(null)
     canvas.addEventListener('mousemove', handleMouseMove)
-    canvas.addEventListener('mouseleave', () => setTooltip(null))
+    canvas.addEventListener('mouseleave', handleMouseLeave)
     canvas.addEventListener('click', handleClick)
 
     return () => {
       resizeObserver.disconnect()
       canvas.removeEventListener('mousemove', handleMouseMove)
-      canvas.removeEventListener('mouseleave', () => setTooltip(null))
+      canvas.removeEventListener('mouseleave', handleMouseLeave)
       canvas.removeEventListener('click', handleClick)
       // Clean up SVG overlay
       select(container).select('svg.axis-overlay').remove()
@@ -572,7 +566,7 @@ export default function StudyTimeline({ data }: StudyTimelineProps) {
       <div className="mb-4">
         <h3 className="text-lg font-semibold text-app-text">Collection Timeline</h3>
         <p className="text-sm text-app-text-muted mt-1">
-          Each dot represents a specimen. Click to view details.
+          Each mark is a specimen; click one to view it. Pick a specimen type in the legend to highlight it.
         </p>
       </div>
 
@@ -596,27 +590,32 @@ export default function StudyTimeline({ data }: StudyTimelineProps) {
             cursor: 'pointer',
           }}
         />
-        {/* Legend */}
-        <div 
-          className="absolute flex flex-wrap gap-4 justify-center"
-          style={{ 
-            pointerEvents: 'none',
+        {/* Legend: picking a specimen type highlights its points */}
+        <div
+          role="group"
+          aria-label="Highlight a specimen type"
+          className="absolute flex flex-wrap gap-x-3 gap-y-1 justify-center"
+          style={{
+            // Spans the plot area, inside the canvas's left and right margins
             bottom: '10px',
-            left: '50%',
-            transform: 'translateX(-50%)',
-            width: 'calc(100% - 140px)', // Account for left/right margins
-            marginLeft: '120px',
-            marginRight: '20px',
+            left: '120px',
+            right: '20px',
           }}
         >
           {seriesData.map(series => (
-            <div key={series.name} className="flex items-center gap-2">
-              <div 
-                className="w-3 h-3 rounded-full"
-                style={{ backgroundColor: series.color }}
-              />
-              <span className="text-xs text-app-text-muted">{series.name}</span>
-            </div>
+            <button
+              key={series.key}
+              type="button"
+              aria-pressed={highlightedSeries === series.key}
+              title={series.key === OTHER_SERIES_KEY ? series.typeNames.join(', ') : undefined}
+              onClick={() => setHighlightedSeries((current) => (current === series.key ? null : series.key))}
+              className={`flex items-center gap-1.5 rounded px-1.5 py-0.5 text-xs hover:bg-app-surface focus:outline-none focus-visible:ring-2 focus-visible:ring-app-accent ${
+                highlightedSeries === series.key ? 'bg-app-accent-muted text-app-accent-on-tint' : 'text-app-text-muted'
+              }`}
+            >
+              <MarkerSwatch shape={series.shape} color={series.color} />
+              <span>{series.label}</span>
+            </button>
           ))}
         </div>
         {/* Tooltip */}

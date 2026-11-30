@@ -34,7 +34,7 @@ Values are stored as space-separated RGB (for example `248 250 252`) so you can 
 - **Status words** (errors, success messages, warnings): `--app-danger-text`, `--app-success-text`, `--app-warning-text`. The fills `--app-trend-down`, `--app-trend-up` and `--app-standard` are for dots, tints and borders.
 - **Status pill:** the text token on its fill at 10 % (12 % for warning), with a 30 % border, for example `bg-app-trend-up/10 text-app-success-text border border-app-trend-up/30`.
 - **Warning banner:** `bg-app-standard-muted text-app-warning-text border-app-standard/30`.
-- **Categories** (entity types, collection types, strains, chart series that do not rank): the toolkit's six category hues. Take a kind's hue from `src/lib/category-tones.ts`, so a Specimen or a Cryovial Box has the same colour on every page. A label is a toolkit `Pill` with that tone. An icon tile is `tone-tint` and words alone are `tone-text`, each with `toneClassName(tone)` from `@eppicenter/ui/react`.
+- **Categories** (entity types, collection types, strains): the toolkit's six category hues, for labels, tiles and swatches. Not for chart marks; see Charts below. Take a kind's hue from `src/lib/category-tones.ts`, so a Specimen or a Cryovial Box has the same colour on every page. A label is a toolkit `Pill` with that tone. An icon tile is `tone-tint` and words alone are `tone-text`, each with `toneClassName(tone)` from `@eppicenter/ui/react`.
 - **No raw Tailwind palette colours or hex values** (`bg-purple-100`, `text-gray-500`, `#3b82f6`): they ignore the theme and skip the toolkit's contrast checks. Use a token, a tone or a category hue instead.
 
 ## Tailwind utilities
@@ -58,4 +58,7 @@ The app supports eight themes. Each theme uses the same token names; values come
 
 - Theme selector: the theme control in the bottom-right floating cluster, or **Application Settings → Appearance**.
 - Persistence: a blocking script in `index.html` sets `document.documentElement.dataset.theme` from `localStorage` before first paint.
-- Charts: `getAppCategoryColors()` for categorical series, such as pie slices or one colour per specimen type, and `--app-chart-1` through `--app-chart-8` for the rest. See `packages/web/src/lib/chart-colors.ts`.
+- Charts: the toolkit's series colours (`--app-series-1` to `--app-series-8`, `--app-series-other`) for marks that tell things apart, such as pie slices or one colour per specimen type, and `--app-chart-1` through `--app-chart-8` for ordered values. `getAppSeriesColors()` in `src/lib/chart-colors.ts` resolves them for the current theme.
+  - A thing keeps its colour across charts and filters: give StatChart data a `seriesIndex` from `seriesIndexes()` in `src/lib/chart-series.ts`, against a fixed list such as the source types or the Study's specimen types.
+  - Never a ninth colour: past eight series the rest share the grey Other. StatChart draws a pie with more than six slices as a bar chart.
+  - A scatter plot keeps only three colours apart in every pair, so past three series each also takes a marker shape (`src/lib/chart-markers.ts`), as the Study's Collection Timeline does.
