@@ -4,6 +4,7 @@ import { getCompositionKey } from '../lib/composition-key'
 import EntityBreadcrumbs from '../components/EntityBreadcrumbs'
 import { useUser } from '../contexts/UserContext'
 import { getContainerTypeIcon } from '../lib/icons'
+import { getStrainFillClass } from '../lib/category-tones'
 import { useControlDefinitionsList } from '../hooks/useControls'
 import { DetailPageSkeleton, PageError, fromQuery, getQueryErrorMessage } from '../ui'
 import '../styles/blood-controls.css'
@@ -113,11 +114,10 @@ export default function CompositionDetail() {
               <div className="flex h-3 bg-app-surface rounded-full overflow-hidden">
                 {strains.map((s, idx) => {
                   const pct = s.percentage ?? 0
-                  const colors = ['bg-teal-500', 'bg-emerald-500', 'bg-amber-500', 'bg-purple-500', 'bg-rose-500', 'bg-cyan-500']
                   return (
                     <div
                       key={s.id}
-                      className={colors[idx % colors.length]}
+                      className={getStrainFillClass(idx)}
                       style={{ width: `${pct}%` }}
                       title={`${s.name}: ${pct}%`}
                     />

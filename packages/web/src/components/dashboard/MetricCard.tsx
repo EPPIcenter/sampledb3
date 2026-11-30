@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom'
+import { toneClassName, type Tone } from '@eppicenter/ui/react'
 import { Button } from '../../ui'
 
 interface MetricCardProps {
@@ -19,18 +20,11 @@ interface MetricCardProps {
     /** Says what the trend compares; read by screen readers and shown on hover. */
     description?: string
   }
-  color?: 'blue' | 'green' | 'purple' | 'orange' | 'indigo'
+  /** The icon tile's tone: the entity type's category hue (see lib/category-tones). Defaults to neutral. */
+  tone?: Tone
   onClick?: () => void
   /** Optional 1–5 for stagger reveal animation */
   index?: number
-}
-
-const colorClasses = {
-  blue: 'bg-app-accent-muted text-app-accent-on-tint',
-  green: 'bg-emerald-50 text-emerald-600',
-  purple: 'bg-violet-50 text-violet-600',
-  orange: 'bg-amber-50 text-amber-600',
-  indigo: 'bg-indigo-50 text-indigo-600',
 }
 
 function MetricIcon({ title, colorClass }: { title: string; colorClass: string }) {
@@ -117,11 +111,11 @@ export default function MetricCard({
   onRetry,
   linkTo,
   trend,
-  color = 'blue',
+  tone = 'neutral',
   onClick,
   index,
 }: MetricCardProps) {
-  const colorClass = colorClasses[color]
+  const colorClass = `tone-tint ${toneClassName(tone)}`
   const formattedValue = typeof value === 'number' ? value.toLocaleString() : (value ?? '')
   const revealClass = index != null && index >= 1 && index <= 8 ? `dashboard-reveal dashboard-reveal-${index}` : ''
   const header = (

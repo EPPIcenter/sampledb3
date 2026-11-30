@@ -1,4 +1,6 @@
 import { Link } from 'react-router-dom'
+import { Pill } from '@eppicenter/ui/react'
+import { getCollectionTypeTone } from '../lib/category-tones'
 import { getCollectionTypeIcon, getCollectionTypeName } from '../lib/icons'
 import { formatDate, formatDateWithRelativeTime } from '../lib/date-utils'
 
@@ -12,13 +14,6 @@ interface ContentCardProps {
   detailUrl: string
 }
 
-const COLLECTION_TYPE_COLORS: Record<string, string> = {
-  micronix_plate: 'bg-app-accent-muted text-app-accent-on-tint border-app-accent/50',
-  cryovial_box: 'bg-purple-50 text-purple-700 border-purple-200',
-  box: 'bg-app-trend-up/10 text-app-success-text border-app-trend-up/30',
-  bag: 'bg-app-standard-muted text-app-warning-text border-app-standard/30',
-}
-
 export default function ContentCard({
   id,
   name,
@@ -30,7 +25,6 @@ export default function ContentCard({
 }: ContentCardProps) {
   const icon = getCollectionTypeIcon(collectionType)
   const typeName = getCollectionTypeName(collectionType)
-  const badgeColor = COLLECTION_TYPE_COLORS[collectionType] || 'bg-app-surface text-app-text-muted border-app-border'
 
   return (
     <Link
@@ -41,9 +35,7 @@ export default function ContentCard({
       <div className="flex items-center justify-between mb-3">
         <div className="flex items-center gap-2">
           <div className="text-app-text-muted">{icon}</div>
-          <span className={`text-xs font-medium px-2 py-0.5 rounded border ${badgeColor}`}>
-            {typeName}
-          </span>
+          <Pill tone={getCollectionTypeTone(collectionType)}>{typeName}</Pill>
         </div>
       </div>
 

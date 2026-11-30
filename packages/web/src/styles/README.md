@@ -34,6 +34,8 @@ Values are stored as space-separated RGB (for example `248 250 252`) so you can 
 - **Status words** (errors, success messages, warnings): `--app-danger-text`, `--app-success-text`, `--app-warning-text`. The fills `--app-trend-down`, `--app-trend-up` and `--app-standard` are for dots, tints and borders.
 - **Status pill:** the text token on its fill at 10 % (12 % for warning), with a 30 % border, for example `bg-app-trend-up/10 text-app-success-text border border-app-trend-up/30`.
 - **Warning banner:** `bg-app-standard-muted text-app-warning-text border-app-standard/30`.
+- **Categories** (entity types, collection types, strains, chart series that do not rank): the toolkit's six category hues. Take a kind's hue from `src/lib/category-tones.ts`, so a Specimen or a Cryovial Box has the same colour on every page. A label is a toolkit `Pill` with that tone. An icon tile is `tone-tint` and words alone are `tone-text`, each with `toneClassName(tone)` from `@eppicenter/ui/react`.
+- **No raw Tailwind palette colours or hex values** (`bg-purple-100`, `text-gray-500`, `#3b82f6`): they ignore the theme and skip the toolkit's contrast checks. Use a token, a tone or a category hue instead.
 
 ## Tailwind utilities
 
@@ -56,4 +58,4 @@ The app supports eight themes. Each theme uses the same token names; values come
 
 - Theme selector: the theme control in the bottom-right floating cluster, or **Application Settings → Appearance**.
 - Persistence: a blocking script in `index.html` sets `document.documentElement.dataset.theme` from `localStorage` before first paint.
-- Charts: `--app-chart-1` through `--app-chart-8`. See `packages/web/src/lib/chart-colors.ts`.
+- Charts: `getAppCategoryColors()` for categorical series, such as pie slices or one colour per specimen type, and `--app-chart-1` through `--app-chart-8` for the rest. See `packages/web/src/lib/chart-colors.ts`.

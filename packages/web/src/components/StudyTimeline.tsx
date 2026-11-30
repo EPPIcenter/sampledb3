@@ -11,29 +11,13 @@ import { useNavigate } from 'react-router-dom'
 import type { StudyTimelineData } from '../lib/api/studies';
 import { useDateFilter } from '../contexts/DateFilterContext'
 import { useTheme } from '../contexts/ThemeContext'
-import { getAppAxisColors } from '../lib/chart-colors'
+import { getAppAxisColors, getAppCategoryColors } from '../lib/chart-colors'
 import DateFilterControls from './DateFilterControls'
 import { formatDate, parseDisplayDate } from '../lib/date-utils'
 
 interface StudyTimelineProps {
   data: StudyTimelineData
 }
-
-// Color palette for specimen types
-const SPECIMEN_TYPE_COLORS = [
-  '#3b82f6', // blue
-  '#10b981', // green
-  '#f59e0b', // amber
-  '#ef4444', // red
-  '#8b5cf6', // purple
-  '#ec4899', // pink
-  '#06b6d4', // cyan
-  '#84cc16', // lime
-  '#f97316', // orange
-  '#6366f1', // indigo
-  '#14b8a6', // teal
-  '#a855f7', // violet
-]
 
 interface ScatterDataPoint {
   x: number // timestamp
@@ -59,13 +43,15 @@ export default function StudyTimeline({ data }: StudyTimelineProps) {
   } | null>(null)
 
   // Create color mapping for specimen types
+  // One category hue per specimen type, resolved for the canvas
+  const categoryColors = useMemo(() => getAppCategoryColors(theme), [theme])
   const specimenTypeColorMap = useMemo(() => {
     const map = new Map<string, string>()
     data.specimenTypes.forEach((type, index) => {
-      map.set(type.name, SPECIMEN_TYPE_COLORS[index % SPECIMEN_TYPE_COLORS.length])
+      map.set(type.name, categoryColors[index % categoryColors.length])
     })
     return map
-  }, [data.specimenTypes])
+  }, [data.specimenTypes, categoryColors])
 
   // Pre-calculate timestamp boundaries once
   const timestampBounds = useMemo(() => {
@@ -128,7 +114,7 @@ export default function StudyTimeline({ data }: StudyTimelineProps) {
     const series = Array.from(seriesMap.entries()).map(([typeName, points]) => ({
       name: typeName,
       points,
-      color: specimenTypeColorMap.get(typeName) || '#6b7280',
+      color: specimenTypeColorMap.get(typeName) || categoryColors[categoryColors.length - 1],
     }))
 
     // Calculate date range from all points
@@ -149,7 +135,7 @@ export default function StudyTimeline({ data }: StudyTimelineProps) {
       yAxisLabels: labels,
       seriesData: series,
     }
-  }, [data.subjects, timestampBounds, specimenTypeColorMap])
+  }, [data.subjects, timestampBounds, specimenTypeColorMap, categoryColors])
 
   // Get max date from original data for the date input
   const maxAvailableDate = useMemo(() => {

@@ -12,4 +12,15 @@
   .dashboard-stat-value {
     font-variant-numeric: tabular-nums;
   }
+
+  /* An icon tile or swatch in a tone's tint: pair with an .app-tone-* class (toneClassName). */
+  .tone-tint {
+    background: var(--app-tone-bg);
+    color: rgb(var(--app-tone-text));
+  }
+
+  /* Words in a tone's text colour: pair with an .app-tone-* class (toneClassName). */
+  .tone-text {
+    color: rgb(var(--app-tone-text));
+  }
 }

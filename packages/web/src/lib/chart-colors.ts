@@ -61,6 +61,36 @@ export function getAppChartColors(theme: Theme): string[] {
   })
 }
 
+/** The six @eppicenter/ui category hues (--app-category-1 … 6), for series that sort without ranking. */
+const CATEGORY_TOKEN_NAMES = [
+  '--app-category-1',
+  '--app-category-2',
+  '--app-category-3',
+  '--app-category-4',
+  '--app-category-5',
+  '--app-category-6',
+] as const
+
+/**
+ * Category hues as rgb() strings for categorical series (pie slices, one colour per specimen type).
+ * Resolved values rather than var() references, so a canvas can use them too. A seventh series
+ * repeats the first hue.
+ */
+export function getAppCategoryColors(theme: Theme): string[] {
+  const tokens = readThemeTokens(theme, CATEGORY_TOKEN_NAMES)
+  if (!tokens) {
+    return [
+      'rgb(139, 92, 246)',
+      'rgb(16, 185, 129)',
+      'rgb(245, 158, 11)',
+      'rgb(236, 72, 153)',
+      'rgb(6, 182, 212)',
+      'rgb(100, 116, 139)',
+    ]
+  }
+  return tokens.map((value) => (value ? parseTokenRgb(value) : 'rgb(100, 116, 139)'))
+}
+
 const TOOLTIP_TOKEN_NAMES = {
   card: '--app-card',
   text: '--app-text',

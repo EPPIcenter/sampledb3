@@ -10,14 +10,7 @@ import { Button, PageError, SectionMessage, getQueryErrorMessage } from '../../u
 import { Modal } from '../../ui'
 import ControlDefinitionForm from '../forms/ControlDefinitionForm'
 import { localToday } from '../../lib/date-utils'
-
-const STRAIN_BAR_COLORS = [
-  'rgb(var(--app-accent))',
-  'rgb(100 116 139)',   /* slate */
-  'rgb(245 158 11)',    /* amber */
-  'rgb(190 18 60)',     /* blood-controls-badge */
-  'rgb(6 182 212)',     /* cyan */
-]
+import { getStrainFillClass } from '../../lib/category-tones'
 
 interface BatchInfoStepProps {
   batchInfo: BatchInfo
@@ -546,10 +539,8 @@ export default function BatchInfoStep({
                               return (
                                 <div
                                   key={s.id}
-                                  style={{
-                                    width: `${pct}%`,
-                                    backgroundColor: STRAIN_BAR_COLORS[idx % STRAIN_BAR_COLORS.length],
-                                  }}
+                                  className={getStrainFillClass(idx)}
+                                  style={{ width: `${pct}%` }}
                                   title={`${s.name}: ${pct}%`}
                                 />
                               )

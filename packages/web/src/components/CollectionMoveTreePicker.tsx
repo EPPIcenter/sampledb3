@@ -1,5 +1,7 @@
  
 import { useState, useMemo, useCallback, memo } from 'react'
+import { Pill } from '@eppicenter/ui/react'
+import { getCollectionTypeTone } from '../lib/category-tones'
 import type { Location } from '../lib/api/types';
 import { getRootLocations, getLocationChildren, getLocationLabel, buildLocationChildrenMap, locationParentId } from '../lib/location-tree'
 import type { CollectionType } from '../pages/CollectionMove'
@@ -192,21 +194,6 @@ export default function CollectionMoveTreePicker({
     }
   }, [])
 
-  const getCollectionTypeBadgeColor = useCallback((type: string) => {
-    switch (type) {
-      case 'micronix_plate':
-        return 'bg-app-accent-muted text-app-accent-on-tint'
-      case 'cryovial_box':
-        return 'bg-app-trend-up/10 text-app-success-text'
-      case 'box':
-        return 'bg-purple-100 text-purple-800'
-      case 'bag':
-        return 'bg-app-standard/12 text-app-warning-text'
-      default:
-        return 'bg-app-surface text-app-text-muted'
-    }
-  }, [])
-
   // Handle select all at location
   const handleSelectAllAtLocation = useCallback((locationId: number) => {
     if (!onSelectAllAtLocation) return
@@ -323,13 +310,7 @@ export default function CollectionMoveTreePicker({
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center gap-2 mb-1">
                     <span className="font-medium dashboard-stat-value">{col.name}</span>
-                    <span
-                      className={`text-xs px-1.5 py-0.5 rounded font-medium ${getCollectionTypeBadgeColor(
-                        col.type
-                      )}`}
-                    >
-                      {getCollectionTypeLabel(col.type)}
-                    </span>
+                    <Pill tone={getCollectionTypeTone(col.type)}>{getCollectionTypeLabel(col.type)}</Pill>
                   </div>
                   <div className="flex items-center gap-3 text-xs dashboard-stat-muted">
                     <span>{col.itemCount} item{col.itemCount !== 1 ? 's' : ''}</span>
@@ -363,7 +344,6 @@ export default function CollectionMoveTreePicker({
     handleSelectAllAtLocation,
     onSelectAllAtLocation,
     onToggle,
-    getCollectionTypeBadgeColor,
     getCollectionTypeLabel,
   ])
 

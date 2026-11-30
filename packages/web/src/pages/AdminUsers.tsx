@@ -1,5 +1,6 @@
 import { useRef, useState, useMemo } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
+import { Pill, type Tone } from '@eppicenter/ui/react'
 import { adminApi } from '../lib/api/admin'
 import type { User, UserSession } from '../lib/api/auth'
 import { adminKeys, useAdminUsers } from '../hooks/useAdmin'
@@ -14,6 +15,8 @@ import { Modal, PageError, SectionMessage, fromQuery, getQueryErrorMessage } fro
 import '../styles/admin.css'
 import { EMPTY_LIST } from '../lib/empty-list'
 import { formatDateTime, parseDisplayDate } from '../lib/date-utils'
+
+const ROLE_TONES: Record<User['role'], Tone> = { admin: 'category-1', member: 'category-5', viewer: 'neutral' }
 
 interface CreateUserData {
   email: string
@@ -435,17 +438,7 @@ export default function AdminUsers() {
                     {user.email}
                   </td>
                   <td className="px-6 py-4 whitespace-nowrap">
-                    <span
-                      className={`px-2 py-1 text-xs font-medium rounded ${
-                        user.role === 'admin'
-                          ? 'bg-purple-100 text-purple-800'
-                          : user.role === 'member'
-                          ? 'bg-app-accent-muted text-app-accent-on-tint'
-                          : 'bg-app-surface text-app-text'
-                      }`}
-                    >
-                      {user.role}
-                    </span>
+                    <Pill tone={ROLE_TONES[user.role]}>{user.role}</Pill>
                   </td>
                   <td className="px-6 py-4 whitespace-nowrap">
                     {user.approvedAt ? (
@@ -501,7 +494,7 @@ export default function AdminUsers() {
                           </button>
                           <button
                             onClick={() => openEditModal(user)}
-                            className="text-indigo-600 hover:text-indigo-900"
+                            className="text-app-accent hover:text-app-accent-hover"
                             title="Edit user"
                           >
                             <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">

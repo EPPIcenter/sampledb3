@@ -139,7 +139,7 @@ function renderEventCardContent(event: ActivityEventWire) {
   return (
     <div className="flex items-start gap-3">
       <div
-        className={`activity-category-icon flex-shrink-0 p-1.5 rounded-lg ${toneClassName(getActivityCategoryTone(event.category))}`}
+        className={`tone-tint flex-shrink-0 p-1.5 rounded-lg ${toneClassName(getActivityCategoryTone(event.category))}`}
       >
         {getCategoryIcon(event.category)}
       </div>

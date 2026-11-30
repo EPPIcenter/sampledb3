@@ -268,7 +268,7 @@ export default function CryovialBoxDetail() {
                 <span className="font-semibold" style={{ color: 'rgb(var(--app-text))' }}>Legend:</span>
                 {legend.tags.map((name) => (
                   <span key={`tag-${name}`} className="inline-flex items-center gap-1">
-                    <span className="inline-block w-2 h-2 rounded-full bg-gray-400" />
+                    <span className="inline-block w-2 h-2 rounded-full bg-app-text-muted" />
                     <span>{name}</span>
                   </span>
                 ))}

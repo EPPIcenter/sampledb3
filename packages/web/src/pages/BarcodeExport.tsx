@@ -1,5 +1,6 @@
 import { useState, useCallback } from 'react'
 import { Link } from 'react-router-dom'
+import { Pill } from '@eppicenter/ui/react'
 import { exportApi } from '../lib/api/export';
 import { useExportConfigurations } from '../hooks/useExportWorkflow'
 import { PageError } from '../ui'
@@ -254,17 +255,17 @@ export default function BarcodeExport() {
                           {config.name}
                         </span>
                         {config.isDefault && (
-                          <span className="px-1.5 py-0.5 text-[10px] font-medium rounded flex-shrink-0" style={{ background: 'rgb(var(--app-accent-muted))', color: 'rgb(var(--app-accent-hover))' }} aria-label="Default configuration">
+                          <Pill tone="info" className="flex-shrink-0" aria-label="Default configuration">
                             Default
-                          </span>
+                          </Pill>
                         )}
-                        <span className={`px-1.5 py-0.5 text-[10px] font-medium rounded flex-shrink-0 ${
-                          config.source === 'personal'
-                            ? 'bg-purple-100 text-purple-700'
-                            : 'bg-app-surface text-app-text'
-                        }`} aria-label={config.source === 'personal' ? 'Personal configuration' : 'Shared configuration'}>
+                        <Pill
+                          tone={config.source === 'personal' ? 'category-1' : 'neutral'}
+                          className="flex-shrink-0"
+                          aria-label={config.source === 'personal' ? 'Personal configuration' : 'Shared configuration'}
+                        >
                           {config.source === 'personal' ? 'Personal' : 'Shared'}
-                        </span>
+                        </Pill>
                         <span className="text-xs text-app-text-muted flex-shrink-0" aria-label={`${config.columns.length} columns`}>
                           {config.columns.length} cols
                         </span>

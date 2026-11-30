@@ -727,7 +727,7 @@ export default function ScannerConfigurationsManager({
               type="button"
               onClick={editingIndex !== null ? handleUpdate : handleAdd}
               disabled={saving}
-              className="px-4 py-2 text-sm font-medium text-app-on-accent bg-app-accent rounded-lg hover:bg-app-accent-hover disabled:bg-gray-400 disabled:cursor-not-allowed"
+              className="px-4 py-2 text-sm font-medium text-app-on-accent bg-app-accent rounded-lg hover:bg-app-accent-hover disabled:opacity-50 disabled:cursor-not-allowed"
             >
               {saving ? 'Saving...' : editingIndex !== null ? 'Update' : activeTab === 'personal' ? 'Create' : 'Add'}
             </button>

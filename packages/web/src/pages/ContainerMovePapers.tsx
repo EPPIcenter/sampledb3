@@ -499,7 +499,7 @@ export default function ContainerMovePapers() {
                       </div>
 
                       {/* Destination Collection */}
-                      <div className="border-l-4 border-purple-500 pl-4">
+                      <div className="border-l-4 border-app-category-1 pl-4">
                         <h3 className="text-sm font-semibold text-app-text-muted uppercase tracking-wide mb-2">
                           Destination Collection
                         </h3>

@@ -39,7 +39,7 @@ function statusClass(s: WellStatus): string {
     case 'missing_in_scan':
       return 'bg-app-standard/12 text-app-warning-text border-app-standard/30'
     case 'extra_in_scan':
-      return 'bg-sky-100 text-sky-800 border-sky-200'
+      return 'bg-app-info/10 text-app-info-text border-app-info/30'
     case 'unplaced_in_scan':
       return 'bg-app-surface text-app-text border-app-border'
     default:

@@ -1,6 +1,6 @@
 import { useMemo } from 'react'
 import { BarChart, Bar, PieChart, Pie, Cell, LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from 'recharts'
-import { getAppTooltipStyles } from '../lib/chart-colors'
+import { getAppCategoryColors, getAppTooltipStyles } from '../lib/chart-colors'
 import { useTheme } from '../contexts/ThemeContext'
 
 interface ChartData {
@@ -24,17 +24,6 @@ interface StatChartProps {
   cardClassName?: string
 }
 
-const DEFAULT_COLORS = [
-  '#3b82f6', // blue
-  '#10b981', // green
-  '#f59e0b', // amber
-  '#ef4444', // red
-  '#8b5cf6', // purple
-  '#ec4899', // pink
-  '#06b6d4', // cyan
-  '#84cc16', // lime
-]
-
 export default function StatChart({
   type,
   data,
@@ -43,13 +32,15 @@ export default function StatChart({
   xKey = 'name',
   yKey = 'value',
   dateKey,
-  colors = DEFAULT_COLORS,
+  colors: colorsProp,
   labelThreshold = 5,
   showPercentageList = false,
   cardClassName = 'bg-app-card rounded-lg shadow p-6',
 }: StatChartProps) {
   const { theme } = useTheme()
   const tooltipStyles = useMemo(() => getAppTooltipStyles(theme), [theme])
+  const defaultColors = useMemo(() => getAppCategoryColors(theme), [theme])
+  const colors = colorsProp ?? defaultColors
 
   // Calculate total for percentage calculations
   const total = data.reduce((sum, entry) => sum + (entry[dataKey] as number), 0)
@@ -189,7 +180,7 @@ export default function StatChart({
             labelLine={false}
             label={false}
             outerRadius={100}
-            fill="#8884d8"
+            fill={colors[0]}
             dataKey={dataKey}
           >
             {data.map((entry, index) => (

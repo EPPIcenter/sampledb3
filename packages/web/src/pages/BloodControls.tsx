@@ -9,6 +9,7 @@ import { useUser } from '../contexts/UserContext'
 import { useBloodControlsOverview } from '../hooks/useControls'
 import { useFocusSearchOnSlash } from '../hooks/useHotkey'
 import { getContainerTypeIcon } from '../lib/icons'
+import { getStrainFillClass } from '../lib/category-tones'
 import { getCompositionKey } from '../lib/composition-key'
 import { DetailPageSkeleton, PageError, fromQuery, getQueryErrorMessage } from '../ui'
 import '../styles/blood-controls.css'
@@ -161,18 +162,10 @@ export default function BloodControls() {
             <div className="flex h-2 bg-app-surface rounded-full overflow-hidden">
               {row.strains.map((s: any, idx: number) => {
                 const percentage = s.percentage || 0
-                const colors = [
-                  'bg-teal-500',
-                  'bg-emerald-500',
-                  'bg-amber-500',
-                  'bg-purple-500',
-                  'bg-rose-500',
-                  'bg-cyan-500',
-                ]
                 return (
                   <div
                     key={s.id || idx}
-                    className={colors[idx % colors.length]}
+                    className={getStrainFillClass(idx)}
                     style={{ width: `${percentage}%` }}
                     title={`${s.name}: ${percentage}%`}
                   />
@@ -262,8 +255,7 @@ export default function BloodControls() {
             <div className="flex h-2 bg-app-surface rounded-full overflow-hidden">
               {row.strains.map((s, idx) => {
                 const pct = s.percentage ?? 0
-                const colors = ['bg-teal-500', 'bg-emerald-500', 'bg-amber-500', 'bg-purple-500', 'bg-rose-500', 'bg-cyan-500']
-                return <div key={s.id} className={colors[idx % colors.length]} style={{ width: `${pct}%` }} title={`${s.name}: ${pct}%`} />
+                return <div key={s.id} className={getStrainFillClass(idx)} style={{ width: `${pct}%` }} title={`${s.name}: ${pct}%`} />
               })}
             </div>
             <div className="flex flex-wrap gap-1.5">
@@ -379,18 +371,10 @@ export default function BloodControls() {
             <div className="flex h-2 bg-app-surface rounded-full overflow-hidden">
               {row.strains.map((s: any, idx: number) => {
                 const percentage = s.percentage || 0
-                const colors = [
-                  'bg-teal-500',
-                  'bg-emerald-500',
-                  'bg-amber-500',
-                  'bg-purple-500',
-                  'bg-rose-500',
-                  'bg-cyan-500',
-                ]
                 return (
                   <div
                     key={s.id || idx}
-                    className={colors[idx % colors.length]}
+                    className={getStrainFillClass(idx)}
                     style={{ width: `${percentage}%` }}
                     title={`${s.name}: ${percentage}%`}
                   />

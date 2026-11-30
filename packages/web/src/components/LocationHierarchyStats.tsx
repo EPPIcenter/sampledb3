@@ -1,6 +1,25 @@
 import { Link } from 'react-router-dom'
 import type { LocationHierarchyStats } from '../lib/api/locations';
+import { toneClassName, type Tone } from '@eppicenter/ui/react'
+import { COLLECTION_TYPE_TONES } from '../lib/category-tones'
 import LocationCapabilityBadge from './LocationCapabilityBadge'
+
+type ContainerKind = keyof LocationHierarchyStats['directContainers']
+
+/** The four collection types the stats count, in the order shown, each in its collection type's hue. */
+const CONTAINER_KIND_TONES = {
+  micronix: COLLECTION_TYPE_TONES.micronix_plate,
+  cryovial: COLLECTION_TYPE_TONES.cryovial_box,
+  boxes: COLLECTION_TYPE_TONES.box,
+  bags: COLLECTION_TYPE_TONES.bag,
+} as const satisfies Record<ContainerKind, Tone>
+
+const CONTAINER_KINDS: ReadonlyArray<{ key: ContainerKind; label: string; tone: Tone }> = [
+  { key: 'micronix', label: 'Micronix Plates', tone: CONTAINER_KIND_TONES.micronix },
+  { key: 'cryovial', label: 'Cryovial Boxes', tone: CONTAINER_KIND_TONES.cryovial },
+  { key: 'boxes', label: 'Boxes', tone: CONTAINER_KIND_TONES.boxes },
+  { key: 'bags', label: 'Bags', tone: CONTAINER_KIND_TONES.bags },
+]
 
 interface LocationHierarchyStatsProps {
   stats: LocationHierarchyStats
@@ -74,58 +93,25 @@ export default function LocationHierarchyStatsDisplay({
             <div>
               <p className="text-xs font-medium text-app-text mb-2">Container Type Breakdown</p>
               <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
-                {(stats.directContainers.micronix > 0 || stats.aggregatedContainers.micronix > 0) && (
-                  <div className={`rounded p-2 ${directTotal > 0 ? 'bg-app-accent-muted' : 'bg-app-accent-muted border border-app-accent/50'}`}>
-                    <p className="text-xs text-app-text-muted">Micronix Plates</p>
-                    <p className="text-sm font-semibold text-app-accent-on-tint">
-                      {stats.directContainers.micronix}
-                      {aggregatedTotal > directTotal && stats.aggregatedContainers.micronix > stats.directContainers.micronix && (
-                        <span className="text-xs text-app-accent-on-tint ml-1">
-                          ({stats.aggregatedContainers.micronix} total)
-                        </span>
-                      )}
-                    </p>
-                  </div>
-                )}
-                {(stats.directContainers.cryovial > 0 || stats.aggregatedContainers.cryovial > 0) && (
-                  <div className={`rounded p-2 ${directTotal > 0 ? 'bg-purple-50' : 'bg-purple-50 border border-purple-200'}`}>
-                    <p className="text-xs text-app-text-muted">Cryovial Boxes</p>
-                    <p className="text-sm font-semibold text-purple-700">
-                      {stats.directContainers.cryovial}
-                      {aggregatedTotal > directTotal && stats.aggregatedContainers.cryovial > stats.directContainers.cryovial && (
-                        <span className="text-xs text-purple-500 ml-1">
-                          ({stats.aggregatedContainers.cryovial} total)
-                        </span>
-                      )}
-                    </p>
-                  </div>
-                )}
-                {(stats.directContainers.boxes > 0 || stats.aggregatedContainers.boxes > 0) && (
-                  <div className={`rounded p-2 ${directTotal > 0 ? 'bg-app-trend-up/10' : 'bg-app-trend-up/10 border border-app-trend-up/30'}`}>
-                    <p className="text-xs text-app-text-muted">Boxes</p>
-                    <p className="text-sm font-semibold text-app-success-text">
-                      {stats.directContainers.boxes}
-                      {aggregatedTotal > directTotal && stats.aggregatedContainers.boxes > stats.directContainers.boxes && (
-                        <span className="text-xs text-app-success-text ml-1">
-                          ({stats.aggregatedContainers.boxes} total)
-                        </span>
-                      )}
-                    </p>
-                  </div>
-                )}
-                {(stats.directContainers.bags > 0 || stats.aggregatedContainers.bags > 0) && (
-                  <div className={`rounded p-2 ${directTotal > 0 ? 'bg-app-standard-muted' : 'bg-app-standard-muted border border-app-standard/30'}`}>
-                    <p className="text-xs text-app-text-muted">Bags</p>
-                    <p className="text-sm font-semibold text-app-warning-text">
-                      {stats.directContainers.bags}
-                      {aggregatedTotal > directTotal && stats.aggregatedContainers.bags > stats.directContainers.bags && (
-                        <span className="text-xs text-app-warning-text ml-1">
-                          ({stats.aggregatedContainers.bags} total)
-                        </span>
-                      )}
-                    </p>
-                  </div>
-                )}
+                {CONTAINER_KINDS.map(({ key, label, tone }) => {
+                  const direct = stats.directContainers[key]
+                  const aggregated = stats.aggregatedContainers[key]
+                  if (direct === 0 && aggregated === 0) return null
+                  return (
+                    <div
+                      key={key}
+                      className={`tone-tint ${toneClassName(tone)} rounded p-2 ${directTotal > 0 ? '' : 'border border-[var(--app-tone-border)]'}`}
+                    >
+                      <p className="text-xs text-app-text-muted">{label}</p>
+                      <p className="text-sm font-semibold">
+                        {direct}
+                        {aggregatedTotal > directTotal && aggregated > direct && (
+                          <span className="text-xs ml-1">({aggregated} total)</span>
+                        )}
+                      </p>
+                    </div>
+                  )
+                })}
               </div>
             </div>
           )}
@@ -164,22 +150,22 @@ export default function LocationHierarchyStatsDisplay({
                     {childTotal > 0 && (
                       <div className="flex items-center gap-2 text-xs text-app-text-muted">
                         {child.containerCounts.micronix > 0 && (
-                          <span className="text-app-accent-hover">
+                          <span className={`tone-text ${toneClassName(CONTAINER_KIND_TONES.micronix)}`}>
                             {child.containerCounts.micronix} plate{child.containerCounts.micronix !== 1 ? 's' : ''}
                           </span>
                         )}
                         {child.containerCounts.cryovial > 0 && (
-                          <span className="text-purple-700">
+                          <span className={`tone-text ${toneClassName(CONTAINER_KIND_TONES.cryovial)}`}>
                             {child.containerCounts.cryovial} cryovial box{child.containerCounts.cryovial !== 1 ? 'es' : ''}
                           </span>
                         )}
                         {child.containerCounts.boxes > 0 && (
-                          <span className="text-app-success-text">
+                          <span className={`tone-text ${toneClassName(CONTAINER_KIND_TONES.boxes)}`}>
                             {child.containerCounts.boxes} box{child.containerCounts.boxes !== 1 ? 'es' : ''}
                           </span>
                         )}
                         {child.containerCounts.bags > 0 && (
-                          <span className="text-app-warning-text">
+                          <span className={`tone-text ${toneClassName(CONTAINER_KIND_TONES.bags)}`}>
                             {child.containerCounts.bags} bag{child.containerCounts.bags !== 1 ? 's' : ''}
                           </span>
                         )}
