@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react'
+import { Steps } from '@eppicenter/ui/react'
 import { useSearchParams, Link } from 'react-router-dom'
 import type { BulkCombinedAtomicMode } from '../lib/api/imports';
 import {
@@ -26,11 +27,13 @@ import {
   type BulkImportCombinedSummary,
 } from '../lib/bulk-import-success-message'
 import LocationPicker from './LocationPicker'
+import ResultBanner from './ResultBanner'
 import '../styles/storage.css'
 import { mapBulkImportTemplateCsv, parseCsv } from '@sampledb/contract'
 
 export type ImportType = LibImportType
 type Step = 'upload' | 'collections' | 'import'
+const STEP_ORDER: readonly Step[] = ['upload', 'collections', 'import']
 
 type MissingCollection = BulkImportMissingCollection
 
@@ -416,22 +419,14 @@ export default function BulkImportFlow({ fixedStudyShortCode, backLink }: BulkIm
         )}
         {(importType === 'specimens' || importType === 'combined') && (
           <div className="storage-card p-4 mb-6 storage-reveal storage-reveal-1">
-            <div className="storage-step-indicator">
-              <div className={`storage-step-item ${effectiveStep === 'upload' ? 'storage-step-item--active' : ''}`}>
-                <span className="storage-step-item__circle">1</span>
-                <span>Upload & Validate</span>
-              </div>
-              <div className="storage-step-connector" />
-              <div className={`storage-step-item ${effectiveStep === 'collections' ? 'storage-step-item--active' : ''}`}>
-                <span className="storage-step-item__circle">2</span>
-                <span>Collection Locations{missingCollections.length === 0 && effectiveStep === 'upload' ? ' (if needed)' : ''}</span>
-              </div>
-              <div className="storage-step-connector" />
-              <div className={`storage-step-item ${effectiveStep === 'import' ? 'storage-step-item--active' : ''}`}>
-                <span className="storage-step-item__circle">3</span>
-                <span>Import</span>
-              </div>
-            </div>
+            <Steps
+              steps={[
+                'Upload & Validate',
+                `Collection Locations${missingCollections.length === 0 && effectiveStep === 'upload' ? ' (if needed)' : ''}`,
+                'Import',
+              ]}
+              current={STEP_ORDER.indexOf(effectiveStep)}
+            />
           </div>
         )}
 
@@ -543,7 +538,7 @@ export default function BulkImportFlow({ fixedStudyShortCode, backLink }: BulkIm
                     </label>
                     <div className="flex items-center gap-3">
                       {file && (
-                        <button type="button" onClick={handleClearFile} className="text-sm text-app-trend-down hover:text-app-trend-down/80 underline">
+                        <button type="button" onClick={handleClearFile} className="text-sm text-app-danger-text hover:text-app-danger-text/80 underline">
                           Clear File
                         </button>
                       )}
@@ -561,7 +556,7 @@ export default function BulkImportFlow({ fixedStudyShortCode, backLink }: BulkIm
                     required
                   />
                   {file && (
-                    <p className="text-sm text-app-trend-up mt-1">Selected: {file.name}</p>
+                    <p className="text-sm text-app-success-text mt-1">Selected: {file.name}</p>
                   )}
                   {!file && (
                     <p className="text-sm text-app-text-muted mt-1">
@@ -570,7 +565,7 @@ export default function BulkImportFlow({ fixedStudyShortCode, backLink }: BulkIm
                     </p>
                   )}
                   {templateSpecimenTypes.isError && (
-                    <p className="text-sm text-app-trend-down mt-2">
+                    <p className="text-sm text-app-danger-text mt-2">
                       {templateSpecimenTypes.errorMessage}
                       {' '}
                       <button
@@ -598,7 +593,7 @@ export default function BulkImportFlow({ fixedStudyShortCode, backLink }: BulkIm
                             return (
                               <th key={key} className={`px-4 py-2 text-left border-b text-app-text font-medium border-app-border ${isRequired ? 'bg-app-trend-down/10' : ''}`}>
                                 {key}
-                                {isRequired && <span className="text-app-trend-down ml-1">*</span>}
+                                {isRequired && <span className="text-app-danger-text ml-1">*</span>}
                               </th>
                             )
                           })}
@@ -622,8 +617,8 @@ export default function BulkImportFlow({ fixedStudyShortCode, backLink }: BulkIm
 
               {validationErrors.length > 0 && (
                 <div className="bg-app-trend-down/10 border border-app-trend-down rounded p-4">
-                  <h3 className="font-semibold text-app-trend-down mb-2">Validation Errors:</h3>
-                  <ul className="list-disc list-inside text-app-trend-down space-y-1">
+                  <h3 className="font-semibold text-app-danger-text mb-2">Validation Errors:</h3>
+                  <ul className="list-disc list-inside text-app-danger-text space-y-1">
                     {validationErrors.map((error, i) => (
                       <li key={i}>
                         {formatBulkImportError(error)}
@@ -654,11 +649,11 @@ export default function BulkImportFlow({ fixedStudyShortCode, backLink }: BulkIm
 
               {validationErrors.length > 0 && (
                 <div className="bg-app-trend-down/10 border border-app-trend-down rounded p-4">
-                  <h3 className="font-semibold text-app-trend-down mb-2">Validation errors</h3>
-                  <p className="text-sm text-app-trend-down mb-2">
+                  <h3 className="font-semibold text-app-danger-text mb-2">Validation errors</h3>
+                  <p className="text-sm text-app-danger-text mb-2">
                     Fix your CSV and run Validate & Continue again, or adjust the fields below, before continuing to import.
                   </p>
-                  <ul className="list-disc list-inside text-app-trend-down space-y-1">
+                  <ul className="list-disc list-inside text-app-danger-text space-y-1">
                     {validationErrors.map((error, i) => (
                       <li key={i}>
                         {formatBulkImportError(error)}
@@ -745,9 +740,9 @@ export default function BulkImportFlow({ fixedStudyShortCode, backLink }: BulkIm
             <div className="space-y-6">
               {validationErrors.length > 0 && (
                 <div className="bg-app-trend-down/10 border border-app-trend-down rounded p-4">
-                  <h3 className="font-semibold text-app-trend-down mb-2">Validation Errors (fix before importing):</h3>
-                  <p className="text-sm text-app-trend-down mb-2">The following issues were found. Update your CSV and run Validate & Continue again.</p>
-                  <ul className="list-disc list-inside text-app-trend-down space-y-1">
+                  <h3 className="font-semibold text-app-danger-text mb-2">Validation Errors (fix before importing):</h3>
+                  <p className="text-sm text-app-danger-text mb-2">The following issues were found. Update your CSV and run Validate & Continue again.</p>
+                  <ul className="list-disc list-inside text-app-danger-text space-y-1">
                     {validationErrors.map((error, i) => (
                       <li key={i}>
                         {formatBulkImportError(error)}
@@ -764,17 +759,16 @@ export default function BulkImportFlow({ fixedStudyShortCode, backLink }: BulkIm
                 </div>
               )}
               {importResult && (
-                <div className={`border rounded p-4 ${importResult.success ? 'bg-app-trend-up/10 border-app-trend-up/30' : 'bg-yellow-50 border-yellow-200'}`}>
-                  <h3 className={`font-semibold mb-2 ${importResult.success ? 'text-app-trend-up' : 'text-yellow-800'}`}>
-                    Import {importResult.success ? 'Successful' : 'Completed with Errors'}
-                  </h3>
-                  <p className={importResult.success ? 'text-app-trend-up' : 'text-yellow-700'}>
-                    {formatBulkImportSuccessMessage(importResult, importType)}
-                  </p>
+                <ResultBanner
+                  outcome={importResult.success ? 'success' : 'partial'}
+                  titleAs="h3"
+                  title={`Import ${importResult.success ? 'Successful' : 'Completed with Errors'}`}
+                >
+                  <p>{formatBulkImportSuccessMessage(importResult, importType)}</p>
                   {importResult.errors && importResult.errors.length > 0 && (
                     <div className="mt-2">
-                      <p className="font-medium text-yellow-800 mb-1">Errors:</p>
-                      <ul className="list-disc list-inside text-yellow-700 space-y-1">
+                      <p className="font-medium text-app-warning-text mb-1">Errors:</p>
+                      <ul className="list-disc list-inside text-app-warning-text space-y-1">
                         {importResult.errors.map((error, i) => (
                           <li key={i}>
                             {formatBulkImportError(error)}
@@ -783,7 +777,7 @@ export default function BulkImportFlow({ fixedStudyShortCode, backLink }: BulkIm
                       </ul>
                     </div>
                   )}
-                </div>
+                </ResultBanner>
               )}
 
               {!importResult && workflowLoading && (

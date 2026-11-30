@@ -174,7 +174,7 @@ export default function ConnectedAppsSection({ origin }: ConnectedAppsSectionPro
                       <button
                         type="button"
                         onClick={() => openDisconnectModal(app)}
-                        className="shrink-0 px-3 py-1.5 text-sm font-medium rounded-md bg-app-trend-down text-white hover:opacity-90"
+                        className="shrink-0 px-3 py-1.5 text-sm font-medium rounded-md bg-app-danger text-app-on-danger hover:bg-app-danger-hover"
                       >
                         Disconnect
                       </button>
@@ -192,8 +192,8 @@ export default function ConnectedAppsSection({ origin }: ConnectedAppsSectionPro
           isOpen
           onClose={closeDisconnectModal}
           closeDisabled={disconnectMutation.isPending}
-          layout="centered"
           showCloseButton={false}
+          ariaLabel={`Disconnect ${pendingDisconnect.clientName}?`}
           backdropClassName="fixed inset-0 bg-black/50 backdrop-blur-sm"
           panelClassName="bg-app-card p-6 max-w-md w-full mx-4 rounded-lg border border-app-border shadow-xl"
           contentClassName="p-0"
@@ -204,7 +204,7 @@ export default function ConnectedAppsSection({ origin }: ConnectedAppsSectionPro
           {disconnectError && (
             <div
               role="alert"
-              className="mb-4 rounded-md border border-app-trend-down bg-app-trend-down/10 px-3 py-2 text-sm text-app-trend-down"
+              className="mb-4 rounded-md border border-app-trend-down bg-app-trend-down/10 px-3 py-2 text-sm text-app-danger-text"
             >
               {disconnectError}
             </div>
@@ -226,7 +226,7 @@ export default function ConnectedAppsSection({ origin }: ConnectedAppsSectionPro
               type="button"
               onClick={() => void handleConfirmDisconnect()}
               disabled={disconnectMutation.isPending}
-              className="px-4 py-2 text-sm font-medium rounded-md bg-app-trend-down text-white hover:opacity-90 disabled:opacity-50"
+              className="px-4 py-2 text-sm font-medium rounded-md bg-app-danger text-app-on-danger hover:bg-app-danger-hover disabled:opacity-50"
             >
               {disconnectMutation.isPending ? 'Disconnecting...' : 'Disconnect'}
             </button>

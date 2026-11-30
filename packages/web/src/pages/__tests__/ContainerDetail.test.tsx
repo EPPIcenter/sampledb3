@@ -49,6 +49,25 @@ describe('ContainerDetail', () => {
     vi.mocked(derivationsApi.getSource).mockResolvedValue(null as never)
   })
 
+  it('shows the container state as solid pills: Archived in the warning tone, Exhausted in the danger tone', async () => {
+    vi.mocked(api.get).mockResolvedValue({
+      container: {
+        id: 1,
+        containerType: 'micronix_tube',
+        barcode: 'MT001',
+        remainingQuantity: 0,
+        tags: [{ id: 7, name: 'Archived' }],
+        collection: { type: 'micronix_plate', id: 1, name: 'Plate1', position: 'A01' },
+      },
+    })
+    await render(<ContainerDetail />)
+
+    // The header pill is solid; the tag list further down repeats the name as a plain tag.
+    const archived = await screen.findByText('Archived', { selector: '.app-pill--solid' }, { timeout: 3000 })
+    expect(archived).toHaveClass('app-tone-warning')
+    expect(screen.getByText('Exhausted', { selector: '.app-pill--solid' })).toHaveClass('app-tone-danger')
+  })
+
   it('shows container content after load', async () => {
     await render(<ContainerDetail />)
     await waitFor(() => {

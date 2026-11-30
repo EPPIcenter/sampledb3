@@ -1,4 +1,5 @@
 import { useParams, Link, useNavigate } from 'react-router-dom'
+import { Pill } from '@eppicenter/ui/react'
 import { useUser } from '../contexts/UserContext'
 import EntityBreadcrumbs from '../components/EntityBreadcrumbs'
 import DataTable, { Column } from '../components/DataTable'
@@ -47,7 +48,7 @@ export default function ControlDefinitionDetail() {
     return (
       <div className="blood-controls-page">
         <div className="container mx-auto px-4 py-8 relative z-[1]">
-          <div className="text-center py-8 text-app-trend-down">Control definition not found</div>
+          <div className="text-center py-8 text-app-danger-text">Control definition not found</div>
         </div>
       </div>
     )
@@ -95,10 +96,10 @@ export default function ControlDefinitionDetail() {
         )
         return (
           <div className="flex flex-wrap gap-2 text-sm">
-            {hasSpots && badge('paper', row.spotCount!, 'Spots', 'bg-amber-50', 'text-amber-700', 'border-amber-100')}
-            {hasMicronix && badge('micronix_tube', row.micronixCount!, 'Micronix', 'bg-app-accent-muted', 'text-teal-700', 'border-teal-100')}
-            {hasCryovial && badge('cryovial_tube', row.cryovialCount!, 'Cryovial', 'bg-app-accent-muted', 'text-app-accent-hover', 'border-blue-100')}
-            {hasStaticWells && badge('static_well', row.staticWellCount!, 'Static wells', 'bg-slate-50', 'text-slate-700', 'border-slate-200')}
+            {hasSpots && badge('paper', row.spotCount!, 'Spots', 'bg-app-standard-muted', 'text-app-warning-text', 'border-app-standard/30')}
+            {hasMicronix && badge('micronix_tube', row.micronixCount!, 'Micronix', 'bg-app-accent-muted', 'text-app-accent-on-tint', 'border-app-accent/30')}
+            {hasCryovial && badge('cryovial_tube', row.cryovialCount!, 'Cryovial', 'bg-app-accent-muted', 'text-app-accent-on-tint', 'border-app-accent/30')}
+            {hasStaticWells && badge('static_well', row.staticWellCount!, 'Static wells', 'bg-app-surface', 'text-app-text', 'border-app-border')}
             {!hasAny && <span className="text-app-text-muted italic">Empty</span>}
           </div>
         )
@@ -110,11 +111,7 @@ export default function ControlDefinitionDetail() {
       render: (_, row) => {
         const hasStock = (row.inventoryTotal || 0) > 0
         return (
-          <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${
-            hasStock ? 'bg-app-trend-up/10 text-app-trend-up' : 'bg-app-trend-down/10 text-app-trend-down'
-          }`}>
-            {hasStock ? 'In Stock' : 'Exhausted'}
-          </span>
+          <Pill tone={hasStock ? 'success' : 'danger'}>{hasStock ? 'In Stock' : 'Exhausted'}</Pill>
         )
       },
     },

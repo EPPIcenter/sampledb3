@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from 'react'
+import { Steps } from '@eppicenter/ui/react'
 import { useNavigate, Navigate, Link } from 'react-router-dom'
 import type { BulkDerivationSettings } from '../lib/api/derivations';
 import { specimenTypesApi } from '../lib/api/reference-data';
@@ -18,7 +19,10 @@ import {
   type ParentContainerType,
   type SourceType,
 } from '../lib/derivations-bulk-import'
+import type { DerivationsBulkStep } from '../lib/derivations-bulk-import/types'
 import '../styles/storage.css'
+
+const DERIVATIONS_BULK_STEPS: readonly DerivationsBulkStep[] = ['upload', 'collections', 'review', 'import']
 
 const CONTAINER_TYPES = [
   { value: 'micronix_tube', label: 'Micronix Tube' },
@@ -192,35 +196,10 @@ export default function DerivationsBulkImport() {
 
         {/* Step indicator: upload | collections (conditional) | import */}
         <div className="storage-card p-4 mb-6 storage-reveal storage-reveal-1">
-          <div className="storage-step-indicator">
-            <div
-              className={`storage-step-item ${currentStep === 'upload' ? 'storage-step-item--active' : ''}`}
-            >
-              <span className="storage-step-item__circle">1</span>
-              <span>Upload</span>
-            </div>
-            <div className="storage-step-connector" />
-            <div
-              className={`storage-step-item ${currentStep === 'collections' ? 'storage-step-item--active' : ''}`}
-            >
-              <span className="storage-step-item__circle">2</span>
-              <span>Collections</span>
-            </div>
-            <div className="storage-step-connector" />
-            <div
-              className={`storage-step-item ${currentStep === 'review' ? 'storage-step-item--active' : ''}`}
-            >
-              <span className="storage-step-item__circle">3</span>
-              <span>Review & Edit</span>
-            </div>
-            <div className="storage-step-connector" />
-            <div
-              className={`storage-step-item ${currentStep === 'import' ? 'storage-step-item--active' : ''}`}
-            >
-              <span className="storage-step-item__circle">4</span>
-              <span>Import</span>
-            </div>
-          </div>
+          <Steps
+            steps={['Upload', 'Collections', 'Review & Edit', 'Import']}
+            current={DERIVATIONS_BULK_STEPS.indexOf(currentStep)}
+          />
         </div>
 
         {bootstrapError && (
@@ -232,7 +211,7 @@ export default function DerivationsBulkImport() {
         )}
 
         {containerTypesError && !bootstrapError && (
-          <div className="mb-4 p-3 bg-app-trend-down/10 border border-app-trend-down rounded text-app-trend-down text-sm">
+          <div className="mb-4 p-3 bg-app-trend-down/10 border border-app-trend-down rounded text-app-danger-text text-sm">
             {containerTypesError}
             <button
               type="button"
@@ -245,7 +224,7 @@ export default function DerivationsBulkImport() {
         )}
 
         {error && (
-          <div className="mb-4 p-3 bg-app-trend-down/10 border border-app-trend-down rounded text-app-trend-down text-sm">
+          <div className="mb-4 p-3 bg-app-trend-down/10 border border-app-trend-down rounded text-app-danger-text text-sm">
             {error}
           </div>
         )}
@@ -257,7 +236,7 @@ export default function DerivationsBulkImport() {
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-sm font-medium text-app-text mb-1">
-                    Source <span className="text-app-trend-down">*</span>
+                    Source <span className="text-app-danger-text">*</span>
                   </label>
                   <select
                     value={sourceType}
@@ -280,7 +259,7 @@ export default function DerivationsBulkImport() {
                 </div>
                 <div>
                   <label className="block text-sm font-medium text-app-text mb-1">
-                    Parent container type <span className="text-app-trend-down">*</span>
+                    Parent container type <span className="text-app-danger-text">*</span>
                   </label>
                   <select
                     value={parentContainerType}
@@ -579,14 +558,14 @@ export default function DerivationsBulkImport() {
                     htmlFor="derivation-csv-file"
                     className="block text-sm font-medium text-app-text"
                   >
-                    CSV file <span className="text-app-trend-down">*</span>
+                    CSV file <span className="text-app-danger-text">*</span>
                   </label>
                   <div className="flex items-center gap-3">
                     {csvContent && (
                       <button
                         type="button"
                         onClick={handleClearFile}
-                        className="text-sm text-app-trend-down hover:text-app-trend-down underline"
+                        className="text-sm text-app-danger-text hover:text-app-danger-text underline"
                       >
                         Clear file
                       </button>
@@ -610,7 +589,7 @@ export default function DerivationsBulkImport() {
                   disabled={formDisabled}
                 />
                 {csvContent && (
-                  <p className="text-sm text-app-trend-up mt-1">
+                  <p className="text-sm text-app-success-text mt-1">
                     Selected: {csvContent.split(/\r?\n/).length - 1} rows
                   </p>
                 )}
@@ -707,7 +686,7 @@ export default function DerivationsBulkImport() {
                     </div>
                     <div>
                       <label className="block text-sm font-medium text-app-text mb-2">
-                        Location <span className="text-app-trend-down">*</span>
+                        Location <span className="text-app-danger-text">*</span>
                       </label>
                       <LocationPicker
                         value={coll.locationId ?? null}
@@ -756,7 +735,7 @@ export default function DerivationsBulkImport() {
                 The default unit for the derived container type (e.g. µL for tubes) is used; you can change it in the review step if needed. Edit any values below before importing.
               </p>
               {invalidValidationRows.length > 0 && (
-                <div role="alert" className="mb-4 p-3 rounded text-sm border border-app-trend-down/40 bg-app-trend-down/10 text-app-trend-down">
+                <div role="alert" className="mb-4 p-3 rounded text-sm border border-app-trend-down/40 bg-app-trend-down/10 text-app-danger-text">
                   <p className="font-medium mb-1">Fix these rows before importing:</p>
                   <ul className="list-disc list-inside">
                     {invalidValidationRows.map((row) => (
@@ -837,20 +816,20 @@ export default function DerivationsBulkImport() {
 
               <div className="grid grid-cols-4 gap-4 mb-6">
                 <div className="bg-app-trend-up/10 border border-app-trend-up/30 rounded p-3">
-                  <div className="text-sm text-app-trend-up font-medium">Valid</div>
+                  <div className="text-sm text-app-success-text font-medium">Valid</div>
                   <div className="text-2xl font-bold text-app-text">
                     {validationResult.summary.valid}
                   </div>
                 </div>
                 <div className="bg-app-trend-down/10 border border-app-trend-down rounded p-3">
-                  <div className="text-sm text-app-trend-down font-medium">Invalid</div>
-                  <div className="text-2xl font-bold text-app-trend-down">
+                  <div className="text-sm text-app-danger-text font-medium">Invalid</div>
+                  <div className="text-2xl font-bold text-app-danger-text">
                     {validationResult.summary.invalid}
                   </div>
                 </div>
-                <div className="bg-yellow-50 border border-yellow-200 rounded p-3">
-                  <div className="text-sm text-yellow-700 font-medium">Warnings</div>
-                  <div className="text-2xl font-bold text-yellow-900">
+                <div className="bg-app-standard-muted border border-app-standard/30 rounded p-3">
+                  <div className="text-sm text-app-warning-text font-medium">Warnings</div>
+                  <div className="text-2xl font-bold text-app-warning-text">
                     {validationResult.summary.warnings}
                   </div>
                 </div>
@@ -888,8 +867,8 @@ export default function DerivationsBulkImport() {
                         <span
                           className={`ml-2 px-2 py-1 rounded text-xs ${
                             col.status === 'existing'
-                              ? 'bg-app-trend-up/10 text-app-trend-up'
-                              : 'bg-yellow-100 text-yellow-700'
+                              ? 'bg-app-trend-up/10 text-app-success-text'
+                              : 'bg-app-standard/12 text-app-warning-text'
                           }`}
                         >
                           {col.status === 'existing' ? 'Existing' : 'Will be created'}
@@ -940,9 +919,9 @@ export default function DerivationsBulkImport() {
                         </td>
                         <td className="px-3 py-2 text-sm">
                           {row.valid ? (
-                            <span className="text-app-trend-up font-medium">✓ Valid</span>
+                            <span className="text-app-success-text font-medium">✓ Valid</span>
                           ) : (
-                            <span className="text-app-trend-down font-medium">✗ Invalid</span>
+                            <span className="text-app-danger-text font-medium">✗ Invalid</span>
                           )}
                         </td>
                         <td className="px-3 py-2 text-sm">
@@ -950,8 +929,8 @@ export default function DerivationsBulkImport() {
                             <span
                               className={`px-2 py-1 rounded text-xs ${
                                 row.collectionStatus === 'existing'
-                                  ? 'bg-app-trend-up/10 text-app-trend-up'
-                                  : 'bg-yellow-100 text-yellow-700'
+                                  ? 'bg-app-trend-up/10 text-app-success-text'
+                                  : 'bg-app-standard/12 text-app-warning-text'
                               }`}
                             >
                               {row.collectionStatus === 'existing'
@@ -962,10 +941,10 @@ export default function DerivationsBulkImport() {
                         </td>
                         <td className="px-3 py-2 text-sm">
                           {row.error && (
-                            <div className="text-app-trend-down">{row.error}</div>
+                            <div className="text-app-danger-text">{row.error}</div>
                           )}
                           {row.warnings && row.warnings.length > 0 && (
-                            <div className="text-yellow-700">
+                            <div className="text-app-warning-text">
                               <div className="font-medium">Warnings:</div>
                               <ul className="list-disc list-inside">
                                 {row.warnings.map((w, i) => (
@@ -975,7 +954,7 @@ export default function DerivationsBulkImport() {
                             </div>
                           )}
                           {row.valid && !row.error && (
-                            <div className="text-app-trend-up">Ready to import</div>
+                            <div className="text-app-success-text">Ready to import</div>
                           )}
                         </td>
                       </tr>
@@ -1028,18 +1007,18 @@ export default function DerivationsBulkImport() {
                 </h3>
                 <div className="grid grid-cols-3 gap-4 mb-6">
                   <div className="bg-app-trend-up/10 border border-app-trend-up/30 rounded p-3">
-                    <div className="text-sm text-app-trend-up font-medium">Successful</div>
+                    <div className="text-sm text-app-success-text font-medium">Successful</div>
                     <div className="text-2xl font-bold text-app-text">
                       {successCount}
                     </div>
                   </div>
                   <div className="bg-app-trend-down/10 border border-app-trend-down rounded p-3">
-                    <div className="text-sm text-app-trend-down font-medium">Errors</div>
-                    <div className="text-2xl font-bold text-app-trend-down">{errorCount}</div>
+                    <div className="text-sm text-app-danger-text font-medium">Errors</div>
+                    <div className="text-2xl font-bold text-app-danger-text">{errorCount}</div>
                   </div>
-                  <div className="bg-yellow-50 border border-yellow-200 rounded p-3">
-                    <div className="text-sm text-yellow-700 font-medium">Warnings</div>
-                    <div className="text-2xl font-bold text-yellow-900">
+                  <div className="bg-app-standard-muted border border-app-standard/30 rounded p-3">
+                    <div className="text-sm text-app-warning-text font-medium">Warnings</div>
+                    <div className="text-2xl font-bold text-app-warning-text">
                       {warningCount}
                     </div>
                   </div>
@@ -1070,19 +1049,19 @@ export default function DerivationsBulkImport() {
                           </td>
                           <td className="px-3 py-2 text-sm">
                             {row.success ? (
-                              <span className="text-app-trend-up font-medium">
+                              <span className="text-app-success-text font-medium">
                                 ✓ Success
                               </span>
                             ) : (
-                              <span className="text-app-trend-down font-medium">✗ Error</span>
+                              <span className="text-app-danger-text font-medium">✗ Error</span>
                             )}
                           </td>
                           <td className="px-3 py-2 text-sm">
                             {row.error && (
-                              <div className="text-app-trend-down">{row.error}</div>
+                              <div className="text-app-danger-text">{row.error}</div>
                             )}
                             {row.warnings && row.warnings.length > 0 && (
-                              <div className="text-yellow-700">
+                              <div className="text-app-warning-text">
                                 <div className="font-medium">Warnings:</div>
                                 <ul className="list-disc list-inside">
                                   {row.warnings.map((w, i) => (
@@ -1092,7 +1071,7 @@ export default function DerivationsBulkImport() {
                               </div>
                             )}
                             {row.success && !row.error && (
-                              <div className="text-app-trend-up">
+                              <div className="text-app-success-text">
                                 {row.derivationTypeName ?? row.parentSummary ?? row.childSummary ? (
                                   <>
                                     {[row.parentSummary, row.derivationTypeName, row.childSummary]

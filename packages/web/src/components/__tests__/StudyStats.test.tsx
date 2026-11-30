@@ -5,7 +5,7 @@ import StudyStats from '../StudyStats'
 import { DateFilterProvider, useDateFilter } from '../../contexts/DateFilterContext'
 import type { StudySummary, StudyTimelineData } from '../../lib/api/studies'
 
-type ChartProps = { title: string; data: Array<{ name: string; value: number; dateValue?: number }> }
+type ChartProps = { title: string; data: Array<{ name: string; value: number; dateValue?: number; seriesIndex?: number }> }
 const charts: ChartProps[] = []
 
 vi.mock('../StatChart', () => ({
@@ -53,6 +53,38 @@ function lastChart(title: string): ChartProps | undefined {
 describe('StudyStats', () => {
   beforeEach(() => {
     charts.length = 0
+  })
+
+  it("colours each specimen type by its place in the Study's list, as the timeline does", async () => {
+    // Ten types, A–J by ID; the Study's charts show only C, I and J. The timeline gives C the third
+    // colour and folds I and J into grey Other (index 8 and above), so the pie must too.
+    const names = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J']
+    const shown = ['J', 'C', 'I']
+    await render(
+      <DateFilterProvider>
+        <StudyStats
+          summary={{ ...summary, specimenTypes: shown.map((name) => ({ name, count: 1, percentage: 33 })) }}
+          timelineData={{
+            ...timelineData,
+            subjects: [
+              {
+                id: 1,
+                name: 'S1',
+                specimens: shown.map((name, i) => ({
+                  id: 10 + i,
+                  collectionDate: '2024-01-15',
+                  specimenTypeId: names.indexOf(name) + 1,
+                  specimenTypeName: name,
+                })),
+              },
+            ],
+            specimenTypes: names.map((name, i) => ({ id: i + 1, name })),
+          }}
+        />
+      </DateFilterProvider>,
+    )
+    const slices = new Map(lastChart('Specimens by Type')?.data.map((d) => [d.name, d.seriesIndex]))
+    expect(slices).toEqual(new Map([['C', 2], ['I', 8], ['J', 9]]))
   })
 
   // vitest.config.ts pins TZ to America/Los_Angeles, where UTC midnight is the previous day.

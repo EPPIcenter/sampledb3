@@ -1,10 +1,21 @@
 export { type PresentationStatus, fromQuery, getHttpStatus, getQueryErrorMessage } from './async'
 export { AsyncPresentation, type AsyncPresentationProps } from './AsyncPresentation'
-export { Button, buttonClassName, type ButtonProps, type ButtonVariant } from './Button'
-export { EmptyState, type EmptyStateProps } from './EmptyState'
-export { PageError, type PageErrorProps } from './PageError'
-export { SectionMessage, type SectionMessageProps } from './SectionMessage'
-export { Modal, type ModalProps, type ModalSize } from './Modal'
+// Shared with EPPIcenter Commander through @eppicenter/ui; change them there, not here.
+export {
+  Button,
+  buttonClassName,
+  EmptyState,
+  Modal,
+  PageError,
+  SectionMessage,
+  type ButtonProps,
+  type ButtonVariant,
+  type EmptyStateProps,
+  type ModalProps,
+  type ModalSize,
+  type PageErrorProps,
+  type SectionMessageProps,
+} from '@eppicenter/ui/react'
 export { StudyCardSkeleton } from './skeleton/StudyCardSkeleton'
 export { DetailPageSkeleton } from './skeleton/DetailPageSkeleton'
 export { StudyListSkeleton } from './skeleton/StudyListSkeleton'

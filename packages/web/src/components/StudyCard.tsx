@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
+import { Pill } from '@eppicenter/ui/react'
 import { calendarDaysBetween, formatDate, parseDisplayDate } from '../lib/date-utils'
 import type { Study, StudySummaryBasic } from '../lib/api/studies';interface StudySummaryData extends StudySummaryBasic {
   averageSpecimensPerSubject?: number
@@ -101,15 +102,9 @@ export default function StudyCard({ study, summary, loading, onLoadSummary, vari
 
         {/* Badges */}
         <div className="flex flex-wrap gap-2 mb-3">
-          <span
-            className={`px-2 py-1 text-xs font-medium rounded ${
-              study.isLongitudinal
-                ? 'bg-purple-100 text-purple-800'
-                : 'bg-emerald-100 text-emerald-800'
-            }`}
-          >
+          <Pill tone={study.isLongitudinal ? 'category-1' : 'category-2'}>
             {study.isLongitudinal ? 'Longitudinal' : 'Cross-sectional'}
-          </span>
+          </Pill>
           <span
             className="px-2 py-1 text-xs font-medium rounded"
             style={{ backgroundColor: 'rgb(var(--app-surface))', color: 'rgb(var(--app-text-muted))' }}

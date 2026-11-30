@@ -44,6 +44,7 @@ export default function ExportModal({
       isOpen={isOpen}
       onClose={onClose}
       showCloseButton={false}
+      ariaLabel="Export Study Data"
       size="lg"
       panelClassName="border border-app-border"
       contentClassName="bg-app-card px-4 pt-5 pb-4 sm:p-6 sm:pb-4"
@@ -59,7 +60,7 @@ export default function ExportModal({
       </div>
 
       {error && (
-        <div className="mb-4 p-3 bg-app-trend-down/10 border border-app-trend-down rounded text-app-trend-down text-sm">
+        <div className="mb-4 p-3 bg-app-trend-down/10 border border-app-trend-down rounded text-app-danger-text text-sm">
           {error}
         </div>
       )}

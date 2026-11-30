@@ -42,7 +42,7 @@ export class ErrorBoundary extends Component<Props, State> {
           <div className="max-w-md w-full bg-app-card shadow-lg rounded-lg p-6 border border-app-border">
             <div className="flex items-center gap-3 mb-4">
               <svg
-                className="w-8 h-8 text-app-trend-down"
+                className="w-8 h-8 text-app-danger-text"
                 fill="none"
                 stroke="currentColor"
                 viewBox="0 0 24 24"
@@ -64,7 +64,7 @@ export class ErrorBoundary extends Component<Props, State> {
                 this.setState({ hasError: false, error: null })
                 window.location.reload()
               }}
-              className="w-full px-4 py-2 bg-app-accent text-white rounded-lg hover:bg-app-accent-hover transition-colors"
+              className="w-full px-4 py-2 bg-app-accent text-app-on-accent rounded-lg hover:bg-app-accent-hover transition-colors"
             >
               Reload Page
             </button>
@@ -90,7 +90,7 @@ export function ErrorBoundaryWrapper({ children }: { children: ReactNode }) {
             </p>
             <button
               onClick={() => window.location.reload()}
-              className="w-full px-4 py-2 bg-app-accent text-white rounded-lg hover:bg-app-accent-hover transition-colors"
+              className="w-full px-4 py-2 bg-app-accent text-app-on-accent rounded-lg hover:bg-app-accent-hover transition-colors"
             >
               Reload Page
             </button>

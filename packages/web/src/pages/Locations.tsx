@@ -548,7 +548,7 @@ export default function Locations() {
                 <button
                   type="button"
                   onClick={(e) => handleDeleteClick(loc, e)}
-                  className="p-0.5 text-app-text-muted hover:text-app-trend-down hover:bg-app-trend-down/10 rounded"
+                  className="p-0.5 text-app-text-muted hover:text-app-danger-text hover:bg-app-trend-down/10 rounded"
                   title="Delete location"
                   disabled={mutationLoading}
                 >
@@ -609,7 +609,7 @@ export default function Locations() {
     }
 
     if (!selectedDetails) {
-      return <LocationDetailsSkeleton className="storage-skeleton" />
+      return <LocationDetailsSkeleton />
     }
 
     const { location, contents, hierarchyStats } = selectedDetails
@@ -1006,7 +1006,7 @@ export default function Locations() {
 
       {/* Success Message */}
       {successMessage && (
-        <div className="fixed bottom-4 right-4 bg-app-trend-up/10 border border-app-trend-up/30 text-app-trend-up px-4 py-3 rounded-lg shadow-lg z-50">
+        <div className="fixed bottom-4 right-4 bg-app-trend-up/10 border border-app-trend-up/30 text-app-success-text px-4 py-3 rounded-lg shadow-lg z-50">
           <div className="flex items-center">
             <svg className="w-5 h-5 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
@@ -1045,6 +1045,7 @@ export default function Locations() {
             isOpen
             onClose={handleDeleteCancel}
             showCloseButton={false}
+            ariaLabel="Delete Location"
             size="sm"
             panelClassName="sm:max-w-md"
           >
@@ -1053,13 +1054,13 @@ export default function Locations() {
                   Are you sure you want to delete <strong>{locationToDelete?.name}</strong>?
                 </p>
                 {hasChildren && (
-                  <div className="mb-4 bg-yellow-50 border border-yellow-200 text-yellow-800 px-4 py-3 rounded">
+                  <div className="mb-4 bg-app-standard-muted border border-app-standard/30 text-app-warning-text px-4 py-3 rounded">
                     <p className="text-sm font-medium">Warning: This location has {children.length} child location(s).</p>
                     <p className="text-xs mt-1">You must delete all child locations first.</p>
                   </div>
                 )}
                 {hasContents && (
-                  <div className="mb-4 bg-yellow-50 border border-yellow-200 text-yellow-800 px-4 py-3 rounded">
+                  <div className="mb-4 bg-app-standard-muted border border-app-standard/30 text-app-warning-text px-4 py-3 rounded">
                     <p className="text-sm font-medium">Warning: This location holds collections.</p>
                     <p className="text-xs mt-1">You must move them to another location before deleting this one.</p>
                   </div>
@@ -1080,7 +1081,7 @@ export default function Locations() {
                     type="button"
                     onClick={handleDeleteConfirm}
                     disabled={mutationLoading || hasChildren || hasContents}
-                    className="px-4 py-2 bg-app-trend-down text-white rounded-lg hover:opacity-90 disabled:opacity-50 disabled:cursor-not-allowed"
+                    className="px-4 py-2 bg-app-danger text-app-on-danger rounded-lg hover:bg-app-danger-hover disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     {mutationLoading ? 'Deleting...' : 'Delete'}
                   </button>

@@ -409,7 +409,7 @@ export default function ReviewStep({
 
       {error && (
         <div className="bg-app-trend-down/10 border border-app-trend-down rounded-lg p-4">
-          <p className="text-sm text-app-trend-down">{error}</p>
+          <p className="text-sm text-app-danger-text">{error}</p>
         </div>
       )}
 
@@ -490,7 +490,7 @@ export default function ReviewStep({
                       <td className="py-2 pr-4 text-app-text-muted">{densityLabel}</td>
                       <td className="py-2 pr-4">
                         {candidates.length === 0 ? (
-                          <span className="text-app-trend-down font-medium">No definition found — create it first from Blood Controls</span>
+                          <span className="text-app-danger-text font-medium">No definition found — create it first from Blood Controls</span>
                         ) : candidates.length === 1 ? (
                           <span className="text-app-text">{candidates[0]!.name} {candidates[0]!.unitSymbol ? `(${candidates[0]!.targetDensity} ${candidates[0]!.unitSymbol})` : ''}</span>
                         ) : (
@@ -610,7 +610,7 @@ export default function ReviewStep({
           type="button"
           onClick={handleSubmit}
           disabled={submitting || (isMultiBatchCsv && !multiBatchCanSubmit)}
-          className="px-4 py-2 bg-app-trend-up text-white rounded-lg hover:bg-app-trend-up/90 disabled:opacity-50"
+          className="px-4 py-2 bg-app-accent text-app-on-accent rounded-lg hover:bg-app-accent-hover disabled:opacity-50"
         >
           {submitting ? 'Creating...' : isAddMode ? 'Add Specimens' : 'Create Batch'}
         </button>

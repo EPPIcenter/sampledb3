@@ -1,6 +1,7 @@
 import { useEffect, useState, useRef } from 'react'
 import { useParams, Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
+import { Pill, Steps } from '@eppicenter/ui/react'
 import { api } from '../lib/api/client'
 import { containersApi, type ContainerDetail } from '../lib/api/containers'
 import { qpcrResultsUploadMessage } from '../lib/qpcr-results-upload-message'
@@ -13,6 +14,7 @@ import {
   useQpcrScannerConfigurations,
 } from '../hooks/useQpcrExperiments'
 import { DetailPageSkeleton, PageError, fromQuery, getQueryErrorMessage } from '../ui'
+import QpcrStatusPill from '../components/qpcr/QpcrStatusPill'
 import QpcrWellPlate from '../components/qpcr/QpcrWellPlate'
 import { getContainerTypeIcon, getContainerTypeName, getSpecimenTypeIcon } from '../lib/icons'
 import { useUser } from '../contexts/UserContext'
@@ -77,32 +79,6 @@ function targetsFromExperiment(experiment: { targets?: Array<{ id: number; targe
     fluorophore: t.fluorophore ?? DEFAULT_FLUOROPHORE,
     reporter: t.reporter ?? DEFAULT_REPORTER,
   }))
-}
-
-function getStatusLabel(status: string): string {
-  switch (status) {
-    case 'setup':
-      return 'Setup'
-    case 'in_progress':
-      return 'In progress'
-    case 'results_uploaded':
-      return 'Results imported'
-    default:
-      return status
-  }
-}
-
-function getStatusPillClass(status: string): string {
-  switch (status) {
-    case 'setup':
-      return 'qpcr-pill-setup'
-    case 'in_progress':
-      return 'qpcr-pill-template'
-    case 'results_uploaded':
-      return 'qpcr-pill-results'
-    default:
-      return 'qpcr-pill-unknown'
-  }
 }
 
 const STEPS = [
@@ -240,7 +216,7 @@ export default function QpcrExperimentDetail() {
     return (
       <div className="qpcr-theme qpcr-page-bg">
         <div className="container mx-auto px-4 py-8 max-w-7xl">
-          <div className="text-center py-12 text-app-trend-down font-medium">Invalid experiment ID</div>
+          <div className="text-center py-12 text-app-danger-text font-medium">Invalid experiment ID</div>
           <Link to="/qpcr-experiments" className="text-app-accent hover:underline text-sm font-medium">
             Back to qPCR experiments
           </Link>
@@ -278,7 +254,7 @@ export default function QpcrExperimentDetail() {
     return (
       <div className="qpcr-theme qpcr-page-bg">
         <div className="container mx-auto px-4 py-8 max-w-7xl">
-          <div className="text-center py-12 text-app-trend-down font-medium">Experiment not found</div>
+          <div className="text-center py-12 text-app-danger-text font-medium">Experiment not found</div>
           <Link to="/qpcr-experiments" className="text-app-accent hover:underline text-sm font-medium">
             Back to qPCR experiments
           </Link>
@@ -506,9 +482,7 @@ export default function QpcrExperimentDetail() {
                 {experiment.name ?? `qPCR Experiment ${experiment.id}`}
               </h1>
               <div className="mt-1.5 flex flex-wrap items-center gap-3 text-sm">
-                <span className={getStatusPillClass(experiment.status)}>
-                  {getStatusLabel(experiment.status)}
-                </span>
+                <QpcrStatusPill status={experiment.status} />
                 {experiment.plateBarcode && (
                   <span className="text-app-text-muted">Plate: {experiment.plateBarcode}</span>
                 )}
@@ -528,39 +502,12 @@ export default function QpcrExperimentDetail() {
         </div>
 
         {/* Step indicator */}
-        <nav aria-label="Workflow steps" className="mb-8">
-          <ol className="flex flex-wrap items-center gap-2 sm:gap-4">
-            {STEPS.map((step, index) => {
-              const isActive = currentStep === step.id
-              const isPast = currentStep > step.id
-              return (
-                <li key={step.id} className="flex items-center gap-2 sm:gap-4">
-                  <span
-                    className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-sm font-medium transition-colors ${
-                      isActive
-                        ? 'bg-app-accent-muted text-white'
-                        : isPast
-                          ? 'bg-app-accent-muted text-app-accent-on-tint'
-                          : 'bg-app-surface text-app-text-muted'
-                    }`}
-                  >
-                    {step.id}
-                  </span>
-                  <span
-                    className={`text-sm font-medium hidden sm:inline ${
-                      isActive ? 'text-app-text' : isPast ? 'text-app-text-muted' : 'text-app-text-muted'
-                    }`}
-                  >
-                    {step.label}
-                  </span>
-                  {index < STEPS.length - 1 && (
-                    <span className="h-px w-4 bg-app-border sm:w-8" aria-hidden />
-                  )}
-                </li>
-              )
-            })}
-          </ol>
-        </nav>
+        <Steps
+          aria-label="Workflow steps"
+          className="mb-8"
+          steps={STEPS.map((step) => step.label)}
+          current={experiment.status === 'results_uploaded' ? STEPS.length : currentStep - 1}
+        />
 
         {/* Step 1: Plate layout */}
         <section className="qpcr-card p-6 mb-6">
@@ -571,7 +518,7 @@ export default function QpcrExperimentDetail() {
           {canWrite && (
             <div className="space-y-3">
               {plateError && (
-                <p className="text-sm text-app-trend-down rounded-lg bg-app-trend-down/10 px-3 py-2" role="alert">
+                <p className="text-sm text-app-danger-text rounded-lg bg-app-trend-down/10 px-3 py-2" role="alert">
                   {plateError}
                 </p>
               )}
@@ -664,15 +611,13 @@ export default function QpcrExperimentDetail() {
                 ) : (
                   <>
                     <div className="mb-3">
-                      <span className="inline-flex items-center rounded-full bg-app-surface px-2.5 py-0.5 text-xs font-medium text-app-text">
-                        Well {selectedWellPosition}
-                      </span>
+                      <Pill>Well {selectedWellPosition}</Pill>
                     </div>
                     {wellDetailsLoading && (
                       <p className="text-sm text-app-text-muted">Loading…</p>
                     )}
                     {wellDetailsError && (
-                      <p className="text-sm text-app-trend-down rounded-lg bg-app-trend-down/10 px-3 py-2" role="alert">
+                      <p className="text-sm text-app-danger-text rounded-lg bg-app-trend-down/10 px-3 py-2" role="alert">
                         {wellDetailsError}
                       </p>
                     )}
@@ -902,7 +847,7 @@ export default function QpcrExperimentDetail() {
             )}
           </div>
           {templateSettingsDirty && canWrite && !targetsLocked && (
-            <div className="mt-4 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800" role="alert">
+            <div className="mt-4 rounded-lg border border-app-standard/30 bg-app-standard-muted px-4 py-3 text-sm text-app-warning-text" role="alert">
               <strong>Unsaved template settings.</strong> Save your settings before downloading a template.
             </div>
           )}
@@ -949,7 +894,7 @@ export default function QpcrExperimentDetail() {
           {QPCR_RESULTS_UPLOAD_ENABLED && canWrite && (
             <div className="space-y-3">
               {resultsError && (
-                <p className="text-sm text-app-trend-down rounded-lg bg-app-trend-down/10 px-3 py-2" role="alert">
+                <p className="text-sm text-app-danger-text rounded-lg bg-app-trend-down/10 px-3 py-2" role="alert">
                   {resultsError}
                 </p>
               )}

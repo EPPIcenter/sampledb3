@@ -278,6 +278,7 @@ function ContainerDerivationModalContent({
           <button
             type="button"
             onClick={onClose}
+            aria-label="Close"
             className="text-app-text-muted hover:text-app-text transition-colors"
             disabled={loading}
           >
@@ -288,13 +289,13 @@ function ContainerDerivationModalContent({
         </div>
 
         {error && (
-          <div className="mb-4 p-3 bg-app-trend-down/10 border border-app-trend-down rounded text-app-trend-down text-sm">
+          <div className="mb-4 p-3 bg-app-trend-down/10 border border-app-trend-down rounded text-app-danger-text text-sm">
             {error}
           </div>
         )}
 
         {warnings.length > 0 && (
-          <div className="mb-4 p-3 bg-yellow-50 border border-yellow-200 rounded text-yellow-700 text-sm">
+          <div className="mb-4 p-3 bg-app-standard-muted border border-app-standard/30 rounded text-app-warning-text text-sm">
             <div className="font-semibold mb-1">Warnings:</div>
             <ul className="list-disc list-inside">
               {warnings.map((warning, idx) => (
@@ -314,7 +315,7 @@ function ContainerDerivationModalContent({
           {/* Derivation type */}
           <div>
             <label className="block text-sm font-medium text-app-text mb-1">
-              Derivation type <span className="text-app-trend-down">*</span>
+              Derivation type <span className="text-app-danger-text">*</span>
             </label>
             <select
               value={formData.derivationType}
@@ -334,7 +335,7 @@ function ContainerDerivationModalContent({
           {/* Derived specimen type */}
           <div>
             <label className="block text-sm font-medium text-app-text mb-1">
-              Derived specimen type <span className="text-app-trend-down">*</span>
+              Derived specimen type <span className="text-app-danger-text">*</span>
             </label>
             <select
               value={formData.specimenTypeName}
@@ -355,7 +356,7 @@ function ContainerDerivationModalContent({
           {/* Derived container type */}
           <div>
             <label className="block text-sm font-medium text-app-text mb-1">
-              Derived container type <span className="text-app-trend-down">*</span>
+              Derived container type <span className="text-app-danger-text">*</span>
             </label>
             <select
               value={formData.containerType}
@@ -537,7 +538,7 @@ export default function ContainerDerivationModal({
   openKey = 0,
 }: ContainerDerivationModalProps) {
   return (
-    <Modal isOpen={isOpen} onClose={onClose} showCloseButton={false} size="md" contentClassName="p-0 sm:p-0">
+    <Modal isOpen={isOpen} onClose={onClose} showCloseButton={false} ariaLabel="Create Derivation" size="md" contentClassName="p-0 sm:p-0">
       <ContainerDerivationModalContent
         key={`${parentContainerId}-${openKey}`}
         parentContainerId={parentContainerId}

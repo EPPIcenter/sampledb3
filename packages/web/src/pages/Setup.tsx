@@ -163,7 +163,7 @@ export default function Setup() {
 
                     {submitError && (
                         <div className="mb-4 rounded-md bg-app-trend-down/10 p-4">
-                            <h3 className="text-sm font-medium text-app-trend-down">{submitError}</h3>
+                            <h3 className="text-sm font-medium text-app-danger-text">{submitError}</h3>
                         </div>
                     )}
 
@@ -235,7 +235,7 @@ export default function Setup() {
                                             <span className="font-medium flex-1">{loc.name}</span>
                                             <span className="text-sm text-app-text-muted bg-app-surface px-2 rounded">{loc.storageTypeId || 'N/A'}</span>
                                             <span className="text-sm text-app-text-muted">{loc.description}</span>
-                                            <button onClick={() => setLocations(locations.filter((_, i) => i !== idx))} className="text-app-trend-down hover:text-app-trend-down/80 font-bold px-2">
+                                            <button onClick={() => setLocations(locations.filter((_, i) => i !== idx))} className="text-app-danger-text hover:text-app-danger-text/80 font-bold px-2">
                                                 ×
                                             </button>
                                         </li>
@@ -256,7 +256,7 @@ export default function Setup() {
                                     </div>
                                     <button
                                         type="button"
-                                        className="mb-[1px] inline-flex items-center px-3 py-2 border border-transparent text-sm leading-4 font-medium rounded-md text-white bg-app-accent hover:bg-app-accent-hover"
+                                        className="mb-[1px] inline-flex items-center px-3 py-2 border border-transparent text-sm leading-4 font-medium rounded-md text-app-on-accent bg-app-accent hover:bg-app-accent-hover"
                                         onClick={(e) => {
                                             const nameInput = document.getElementById('newLocName') as HTMLInputElement
                                             const typeInput = document.getElementById('newLocType') as HTMLSelectElement
@@ -311,7 +311,7 @@ export default function Setup() {
                                     (step === 2 && !isStep2Valid) ||
                                     (step === 3 && !isStep3Valid)
                                 }
-                                className="inline-flex justify-center py-2 px-4 border border-transparent shadow-sm text-sm font-medium rounded-md text-white bg-app-accent hover:bg-app-accent-hover disabled:opacity-50"
+                                className="inline-flex justify-center py-2 px-4 border border-transparent shadow-sm text-sm font-medium rounded-md text-app-on-accent bg-app-accent hover:bg-app-accent-hover disabled:opacity-50"
                             >
                                 Next
                             </button>
@@ -319,7 +319,7 @@ export default function Setup() {
                             <button
                                 onClick={handleSubmit}
                                 disabled={loading}
-                                className="inline-flex justify-center py-2 px-4 border border-transparent shadow-sm text-sm font-medium rounded-md text-white bg-app-trend-up hover:bg-app-trend-up/90 disabled:opacity-50"
+                                className="inline-flex justify-center py-2 px-4 border border-transparent shadow-sm text-sm font-medium rounded-md text-app-on-accent bg-app-accent hover:bg-app-accent-hover disabled:opacity-50"
                             >
                                 {loading ? 'Initializing...' : 'Finish Setup'}
                             </button>
@@ -397,7 +397,7 @@ function SpecimenTypeEditor({ title, description, items, onUpdate }: {
                                         onClick={() => handleToggleContainerType(idx, ct.value)}
                                         className={`inline-flex items-center px-2 py-0.5 rounded text-xs font-medium transition-colors ${
                                             isSelected
-                                                ? 'bg-app-accent text-white hover:bg-app-accent-hover'
+                                                ? 'bg-app-accent text-app-on-accent hover:bg-app-accent-hover'
                                                 : 'bg-app-surface text-app-text-muted hover:bg-app-surface'
                                         }`}
                                         title={isSelected ? 'Click to remove' : 'Click to add'}
@@ -409,7 +409,7 @@ function SpecimenTypeEditor({ title, description, items, onUpdate }: {
                         </div>
                         <button 
                             onClick={() => onUpdate(items.filter((_, i) => i !== idx))} 
-                            className="text-app-text-muted hover:text-app-trend-down font-bold px-1.5 text-lg leading-none"
+                            className="text-app-text-muted hover:text-app-danger-text font-bold px-1.5 text-lg leading-none"
                             title="Remove"
                         >
                             ×
@@ -430,7 +430,7 @@ function SpecimenTypeEditor({ title, description, items, onUpdate }: {
                     <button
                         onClick={handleAdd}
                         disabled={!newItem.name}
-                        className="p-1.5 border border-transparent rounded bg-app-accent-muted text-app-accent-hover hover:bg-app-accent-muted/80 disabled:opacity-50 font-bold px-2 text-sm"
+                        className="p-1.5 border border-transparent rounded bg-app-accent-muted text-app-accent-on-tint hover:bg-app-accent-muted/80 disabled:opacity-50 font-bold px-2 text-sm"
                     >
                         +
                     </button>
@@ -447,7 +447,7 @@ function SpecimenTypeEditor({ title, description, items, onUpdate }: {
                                     onClick={() => handleToggleContainerType(null, ct.value)}
                                     className={`inline-flex items-center px-2 py-0.5 rounded text-xs font-medium transition-colors ${
                                         isSelected
-                                            ? 'bg-app-accent text-white hover:bg-app-accent-hover'
+                                            ? 'bg-app-accent text-app-on-accent hover:bg-app-accent-hover'
                                             : 'bg-app-surface text-app-text-muted hover:bg-app-surface'
                                     }`}
                                 >
@@ -522,7 +522,7 @@ function ListEditor({ title, description, items, onUpdate, fields }: {
                                 {item[f.name]}
                             </span>
                         ))}
-                        <button onClick={() => onUpdate(items.filter((_, i) => i !== idx))} className="text-app-text-muted hover:text-app-trend-down font-bold px-2">
+                        <button onClick={() => onUpdate(items.filter((_, i) => i !== idx))} className="text-app-text-muted hover:text-app-danger-text font-bold px-2">
                             ×
                         </button>
                     </li>
@@ -543,7 +543,7 @@ function ListEditor({ title, description, items, onUpdate, fields }: {
                 <button
                     onClick={handleAdd}
                     disabled={!newItem[fields[0].name]}
-                    className="p-1.5 border border-transparent rounded bg-app-accent-muted text-app-accent-hover hover:bg-app-accent-muted/80 disabled:opacity-50 font-bold px-2"
+                    className="p-1.5 border border-transparent rounded bg-app-accent-muted text-app-accent-on-tint hover:bg-app-accent-muted/80 disabled:opacity-50 font-bold px-2"
                 >
                     +
                 </button>
@@ -661,7 +661,7 @@ function CompositionEditor({ strains, onAdd }: { strains: StrainItem[], onAdd: (
                                 </span>
                                 <button
                                     onClick={() => handleRemoveStrain(cs.strainName)}
-                                    className="text-app-trend-down hover:text-app-trend-down/80 font-bold px-2"
+                                    className="text-app-danger-text hover:text-app-danger-text/80 font-bold px-2"
                                     title="Remove strain"
                                 >
                                     ×
@@ -669,7 +669,7 @@ function CompositionEditor({ strains, onAdd }: { strains: StrainItem[], onAdd: (
                             </li>
                         ))}
                     </ul>
-                    <div className={`text-xs font-medium ${isTotalValid ? 'text-app-trend-up' : 'text-app-trend-down'}`}>
+                    <div className={`text-xs font-medium ${isTotalValid ? 'text-app-success-text' : 'text-app-danger-text'}`}>
                         Total: {totalPercentage.toFixed(2)}% {isTotalValid ? '✓' : `(need ${(100 - totalPercentage).toFixed(2)}% more)`}
                     </div>
                 </div>
@@ -710,7 +710,7 @@ function CompositionEditor({ strains, onAdd }: { strains: StrainItem[], onAdd: (
                     <button
                         onClick={handleAddStrain}
                         disabled={!selectedStrain || !percentage || availableStrains.length === 0}
-                        className="px-3 py-1.5 text-xs bg-app-accent-muted text-app-accent-hover rounded hover:bg-blue-200 disabled:opacity-50"
+                        className="px-3 py-1.5 text-xs bg-app-accent-muted text-app-accent-on-tint rounded hover:bg-app-accent/25 disabled:opacity-50"
                     >
                         Add
                     </button>
@@ -720,7 +720,7 @@ function CompositionEditor({ strains, onAdd }: { strains: StrainItem[], onAdd: (
             <button
                 onClick={handleAddComposition}
                 disabled={!label || compositionStrains.length === 0 || !isTotalValid}
-                className="w-full px-3 py-2 text-sm bg-app-trend-up/10 text-app-trend-up rounded hover:bg-app-trend-up/20 disabled:opacity-50"
+                className="w-full px-3 py-2 text-sm bg-app-trend-up/10 text-app-success-text rounded hover:bg-app-trend-up/20 disabled:opacity-50"
             >
                 Add Composition
             </button>

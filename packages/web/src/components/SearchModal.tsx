@@ -1,5 +1,7 @@
 import { useState, useEffect, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { Pill } from '@eppicenter/ui/react'
+import { getEntityTypeTone } from '../lib/category-tones'
 import { searchApi, type SearchResult } from '../lib/api/search'
 import { useHotkey } from '../hooks/useHotkey'
 import { useBodyScrollLock } from '../hooks/useBodyScrollLock'
@@ -146,18 +148,6 @@ export default function SearchModal({ isOpen, onClose, initialQuery }: SearchMod
     return labels[type] || type
   }
 
-  const getTypeColor = (type: string) => {
-    const colors: Record<string, string> = {
-      specimen: 'bg-app-trend-up/10 text-app-trend-up',
-      container: 'bg-app-accent-muted text-app-accent-hover',
-      study: 'bg-purple-100 text-purple-800',
-      subject: 'bg-yellow-100 text-yellow-800',
-      location: 'bg-indigo-100 text-indigo-800',
-      control_batch: 'bg-pink-100 text-pink-800',
-    }
-    return colors[type] || 'bg-app-surface text-app-text'
-  }
-
   if (!isOpen) return null
 
   return (
@@ -241,9 +231,7 @@ export default function SearchModal({ isOpen, onClose, initialQuery }: SearchMod
                             <div className="flex items-center justify-between gap-2">
                               <div className="flex-1 min-w-0">
                                 <div className="flex items-center gap-2 flex-wrap">
-                                  <span className={`palette-item__type-badge ${getTypeColor(result.type)}`}>
-                                    {result.type}
-                                  </span>
+                                  <Pill tone={getEntityTypeTone(result.type)}>{result.type}</Pill>
                                   <p className="palette-item__title truncate">{result.title}</p>
                                 </div>
                                 <p className="palette-item__subtitle truncate">{result.subtitle}</p>

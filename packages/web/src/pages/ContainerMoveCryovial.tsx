@@ -58,7 +58,7 @@ export default function ContainerMoveCryovial() {
       return null
     }
     return (
-      <p className="text-xs text-app-trend-up mb-1">
+      <p className="text-xs text-app-success-text mb-1">
         ✓ Inferred from file name — you can change it below if needed.
       </p>
     )

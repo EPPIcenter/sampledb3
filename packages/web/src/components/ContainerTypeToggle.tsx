@@ -74,10 +74,10 @@ export default function ContainerTypeToggle({
             className={`inline-flex items-center px-2 py-0.5 rounded text-xs font-medium transition-colors ${
               isSelected
                 ? isInUse
-                  ? 'bg-app-accent text-white hover:bg-app-accent cursor-not-allowed'
-                  : 'bg-app-accent text-white hover:bg-app-accent-hover'
+                  ? 'bg-app-accent text-app-on-accent hover:bg-app-accent cursor-not-allowed'
+                  : 'bg-app-accent text-app-on-accent hover:bg-app-accent-hover'
                 : 'bg-app-surface text-app-text-muted hover:bg-app-border/80'
-            } ${isDisabled ? 'opacity-50 cursor-not-allowed' : ''}`}
+            } ${isDisabled && !(isSelected && isInUse) ? 'opacity-50 cursor-not-allowed' : ''}`}
             title={tooltip}
           >
             {isLoading ? (

@@ -2,6 +2,8 @@ import { useMemo, useState } from 'react'
 import type { StudySummary, StudyTimelineData } from '../lib/api/studies';
 import StatCard from './StatCard'
 import StatChart from './StatChart'
+import { SERIES_COLOR_COUNT } from '@eppicenter/ui/react'
+import { specimenTypeOrder } from '../lib/chart-series'
 import { useDateFilter, defaultMinDate } from '../contexts/DateFilterContext'
 import { calendarDaysBetween, formatDate, parseDisplayDate } from '../lib/date-utils'
 
@@ -212,12 +214,23 @@ export default function StudyStats({ summary, timelineData, statCardClassName, c
     }
   }, [summary, filteredData, timelineData, minDate, maxDate])
   // Transform data for charts using filtered summary
+  // Colour each specimen type by its place in the Study's own list, exactly as the Collection Timeline
+  // does, so a type keeps its colour across both charts and when the date range changes. Types past
+  // the eighth series colour are grey, as in the timeline's Other. Until the timeline data arrives the
+  // list's order is not known, so names are taken alphabetically.
   const specimenTypeChartData = useMemo(() => {
-    return displaySummary.specimenTypes.map((type) => ({
-      name: type.name,
-      value: type.count,
-    }))
-  }, [displaySummary.specimenTypes])
+    const order = timelineData
+      ? specimenTypeOrder(timelineData.specimenTypes)
+      : summary.specimenTypes.map((type) => type.name).sort((a, b) => a.localeCompare(b))
+    return displaySummary.specimenTypes.map((type) => {
+      const position = order.indexOf(type.name)
+      return {
+        name: type.name,
+        value: type.count,
+        seriesIndex: position === -1 ? SERIES_COLOR_COUNT : position,
+      }
+    })
+  }, [displaySummary.specimenTypes, summary.specimenTypes, timelineData])
 
   const containerTypeChartData = useMemo(() => {
     return Object.entries(displaySummary.containerTypes).map(([type, count]) => ({
@@ -382,7 +395,6 @@ export default function StudyStats({ summary, timelineData, statCardClassName, c
             type="pie"
             data={specimenTypeChartData}
             title="Specimens by Type"
-            labelThreshold={5}
             showPercentageList={true}
             cardClassName={cardClassName}
           />

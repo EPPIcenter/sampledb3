@@ -40,27 +40,27 @@ describe('BloodControls', () => {
   it('highlights Compositions tab when no search params', async () => {
     await render(<BloodControls />, { initialEntries: ['/blood-controls'] })
     await waitFor(() => {
-      expect(screen.getByRole('button', { name: /compositions/i })).toBeInTheDocument()
+      expect(screen.getByRole('tab', { name: /compositions/i })).toBeInTheDocument()
     })
-    const compositionsTab = screen.getByRole('button', { name: /compositions/i })
-    expect(compositionsTab).toHaveClass('blood-controls-tab-active')
+    const compositionsTab = screen.getByRole('tab', { name: /compositions/i })
+    expect(compositionsTab).toHaveAttribute('aria-selected', 'true')
   })
 
   it('highlights Control Batches tab when tab=batches', async () => {
     await render(<BloodControls />, { initialEntries: ['/blood-controls?tab=batches'] })
     await waitFor(() => {
-      expect(screen.getByRole('button', { name: /control batches/i })).toBeInTheDocument()
+      expect(screen.getByRole('tab', { name: /control batches/i })).toBeInTheDocument()
     })
-    const batchesTab = screen.getByRole('button', { name: /control batches/i })
-    expect(batchesTab).toHaveClass('blood-controls-tab-active')
+    const batchesTab = screen.getByRole('tab', { name: /control batches/i })
+    expect(batchesTab).toHaveAttribute('aria-selected', 'true')
   })
 
   it('highlights Compositions tab when tab=definitions', async () => {
     await render(<BloodControls />, { initialEntries: ['/blood-controls?tab=definitions'] })
     await waitFor(() => {
-      expect(screen.getByRole('button', { name: /compositions/i })).toBeInTheDocument()
+      expect(screen.getByRole('tab', { name: /compositions/i })).toBeInTheDocument()
     })
-    const compositionsTab = screen.getByRole('button', { name: /compositions/i })
-    expect(compositionsTab).toHaveClass('blood-controls-tab-active')
+    const compositionsTab = screen.getByRole('tab', { name: /compositions/i })
+    expect(compositionsTab).toHaveAttribute('aria-selected', 'true')
   })
 })

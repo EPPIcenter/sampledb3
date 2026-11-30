@@ -131,7 +131,7 @@ export default function LocationDetail() {
     return (
       <div className="storage-page">
         <div className="container mx-auto px-4 py-8 relative z-10">
-          <div className="text-center py-8 text-app-trend-down">Location not found</div>
+          <div className="text-center py-8 text-app-danger-text">Location not found</div>
         </div>
       </div>
     )

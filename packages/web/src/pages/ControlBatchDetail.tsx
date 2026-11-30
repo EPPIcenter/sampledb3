@@ -137,7 +137,7 @@ export default function ControlBatchDetail() {
     return (
       <div className="blood-controls-page">
         <div className="container mx-auto px-4 py-8 relative z-[1]">
-          <div className="text-center py-8 text-app-trend-down">Control batch not found</div>
+          <div className="text-center py-8 text-app-danger-text">Control batch not found</div>
         </div>
       </div>
     )
@@ -180,7 +180,7 @@ export default function ControlBatchDetail() {
                     <span className="text-[10px] uppercase font-bold tracking-wider" style={{ color: 'rgb(var(--app-text-muted))' }}>{item.containerCount} containers</span>
                   </div>
                 </div>
-                <span className="text-[10px] font-bold px-2 py-1 rounded-md border" style={isExhausted ? { background: 'rgb(var(--app-badge-bg))', color: 'rgb(var(--app-badge))', borderColor: 'rgb(var(--app-badge) / 0.3)' } : { background: 'rgb(var(--app-trend-up) / 0.1)', color: 'rgb(var(--app-trend-up))', borderColor: 'rgb(var(--app-trend-up) / 0.3)' }}>
+                <span className="text-[10px] font-bold px-2 py-1 rounded-md border" style={isExhausted ? { background: 'rgb(var(--app-badge-bg))', color: 'rgb(var(--app-badge))', borderColor: 'rgb(var(--app-badge) / 0.3)' } : { background: 'rgb(var(--app-trend-up) / 0.1)', color: 'rgb(var(--app-success-text))', borderColor: 'rgb(var(--app-trend-up) / 0.3)' }}>
                   {isExhausted ? 'EXHAUSTED' : 'IN STOCK'}
                 </span>
               </div>
@@ -191,7 +191,7 @@ export default function ControlBatchDetail() {
                 </div>
                 <div className="space-y-0.5 text-right">
                   <span className="text-[10px] uppercase font-bold" style={{ color: 'rgb(var(--app-text-muted))' }}>Available</span>
-                  <p className="text-sm font-bold" style={{ color: isExhausted ? 'rgb(var(--app-trend-down))' : 'rgb(var(--app-trend-up))' }}>
+                  <p className="text-sm font-bold" style={{ color: isExhausted ? 'rgb(var(--app-danger-text))' : 'rgb(var(--app-success-text))' }}>
                     {item.remainingQuantity.toLocaleString()} {item.unit}
                   </p>
                 </div>
@@ -358,7 +358,7 @@ export default function ControlBatchDetail() {
             <div className="dashboard-card p-6 blood-controls-reveal blood-controls-reveal-3">
               <div className="flex items-center justify-between mb-4">
                 <h2 className="blood-controls-section-title">Stock & Availability</h2>
-                <div className="flex items-center gap-1.5 px-2 py-1 rounded-full border" style={{ background: 'rgb(var(--app-trend-up) / 0.1)', color: 'rgb(var(--app-trend-up))', borderColor: 'rgb(var(--app-trend-up) / 0.3)' }}>
+                <div className="flex items-center gap-1.5 px-2 py-1 rounded-full border" style={{ background: 'rgb(var(--app-trend-up) / 0.1)', color: 'rgb(var(--app-success-text))', borderColor: 'rgb(var(--app-trend-up) / 0.3)' }}>
                   <span className="w-2 h-2 rounded-full animate-pulse" style={{ background: 'rgb(var(--app-trend-up))' }} />
                   <span className="text-xs font-bold uppercase tracking-tight">
                     {(summary.totalRemainingQuantity || 0).toLocaleString()} units in stock
@@ -389,7 +389,7 @@ export default function ControlBatchDetail() {
                           <button
                             onClick={() => handleDeleteSpecimen(s.id)}
                             className="text-xs px-2 py-0.5 rounded hover:opacity-80"
-                            style={{ color: 'rgb(var(--app-trend-down))', border: '1px solid rgb(var(--app-trend-down) / 0.3)' }}
+                            style={{ color: 'rgb(var(--app-danger-text))', border: '1px solid rgb(var(--app-trend-down) / 0.3)' }}
                           >
                             Delete
                           </button>
@@ -409,7 +409,7 @@ export default function ControlBatchDetail() {
           isOpen={createSpecimenModalOpen}
           onClose={() => setCreateSpecimenModalOpen(false)}
           title="Add Specimen"
-          size="xl"
+          size="lg"
           overlayClassName="blood-controls-modal-overlay"
           backdropClassName="fixed inset-0 bg-black/50 backdrop-blur-sm"
           panelClassName="blood-controls-modal-panel max-h-[90vh] overflow-y-auto"

@@ -4,6 +4,7 @@ import { getCompositionKey } from '../lib/composition-key'
 import EntityBreadcrumbs from '../components/EntityBreadcrumbs'
 import { useUser } from '../contexts/UserContext'
 import { getContainerTypeIcon } from '../lib/icons'
+import { getStrainFillClass } from '../lib/category-tones'
 import { useControlDefinitionsList } from '../hooks/useControls'
 import { DetailPageSkeleton, PageError, fromQuery, getQueryErrorMessage } from '../ui'
 import '../styles/blood-controls.css'
@@ -40,7 +41,7 @@ export default function CompositionDetail() {
     return (
       <div className="blood-controls-page">
         <div className="container mx-auto px-4 py-8 relative z-[1]">
-          <p className="text-app-trend-down">Invalid composition</p>
+          <p className="text-app-danger-text">Invalid composition</p>
           <Link to="/blood-controls" className="blood-controls-btn-secondary mt-4 inline-block">
             Back to Blood Controls
           </Link>
@@ -113,11 +114,10 @@ export default function CompositionDetail() {
               <div className="flex h-3 bg-app-surface rounded-full overflow-hidden">
                 {strains.map((s, idx) => {
                   const pct = s.percentage ?? 0
-                  const colors = ['bg-app-accent-muted0', 'bg-emerald-500', 'bg-amber-500', 'bg-purple-500', 'bg-rose-500', 'bg-cyan-500']
                   return (
                     <div
                       key={s.id}
-                      className={colors[idx % colors.length]}
+                      className={getStrainFillClass(idx)}
                       style={{ width: `${pct}%` }}
                       title={`${s.name}: ${pct}%`}
                     />
@@ -128,7 +128,7 @@ export default function CompositionDetail() {
                 {strains.map((s) => (
                   <span
                     key={s.id}
-                    className="inline-flex items-center px-3 py-1 rounded-md text-sm font-medium bg-app-accent-muted text-app-accent-hover border border-blue-100"
+                    className="inline-flex items-center px-3 py-1 rounded-md text-sm font-medium bg-app-accent-muted text-app-accent-on-tint border border-app-accent/30"
                   >
                     {s.name}
                     {s.percentage !== undefined && (

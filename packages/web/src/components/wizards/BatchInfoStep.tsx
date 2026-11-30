@@ -1,22 +1,16 @@
 import { useState, useEffect, useEffectEvent, useRef, useMemo } from 'react'
+import { Pill, SegmentedControl } from '@eppicenter/ui/react'
 import { useQueryClient } from '@tanstack/react-query'
 import { controlsApi } from '../../lib/api/controls'
 import type { ControlDefinition } from '../../lib/api/controls'
 import type { BatchInfo } from '../../pages/ControlBatchWizard'
 import { controlKeys, useControlDefinitionDetail, useControlDefinitionsList } from '../../hooks/useControls'
 import { useStrains } from '../../hooks/useReferenceData'
-import { PageError, SectionMessage, getQueryErrorMessage } from '../../ui'
+import { Button, PageError, SectionMessage, getQueryErrorMessage } from '../../ui'
 import { Modal } from '../../ui'
 import ControlDefinitionForm from '../forms/ControlDefinitionForm'
 import { localToday } from '../../lib/date-utils'
-
-const STRAIN_BAR_COLORS = [
-  'rgb(var(--app-accent))',
-  'rgb(100 116 139)',   /* slate */
-  'rgb(245 158 11)',    /* amber */
-  'rgb(190 18 60)',     /* blood-controls-badge */
-  'rgb(6 182 212)',     /* cyan */
-]
+import { getStrainFillClass } from '../../lib/category-tones'
 
 interface BatchInfoStepProps {
   batchInfo: BatchInfo
@@ -383,22 +377,16 @@ export default function BatchInfoStep({
             <div className="mb-4 p-3 rounded-lg border bg-app-card space-y-3" style={{ borderColor: 'rgb(var(--app-border))' }}>
               <div className="flex flex-wrap items-center gap-3">
                 <span className="blood-controls-filter-label">Strains</span>
-                <div className="flex rounded-lg border overflow-hidden" style={{ borderColor: 'rgb(var(--app-border))' }}>
-                  <button
-                    type="button"
-                    onClick={() => setStrainMatchMode('contains')}
-                    className={`px-3 py-1.5 text-xs font-medium transition-colors ${strainMatchMode === 'contains' ? 'blood-controls-pill-selected rounded-none' : 'blood-controls-pill rounded-none border-0'}`}
-                  >
-                    Contains
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setStrainMatchMode('exact')}
-                    className={`px-3 py-1.5 text-xs font-medium transition-colors ${strainMatchMode === 'exact' ? 'blood-controls-pill-selected rounded-none' : 'blood-controls-pill rounded-none border-0'}`}
-                  >
-                    Exact
-                  </button>
-                </div>
+                <SegmentedControl
+                  size="sm"
+                  label="Strain match"
+                  value={strainMatchMode}
+                  onChange={setStrainMatchMode}
+                  options={[
+                    { value: 'contains', label: 'Contains' },
+                    { value: 'exact', label: 'Exact' },
+                  ]}
+                />
                 <span className="text-xs" style={{ color: 'rgb(var(--app-text-muted))' }}>
                   {strainMatchMode === 'contains' ? 'Must contain all selected' : 'Exact strains only'}
                 </span>
@@ -407,9 +395,12 @@ export default function BatchInfoStep({
                 {strains.map((s) => {
                   const isSelected = strainFilters.includes(s.id.toString())
                   return (
-                    <button
+                    <Button
                       key={s.id}
-                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      aria-pressed={isSelected}
+                      className="rounded-full"
                       onClick={() => {
                         if (isSelected) {
                           setStrainFilters((prev) => prev.filter((id) => id !== s.id.toString()))
@@ -417,10 +408,9 @@ export default function BatchInfoStep({
                           setStrainFilters((prev) => [...prev, s.id.toString()])
                         }
                       }}
-                      className={`px-3 py-1 rounded-full text-xs font-medium border transition-all ${isSelected ? 'blood-controls-pill-selected' : 'blood-controls-pill'}`}
                     >
                       {s.name}
-                    </button>
+                    </Button>
                   )
                 })}
                 {strains.length === 0 && (
@@ -549,10 +539,8 @@ export default function BatchInfoStep({
                               return (
                                 <div
                                   key={s.id}
-                                  style={{
-                                    width: `${pct}%`,
-                                    backgroundColor: STRAIN_BAR_COLORS[idx % STRAIN_BAR_COLORS.length],
-                                  }}
+                                  className={getStrainFillClass(idx)}
+                                  style={{ width: `${pct}%` }}
                                   title={`${s.name}: ${pct}%`}
                                 />
                               )
@@ -560,21 +548,10 @@ export default function BatchInfoStep({
                           </div>
                           <div className="flex flex-wrap gap-1">
                             {def.strains.map((s, idx) => (
-                              <span
-                                key={s.id}
-                                className="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium border"
-                                style={{
-                                  color: 'rgb(var(--app-text))',
-                                  backgroundColor: 'rgb(var(--app-surface))',
-                                  borderColor: 'rgb(var(--app-border))',
-                                }}
-                                title={s.percentage != null ? `${s.percentage}%` : undefined}
-                              >
+                              <Pill key={s.id}>
                                 {s.name}
-                                {s.percentage != null && (
-                                  <span className="ml-1 opacity-80">({s.percentage}%)</span>
-                                )}
-                              </span>
+                                {s.percentage != null && <span className="opacity-80">({s.percentage}%)</span>}
+                              </Pill>
                             ))}
                           </div>
                         </div>
@@ -586,7 +563,7 @@ export default function BatchInfoStep({
             )}
           </div>
           {errors.controlDefinitionId && (
-            <p className="mt-1 text-sm text-app-trend-down">{errors.controlDefinitionId}</p>
+            <p className="mt-1 text-sm text-app-danger-text">{errors.controlDefinitionId}</p>
           )}
           </div>
         </div>
@@ -629,7 +606,7 @@ export default function BatchInfoStep({
               </div>
             )}
           </div>
-          {errors.name && <p className="mt-1 text-sm text-app-trend-down">{errors.name}</p>}
+          {errors.name && <p className="mt-1 text-sm text-app-danger-text">{errors.name}</p>}
           {nameSuggestion && !errors.name && (
             <p className="mt-1 text-sm" style={{ color: 'rgb(var(--app-accent))' }}>
               Use suggestion: <button
@@ -678,7 +655,6 @@ export default function BatchInfoStep({
       <Modal
         isOpen={showCreateModal}
         onClose={() => setShowCreateModal(false)}
-        layout="centered"
         size="lg"
         showCloseButton={false}
         overlayClassName="blood-controls-modal-overlay z-50"

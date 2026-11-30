@@ -1,6 +1,6 @@
 /**
  * Settings page – "Modern precision lab" theme
- * Scoped to .settings-page. Uses app design tokens (see tokens.css).
+ * Scoped to .settings-page. Uses app design tokens (from @eppicenter/ui).
  */
 
 .settings-page {
@@ -72,7 +72,7 @@
 
 .settings-page .settings-nav-category.settings-nav-category-active {
   background: rgb(var(--app-accent-muted));
-  color: rgb(var(--app-accent-hover));
+  color: rgb(var(--app-accent-on-tint));
 }
 
 .settings-page .settings-nav-category:focus-visible {
@@ -93,7 +93,7 @@
 
 .settings-page .settings-nav-section.settings-nav-section-active {
   background: rgb(var(--app-accent-muted));
-  color: rgb(var(--app-accent-hover));
+  color: rgb(var(--app-accent-on-tint));
   border-left: 2px solid rgb(var(--app-accent));
 }
 
@@ -131,39 +131,13 @@
 /* Primary submit button (forms) */
 .settings-page form button[type="submit"]:not(:disabled) {
   background: rgb(var(--app-accent));
-  color: white;
+  color: rgb(var(--app-on-accent));
   border: none;
   transition: background 0.15s ease;
 }
 
 .settings-page form button[type="submit"]:not(:disabled):hover {
   background: rgb(var(--app-accent-hover));
-}
-
-/* Override Tailwind gray/blue utilities so form content uses theme tokens */
-.settings-page .text-gray-900,
-.settings-page .text-gray-700,
-.settings-page .text-gray-800 {
-  color: rgb(var(--app-text));
-}
-
-.settings-page .text-gray-600,
-.settings-page .text-gray-500,
-.settings-page .text-gray-400 {
-  color: rgb(var(--app-text-muted));
-}
-
-.settings-page .border-gray-200,
-.settings-page .border-gray-300 {
-  border-color: rgb(var(--app-border));
-}
-
-.settings-page .bg-gray-50 {
-  background-color: rgb(var(--app-surface));
-}
-
-.settings-page .bg-gray-100 {
-  background-color: rgb(var(--app-border) / 0.4);
 }
 
 .settings-page input,
@@ -173,87 +147,17 @@
   color: rgb(var(--app-text));
 }
 
-.settings-page .bg-blue-50,
-.settings-page .bg-blue-100 {
-  background-color: rgb(var(--app-accent-muted));
-}
-
-.settings-page .border-blue-200,
-.settings-page .border-blue-300 {
-  border-color: rgb(var(--app-accent) / 0.5);
-}
-
-.settings-page .text-blue-600,
-.settings-page .text-blue-700,
-.settings-page .text-blue-800 {
-  color: rgb(var(--app-accent-hover));
-}
-
-.settings-page .bg-blue-600,
-.settings-page .bg-blue-700 {
-  background-color: rgb(var(--app-accent));
-}
-
-.settings-page .hover\:bg-blue-700:hover {
-  background-color: rgb(var(--app-accent-hover));
-}
-
-.settings-page .hover\:bg-blue-50:hover,
-.settings-page .hover\:border-blue-300:hover {
-  border-color: rgb(var(--app-accent) / 0.5);
-}
-
-.settings-page .hover\:bg-blue-50:hover {
-  background-color: rgb(var(--app-accent-muted));
-}
-
-.settings-page .hover\:bg-gray-50:hover {
-  background-color: rgb(var(--app-surface));
-}
-
-.settings-page .hover\:text-blue-800:hover {
-  color: rgb(var(--app-accent-hover));
-}
-
-.settings-page .hover\:text-gray-800:hover,
-.settings-page .hover\:text-gray-700:hover {
-  color: rgb(var(--app-text));
-}
-
-.settings-page .hover\:text-gray-600:hover {
-  color: rgb(var(--app-text-muted));
-}
-
-/* Disabled secondary button */
-.settings-page .bg-gray-300.text-gray-500 {
-  background-color: rgb(var(--app-border));
-  color: rgb(var(--app-text-muted));
-}
-
-/* Info icon in nav (when inside settings-page) */
-.settings-page .bg-blue-100.text-blue-600,
-.settings-page .hover\:bg-blue-200:hover {
-  background-color: rgb(var(--app-accent-muted));
-  color: rgb(var(--app-accent-hover));
-}
-
-.settings-page .focus\:ring-blue-500:focus,
-.settings-page .focus\:border-blue-500:focus {
-  --tw-ring-color: rgb(var(--app-accent) / 0.5);
-  border-color: rgb(var(--app-accent) / 0.5);
-}
-
 /* Alerts */
 .settings-page .settings-alert-error {
   background: rgb(var(--app-trend-down) / 0.1);
   border: 1px solid rgb(var(--app-trend-down) / 0.4);
-  color: rgb(var(--app-trend-down));
+  color: rgb(var(--app-danger-text));
 }
 
 .settings-page .settings-alert-success {
   background: rgb(var(--app-trend-up) / 0.1);
   border: 1px solid rgb(var(--app-trend-up) / 0.4);
-  color: rgb(var(--app-trend-up));
+  color: rgb(var(--app-success-text));
 }
 
 /* StatCard / StatChart number styling */
@@ -285,8 +189,7 @@
   animation: settingsPulse 1.5s ease-in-out infinite;
 }
 
-.settings-page .settings-card .animate-pulse,
-.settings-page .settings-card [class*="bg-gray-200"] {
+.settings-page .settings-card .animate-pulse {
   background: rgb(var(--app-border) / 0.6);
 }
 

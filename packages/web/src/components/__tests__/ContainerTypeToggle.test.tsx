@@ -18,6 +18,27 @@ describe('ContainerTypeToggle', () => {
     expect(screen.getByRole('button', { name: /micronix/i })).toHaveAttribute('aria-pressed', 'false')
   })
 
+  it('keeps an in-use type at full strength: it is on, only locked, unlike a type the user cannot change', async () => {
+    await render(
+      <ContainerTypeToggle
+        specimenTypeId={3}
+        allowedTypes={['cryovial_tube']}
+        usageInfo={{ cryovial_tube: true }}
+        onToggle={vi.fn()}
+      />,
+    )
+
+    const inUse = screen.getByRole('button', { name: /cryovial/i })
+    expect(inUse).toBeDisabled()
+    expect(inUse).not.toHaveClass('opacity-50')
+  })
+
+  it('fades every type when the toggle is disabled', async () => {
+    await render(<ContainerTypeToggle specimenTypeId={3} allowedTypes={[]} disabled onToggle={vi.fn()} />)
+
+    expect(screen.getByRole('button', { name: /micronix/i })).toHaveClass('opacity-50')
+  })
+
   it('turns a container type on through onToggle', async () => {
     const user = userEvent.setup()
     const onToggle = vi.fn().mockResolvedValue(undefined)

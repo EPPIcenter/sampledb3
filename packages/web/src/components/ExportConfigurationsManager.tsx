@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from 'react'
+import { Tabs } from '@eppicenter/ui/react'
 import { exportConfigurationsApi, settingsApi } from '../lib/api/settings';
 import type { ExportConfigurations, ExportConfiguration } from '../lib/api/settings';
 import {
@@ -369,7 +370,7 @@ export default function ExportConfigurationsManager({
     <div className="space-y-4">
       {error && (
         <div className="rounded-md bg-app-trend-down/10 p-2">
-          <p className="text-xs font-medium text-app-trend-down">{error}</p>
+          <p className="text-xs font-medium text-app-danger-text">{error}</p>
         </div>
       )}
 
@@ -414,41 +415,24 @@ export default function ExportConfigurationsManager({
         )}
       </div>
 
-      {/* Tabs */}
-      <div className="flex gap-2 border-b border-app-border mb-4">
-        <button
-          type="button"
-          onClick={() => setActiveTab('shared')}
-          className={`px-4 py-2 text-sm font-medium border-b-2 transition-colors ${
-            activeTab === 'shared'
-              ? 'border-app-accent text-app-accent'
-              : 'border-transparent text-app-text-muted hover:text-app-text'
-          }`}
-        >
-          Shared Configurations
-          {sharedConfigurations.length > 0 && (
-            <span className="ml-2 text-xs bg-app-surface text-app-text-muted px-2 py-0.5 rounded-full">
-              {sharedConfigurations.length}
-            </span>
-          )}
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveTab('personal')}
-          className={`px-4 py-2 text-sm font-medium border-b-2 transition-colors ${
-            activeTab === 'personal'
-              ? 'border-app-accent text-app-accent'
-              : 'border-transparent text-app-text-muted hover:text-app-text'
-          }`}
-        >
-          My Configurations
-          {personalConfigurations.length > 0 && (
-            <span className="ml-2 text-xs bg-app-accent-muted text-app-accent-hover px-2 py-0.5 rounded-full">
-              {personalConfigurations.length}
-            </span>
-          )}
-        </button>
-      </div>
+      <Tabs
+        className="mb-4"
+        label="Export configurations"
+        value={activeTab}
+        onChange={setActiveTab}
+        tabs={[
+          {
+            value: 'shared',
+            label: 'Shared Configurations',
+            count: sharedConfigurations.length > 0 ? sharedConfigurations.length : undefined,
+          },
+          {
+            value: 'personal',
+            label: 'My Configurations',
+            count: personalConfigurations.length > 0 ? personalConfigurations.length : undefined,
+          },
+        ]}
+      />
 
       {loading ? (
         <div className="text-center py-8 text-app-text-muted">Loading configurations...</div>
@@ -473,12 +457,12 @@ export default function ExportConfigurationsManager({
                       </span>
                     )}
                     {activeTab === 'personal' && (
-                      <span className="text-xs font-medium text-app-accent-hover bg-app-accent-muted px-2 py-1 rounded">
+                      <span className="text-xs font-medium text-app-accent-on-tint bg-app-accent-muted px-2 py-1 rounded">
                         Personal
                       </span>
                     )}
                     {config.isDefault && (
-                      <span className="text-xs font-medium text-app-accent-hover bg-app-accent-muted px-2 py-1 rounded">
+                      <span className="text-xs font-medium text-app-accent-on-tint bg-app-accent-muted px-2 py-1 rounded">
                         Default
                       </span>
                     )}
@@ -511,7 +495,7 @@ export default function ExportConfigurationsManager({
                         <button
                           type="button"
                           onClick={() => handleDelete(index, 'shared')}
-                          className="text-xs text-app-trend-down hover:text-app-trend-down/80"
+                          className="text-xs text-app-danger-text hover:text-app-danger-text/80"
                         >
                           Delete
                         </button>
@@ -529,7 +513,7 @@ export default function ExportConfigurationsManager({
                         <button
                           type="button"
                           onClick={() => handleDelete(index, 'personal')}
-                          className="text-xs text-app-trend-down hover:text-app-trend-down/80"
+                          className="text-xs text-app-danger-text hover:text-app-danger-text/80"
                         >
                           Delete
                         </button>
@@ -641,7 +625,7 @@ export default function ExportConfigurationsManager({
                     <button
                       type="button"
                       onClick={() => handleToggleColumn(columnKey)}
-                      className="p-1 text-app-trend-down hover:text-app-trend-down/80"
+                      className="p-1 text-app-danger-text hover:text-app-danger-text/80"
                       title="Remove"
                       onMouseDown={(e) => e.stopPropagation()}
                     >
@@ -694,7 +678,7 @@ export default function ExportConfigurationsManager({
             <button
               type="button"
               onClick={editingIndex !== null ? handleUpdate : handleAdd}
-              className="px-4 py-2 text-sm font-medium text-white bg-app-accent rounded-lg hover:bg-app-accent-hover"
+              className="px-4 py-2 text-sm font-medium text-app-on-accent bg-app-accent rounded-lg hover:bg-app-accent-hover"
             >
               {editingIndex !== null ? 'Save' : activeTab === 'personal' ? 'Create' : 'Add'}
             </button>

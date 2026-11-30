@@ -142,7 +142,7 @@ export default function ContainerTypeManager({
             type="button"
             onClick={handleSave}
             disabled={loading || saving}
-            className="px-4 py-2 bg-app-accent text-white rounded-lg hover:bg-app-accent-hover disabled:opacity-50"
+            className="px-4 py-2 bg-app-accent text-app-on-accent rounded-lg hover:bg-app-accent-hover disabled:opacity-50"
           >
             {saving ? 'Saving...' : 'Save'}
           </button>
@@ -150,7 +150,7 @@ export default function ContainerTypeManager({
       }
     >
             {error && (
-              <div className="mb-4 bg-app-trend-down/10 border border-app-trend-down text-app-trend-down px-4 py-3 rounded">
+              <div className="mb-4 bg-app-trend-down/10 border border-app-trend-down text-app-danger-text px-4 py-3 rounded">
                 {error}
               </div>
             )}

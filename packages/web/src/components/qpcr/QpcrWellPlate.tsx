@@ -35,7 +35,7 @@ function getWellContentType(well: QpcrExperimentWell | undefined): 'standard' | 
 }
 
 const WELL_STYLES: Record<'standard' | 'unknown' | 'negative' | 'empty', string> = {
-  standard: 'bg-amber-50 border-amber-300/80 text-amber-900',
+  standard: 'bg-app-standard-muted border-app-standard/60 text-app-warning-text',
   unknown: 'bg-app-accent-muted/90 border-app-accent/50/70 text-app-text',
   negative: 'bg-app-surface border-app-border text-app-text-muted',
   empty: 'bg-app-surface/80 border-app-border text-app-text-muted',
@@ -115,7 +115,7 @@ export default function QpcrWellPlate({ wells, selectedWellPosition = null, onWe
       </div>
       <div className="mt-4 flex flex-wrap gap-6 text-xs text-app-text-muted">
         <span className="flex items-center gap-2">
-          <span className="h-3.5 w-3.5 rounded border border-amber-300/80 bg-amber-50" /> Standard
+          <span className="h-3.5 w-3.5 rounded border border-app-standard/60 bg-app-standard-muted" /> Standard
         </span>
         <span className="flex items-center gap-2">
           <span className="h-3.5 w-3.5 rounded border border-app-accent/50/70 bg-app-accent-muted" /> Unknown (study sample)

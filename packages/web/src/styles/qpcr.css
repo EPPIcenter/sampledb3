@@ -1,6 +1,6 @@
 /**
  * qPCR experiment UI – "Precision lab" theme
- * Scoped to .qpcr-theme wrapper on list, new, and detail pages. Uses app design tokens (see tokens.css).
+ * Scoped to .qpcr-theme wrapper on list, new, and detail pages. Uses app design tokens (from @eppicenter/ui).
  */
 
 .qpcr-theme {
@@ -59,7 +59,7 @@
   padding: 0.625rem 1rem;
   border-radius: 0.5rem;
   font-weight: 500;
-  color: white;
+  color: rgb(var(--app-on-accent));
   background-color: rgb(var(--app-accent));
   transition: background-color 0.15s;
 }
@@ -67,7 +67,6 @@
   background-color: rgb(var(--app-accent-hover));
 }
 .qpcr-theme .qpcr-btn-primary:disabled {
-  opacity: 0.5;
   cursor: not-allowed;
 }
 
@@ -99,7 +98,7 @@
   font-weight: 500;
   border: 1px solid rgb(var(--app-trend-down) / 0.5);
   background: rgb(var(--app-card));
-  color: rgb(var(--app-trend-down));
+  color: rgb(var(--app-danger-text));
   transition: background-color 0.15s;
 }
 .qpcr-theme .qpcr-btn-danger:hover {
@@ -107,50 +106,6 @@
 }
 .qpcr-theme .qpcr-btn-danger:disabled {
   opacity: 0.5;
-}
-
-/* Status pills */
-.qpcr-theme .qpcr-pill-setup {
-  display: inline-flex;
-  align-items: center;
-  border-radius: 9999px;
-  background: rgb(var(--app-standard-muted));
-  padding: 0.125rem 0.625rem;
-  font-size: 0.75rem;
-  font-weight: 500;
-  color: rgb(var(--app-standard));
-}
-.qpcr-theme .qpcr-pill-template {
-  display: inline-flex;
-  align-items: center;
-  border-radius: 9999px;
-  background: rgb(var(--app-accent-muted));
-  padding: 0.125rem 0.625rem;
-  font-size: 0.75rem;
-  font-weight: 500;
-  color: rgb(var(--app-accent-hover));
-}
-.qpcr-theme .qpcr-pill-results {
-  display: inline-flex;
-  align-items: center;
-  border-radius: 9999px;
-  background: rgb(var(--app-trend-up) / 0.15);
-  padding: 0.125rem 0.625rem;
-  font-size: 0.75rem;
-  font-weight: 500;
-  color: rgb(var(--app-trend-up));
-}
-
-/* Fallback pill for unknown status */
-.qpcr-theme .qpcr-pill-unknown {
-  display: inline-flex;
-  align-items: center;
-  border-radius: 9999px;
-  background: rgb(var(--app-surface));
-  padding: 0.125rem 0.625rem;
-  font-size: 0.75rem;
-  font-weight: 500;
-  color: rgb(var(--app-text-muted));
 }
 
 /* Card surface */
@@ -240,8 +195,4 @@
 .qpcr-theme .qpcr-table-wrapper tbody td {
   border-bottom: 1px solid rgb(var(--app-border));
   color: rgb(var(--app-text));
-}
-
-.qpcr-theme .qpcr-table-wrapper tbody tr.bg-blue-50 {
-  background-color: rgb(var(--app-accent-muted) / 0.5);
 }

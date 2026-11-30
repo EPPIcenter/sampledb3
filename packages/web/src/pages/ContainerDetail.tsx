@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useParams, Link, useNavigate } from 'react-router-dom'
+import { Pill, type Tone } from '@eppicenter/ui/react'
 import type { Derivation } from '../lib/api/derivations'
 import EntityBreadcrumbs from '../components/EntityBreadcrumbs'
 import { getContainerTypeIcon, getContainerTypeName, getSpecimenTypeIcon } from '../lib/icons'
@@ -25,14 +26,16 @@ import {
 import '../styles/storage.css'
 import { formatDate } from '../lib/date-utils'
 
-function statusColor(name: string): string {
+// The container's state, shown as solid pills beside Edit so Archived or Exhausted stands out.
+function statusTone(name: string): Tone {
   const key = name.toLowerCase()
-  if (key.includes('active') || key.includes('in use') || key.includes('in-use')) return 'bg-app-trend-up/100'
-  if (key.includes('used')) return 'bg-app-accent-muted0'
-  if (key.includes('archived')) return 'bg-yellow-500'
-  if (key.includes('discard') || key.includes('destroy')) return 'bg-app-trend-down/100'
-  return 'bg-gray-400'
+  if (key.includes('active') || key.includes('in use') || key.includes('in-use')) return 'success'
+  if (key.includes('used')) return 'info'
+  if (key.includes('archived')) return 'warning'
+  if (key.includes('discard') || key.includes('destroy')) return 'danger'
+  return 'neutral'
 }
+const HEADER_PILL = 'px-3 py-1 text-sm font-medium'
 
 export default function ContainerDetail() {
   const { id } = useParams<{ id: string }>()
@@ -89,7 +92,7 @@ export default function ContainerDetail() {
     return (
       <div className="storage-page">
         <div className="container mx-auto px-4 py-8 relative z-10">
-          <div className="text-center py-8 text-app-trend-down">Container not found</div>
+          <div className="text-center py-8 text-app-danger-text">Container not found</div>
         </div>
       </div>
     )
@@ -188,7 +191,7 @@ export default function ContainerDetail() {
       <div className="storage-card storage-reveal storage-reveal-2">
         {/* Header with Title and Badges */}
         <div className="storage-card-divider px-6 py-4 border-b">
-          <div className="flex items-start justify-between">
+          <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="flex items-center gap-3">
               <div className="text-2xl" style={{ color: 'rgb(var(--app-text-muted))' }}>{containerTypeIcon}</div>
               <div>
@@ -209,7 +212,7 @@ export default function ContainerDetail() {
                 )}
               </div>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               {canWrite && (
                 <button
                   onClick={() => setShowEditModal(true)}
@@ -219,18 +222,13 @@ export default function ContainerDetail() {
                 </button>
               )}
               {container.tags?.map((tag) => (
-                <span
-                  key={tag.id}
-                  className={`inline-flex items-center px-3 py-1 rounded-md text-sm font-medium text-white ${statusColor(tag.name)}`}
-                >
+                <Pill key={tag.id} tone={statusTone(tag.name)} variant="solid" className={HEADER_PILL}>
                   {tag.name}
-                </span>
+                </Pill>
               ))}
-              <span
-                className={`inline-flex items-center px-3 py-1 rounded-md text-sm font-medium text-white ${(container.remainingQuantity ?? 0) > 0 ? 'bg-app-trend-up/100' : 'bg-app-trend-down/100'}`}
-              >
+              <Pill tone={(container.remainingQuantity ?? 0) > 0 ? 'success' : 'danger'} variant="solid" className={HEADER_PILL}>
                 {(container.remainingQuantity ?? 0) > 0 ? 'In Use' : 'Exhausted'}
-              </span>
+              </Pill>
             </div>
           </div>
         </div>
@@ -422,12 +420,7 @@ export default function ContainerDetail() {
               {container.tags && Array.isArray(container.tags) && container.tags.length > 0 && (
                 <div className="flex flex-wrap gap-1.5">
                   {container.tags.map((tag: { id: number; name: string }) => (
-                    <span
-                      key={tag.id}
-                      className="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium border border-app-border bg-app-surface text-app-text"
-                    >
-                      {tag.name}
-                    </span>
+                    <Pill key={tag.id}>{tag.name}</Pill>
                   ))}
                 </div>
               )}
@@ -557,8 +550,8 @@ export default function ContainerDetail() {
                               {container?.remainingQuantity != null && (
                                 <span className={`text-xs px-2 py-0.5 rounded font-medium ${
                                   (container.remainingQuantity ?? 0) > 0 
-                                    ? 'bg-app-trend-up/10 text-app-trend-up' 
-                                    : 'bg-app-trend-down/10 text-app-trend-down'
+                                    ? 'bg-app-trend-up/10 text-app-success-text' 
+                                    : 'bg-app-trend-down/10 text-app-danger-text'
                                 }`}>
                                   {(container.remainingQuantity ?? 0) > 0 ? 'In Use' : 'Exhausted'}
                                 </span>

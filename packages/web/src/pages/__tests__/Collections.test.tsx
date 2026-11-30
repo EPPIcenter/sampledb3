@@ -94,7 +94,7 @@ describe('Collections page', () => {
     await waitFor(() => {
       expect(screen.getByText('Plate Alpha')).toBeInTheDocument()
     })
-    const cryovialTab = screen.getByRole('button', { name: /Cryovial Boxes/i })
+    const cryovialTab = screen.getByRole('tab', { name: /Cryovial Boxes/i })
     await user.click(cryovialTab)
     await waitFor(() => {
       expect(screen.getByText('Cryo Box Beta')).toBeInTheDocument()
@@ -107,7 +107,7 @@ describe('Collections page', () => {
   it('renders name links with correct detail URLs', async () => {
     const user = userEvent.setup()
     await render(<Collections />)
-    const allTab = await screen.findByRole('button', { name: 'All' })
+    const allTab = await screen.findByRole('tab', { name: 'All' })
     await user.click(allTab)
     const plateLink = await screen.findByRole('link', { name: 'Plate Alpha' })
     expect(plateLink).toHaveAttribute('href', '/collections/micronix-plates/1')
@@ -117,11 +117,11 @@ describe('Collections page', () => {
 
   it('shows All tab and other type tabs', async () => {
     await render(<Collections />)
-    expect(screen.getByRole('button', { name: 'All' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /Micronix Plates/i })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /Cryovial Boxes/i })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /^Boxes$/i })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /^Bags$/i })).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: 'All' })).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: /Micronix Plates/i })).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: /Cryovial Boxes/i })).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: /^Boxes$/i })).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: /^Bags$/i })).toBeInTheDocument()
   })
 
   it('uses URL as source of truth for tab so tab and page reset when opening with ?tab=', async () => {
@@ -132,8 +132,8 @@ describe('Collections page', () => {
     expect(screen.queryByText('Cryo Box Beta')).not.toBeInTheDocument()
     expect(screen.queryByText('Generic Box Gamma')).not.toBeInTheDocument()
     expect(screen.queryByText('Bag Delta')).not.toBeInTheDocument()
-    const micronixTab = screen.getByRole('button', { name: /Micronix Plates/i })
-    expect(micronixTab).toHaveClass(/border-\[rgb\(var\(--app-accent\)\)\]/)
+    const micronixTab = screen.getByRole('tab', { name: /Micronix Plates/i })
+    expect(micronixTab).toHaveAttribute('aria-selected', 'true')
   })
 
   it('after sorting by Items and switching to a type tab, list shows only that type', async () => {
@@ -147,7 +147,7 @@ describe('Collections page', () => {
     await waitFor(() => {
       expect(screen.getByText('Plate Alpha')).toBeInTheDocument()
     })
-    const micronixTab = screen.getByRole('button', { name: /Micronix Plates/i })
+    const micronixTab = screen.getByRole('tab', { name: /Micronix Plates/i })
     await user.click(micronixTab)
     await waitFor(() => {
       expect(screen.getByText('Plate Alpha')).toBeInTheDocument()

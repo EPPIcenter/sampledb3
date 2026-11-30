@@ -78,7 +78,7 @@ export default function QpcrExperimentNew() {
           <form onSubmit={handleSubmit} className="space-y-5">
             {error && (
               <div
-                className="rounded-lg border border-app-trend-down bg-app-trend-down/10 p-3 text-sm text-app-trend-down"
+                className="rounded-lg border border-app-trend-down bg-app-trend-down/10 p-3 text-sm text-app-danger-text"
                 role="alert"
               >
                 {error}

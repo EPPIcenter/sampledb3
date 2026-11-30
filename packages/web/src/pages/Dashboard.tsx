@@ -21,6 +21,7 @@ import {
 } from '../hooks/useDashboard'
 import type { UseQueryResult } from '@tanstack/react-query'
 import { Button, SectionMessage, SkeletonCard, getQueryErrorMessage } from '../ui'
+import { ENTITY_TYPE_TONES } from '../lib/category-tones'
 
 const TREND_DESCRIPTION = 'Added in the last 30 days, compared with the 30 days before'
 
@@ -365,14 +366,14 @@ export default function Dashboard() {
                   {...countTileProps(counts.specimens, 'Specimens')}
                   linkTo="/specimens"
                   trend={trendBadge(specimensTrend.data)}
-                  color="green"
+                  tone={ENTITY_TYPE_TONES.specimen}
                   index={4}
                 />
                 <MetricCard
                   title="Containers"
                   {...countTileProps(counts.containers, 'Containers')}
                   linkTo="/locations"
-                  color="orange"
+                  tone={ENTITY_TYPE_TONES.container}
                   index={5}
                 />
               </div>
@@ -385,14 +386,14 @@ export default function Dashboard() {
                   {...countTileProps(counts.studies, 'Studies')}
                   linkTo="/studies"
                   trend={trendBadge(studiesTrend.data)}
-                  color="blue"
+                  tone={ENTITY_TYPE_TONES.study}
                   index={6}
                 />
                 <MetricCard
                   title="Subjects"
                   {...countTileProps(counts.subjects, 'Subjects')}
                   trend={trendBadge(subjectsTrend.data)}
-                  color="purple"
+                  tone={ENTITY_TYPE_TONES.subject}
                   index={7}
                 />
               </div>
@@ -404,7 +405,7 @@ export default function Dashboard() {
                   title="Locations"
                   {...countTileProps(counts.locations, 'Locations')}
                   linkTo="/locations"
-                  color="indigo"
+                  tone={ENTITY_TYPE_TONES.location}
                   index={8}
                 />
               </div>

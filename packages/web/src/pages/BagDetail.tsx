@@ -101,7 +101,7 @@ export default function BagDetail() {
     return (
       <div className="storage-page">
         <div className="container mx-auto px-4 py-8 relative z-10">
-          <div className="text-center py-8 text-app-trend-down">Bag not found</div>
+          <div className="text-center py-8 text-app-danger-text">Bag not found</div>
         </div>
       </div>
     )
@@ -294,7 +294,7 @@ export default function BagDetail() {
                             </div>
                           </div>
                           <div className="flex flex-col items-end gap-0.5 flex-shrink-0 ml-1">
-                            <div className={`px-1 py-0.5 rounded text-[8px] font-bold ${p.container?.remainingQuantity > 0 ? 'bg-app-trend-up/10 text-app-trend-up' : 'bg-app-trend-down/10 text-app-trend-down'}`}>
+                            <div className={`px-1 py-0.5 rounded text-[8px] font-bold ${p.container?.remainingQuantity > 0 ? 'bg-app-trend-up/10 text-app-success-text' : 'bg-app-trend-down/10 text-app-danger-text'}`}>
                               {p.container?.remainingQuantity > 0 ? 'ACTIVE' : 'EMPTY'}
                             </div>
                           </div>

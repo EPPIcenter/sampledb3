@@ -53,7 +53,7 @@ export default function MicronixScannerConfigPanel({
       </div>
 
       {!selectedConfigId && scannerConfigurations.length > 0 && (
-        <p className="text-sm text-amber-600 mb-2">Please select a scanner configuration before uploading files.</p>
+        <p className="text-sm text-app-warning-text mb-2">Please select a scanner configuration before uploading files.</p>
       )}
 
       {selectedConfig?.plateNameSource === 'column' && selectedConfig.plateNameColumn?.trim() && (

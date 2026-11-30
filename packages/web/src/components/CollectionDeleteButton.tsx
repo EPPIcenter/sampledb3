@@ -15,7 +15,7 @@ export default function CollectionDeleteButton({ onClick }: Props) {
     <button
       type="button"
       onClick={onClick}
-      className="shrink-0 px-3 py-1.5 text-sm rounded border text-app-trend-down border-app-trend-down/50 hover:bg-app-trend-down/10"
+      className="shrink-0 px-3 py-1.5 text-sm rounded border text-app-danger-text border-app-trend-down/50 hover:bg-app-trend-down/10"
     >
       Delete collection…
     </button>

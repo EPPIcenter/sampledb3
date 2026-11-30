@@ -8,6 +8,7 @@ import {
   type ExportCsvRow,
   type ExportMultiStudyFilters,
 } from '../hooks/useExportWorkflow'
+import { Pill } from '@eppicenter/ui/react'
 import { PageError } from '../ui'
 import {
   formatExportConfigId,
@@ -151,7 +152,7 @@ export default function Export() {
           )}
 
           {error && (
-            <div className="mb-6 p-4 bg-app-trend-down/10 border border-app-trend-down rounded text-app-trend-down text-sm">
+            <div className="mb-6 p-4 bg-app-trend-down/10 border border-app-trend-down rounded text-app-danger-text text-sm">
               {error}
             </div>
           )}
@@ -177,12 +178,12 @@ export default function Export() {
                 CSV should contain: study_short_code (required), subject_name (required), collection_date (optional), date_from (optional), date_to (optional)
               </p>
               {csvError && (
-                <div className="mt-2 p-2 bg-app-trend-down/10 border border-app-trend-down rounded text-app-trend-down text-sm">
+                <div className="mt-2 p-2 bg-app-trend-down/10 border border-app-trend-down rounded text-app-danger-text text-sm">
                   {csvError}
                 </div>
               )}
               {csvData.length > 0 && (
-                <div className="mt-2 p-2 bg-app-trend-up/10 border border-app-trend-up rounded text-app-trend-up text-sm">
+                <div className="mt-2 p-2 bg-app-trend-up/10 border border-app-trend-up rounded text-app-success-text text-sm">
                   Successfully parsed {csvData.length} row{csvData.length !== 1 ? 's' : ''}
                 </div>
               )}
@@ -205,9 +206,9 @@ export default function Export() {
                 </div>
                 <div className="text-sm space-y-1 text-app-text">
                   <div>Total unique studies: {validationResult.total_unique}</div>
-                  <div className="text-app-trend-up">Valid: {validationResult.valid_count}</div>
+                  <div className="text-app-success-text">Valid: {validationResult.valid_count}</div>
                   {validationResult.invalid_count > 0 && (
-                    <div className="text-app-trend-down">Invalid: {validationResult.invalid_count}</div>
+                    <div className="text-app-danger-text">Invalid: {validationResult.invalid_count}</div>
                   )}
                   {validationResult.valid.length > 0 && (
                     <div className="mt-2">
@@ -223,8 +224,8 @@ export default function Export() {
                   )}
                   {validationResult.invalid.length > 0 && (
                     <div className="mt-2">
-                      <div className="font-medium mb-1 text-app-trend-down">Invalid Study Codes:</div>
-                      <ul className="list-disc list-inside space-y-1 text-app-trend-down">
+                      <div className="font-medium mb-1 text-app-danger-text">Invalid Study Codes:</div>
+                      <ul className="list-disc list-inside space-y-1 text-app-danger-text">
                         {validationResult.invalid.map(code => (
                           <li key={code}>{code}</li>
                         ))}
@@ -499,17 +500,17 @@ export default function Export() {
                             {config.name}
                           </span>
                           {config.isDefault && (
-                            <span className="px-1.5 py-0.5 text-[10px] font-medium rounded flex-shrink-0" style={{ background: 'rgb(var(--app-accent-muted))', color: 'rgb(var(--app-accent-hover))' }} aria-label="Default configuration">
+                            <Pill tone="info" className="flex-shrink-0" aria-label="Default configuration">
                               Default
-                            </span>
+                            </Pill>
                           )}
-                          <span className={`px-1.5 py-0.5 text-[10px] font-medium rounded flex-shrink-0 ${
-                            config.source === 'personal'
-                              ? 'bg-app-accent-muted text-app-accent-hover'
-                              : 'bg-app-surface text-app-text-muted'
-                          }`} aria-label={config.source === 'personal' ? 'Personal configuration' : 'Shared configuration'}>
+                          <Pill
+                            tone={config.source === 'personal' ? 'category-1' : 'neutral'}
+                            className="flex-shrink-0"
+                            aria-label={config.source === 'personal' ? 'Personal configuration' : 'Shared configuration'}
+                          >
                             {config.source === 'personal' ? 'Personal' : 'Shared'}
-                          </span>
+                          </Pill>
                           <span className="text-xs text-app-text-muted flex-shrink-0" aria-label={`${config.columns.length} columns`}>
                             {config.columns.length} cols
                           </span>
@@ -654,7 +655,7 @@ export default function Export() {
               >
                 <div className="flex items-center gap-2">
                   <svg
-                    className={`w-5 h-5 text-app-trend-up transition-transform duration-300 ${
+                    className={`w-5 h-5 text-app-success-text transition-transform duration-300 ${
                       summaryExpanded ? 'rotate-0' : 'rotate-180'
                     }`}
                     fill="none"
@@ -726,10 +727,10 @@ export default function Export() {
 
                       {study.subjects_no_results.length > 0 && (
                         <div className="mt-2">
-                          <div className="text-xs font-medium text-app-standard mb-1">
+                          <div className="text-xs font-medium text-app-warning-text mb-1">
                             No Results ({study.subjects_no_results.length})
                           </div>
-                          <div className="max-h-16 overflow-y-auto text-xs text-app-standard">
+                          <div className="max-h-16 overflow-y-auto text-xs text-app-warning-text">
                             {study.subjects_no_results.join(', ')}
                           </div>
                         </div>
@@ -737,10 +738,10 @@ export default function Export() {
 
                       {study.subjects_not_found.length > 0 && (
                         <div className="mt-2">
-                          <div className="text-xs font-medium text-app-trend-down mb-1">
+                          <div className="text-xs font-medium text-app-danger-text mb-1">
                             Not Found ({study.subjects_not_found.length})
                           </div>
-                          <div className="max-h-16 overflow-y-auto text-xs text-app-trend-down">
+                          <div className="max-h-16 overflow-y-auto text-xs text-app-danger-text">
                             {study.subjects_not_found.join(', ')}
                           </div>
                         </div>
@@ -750,10 +751,10 @@ export default function Export() {
 
                   {exportSummary.invalid_study_codes.length > 0 && (
                     <div className="border border-app-trend-down rounded-lg p-4 bg-app-trend-down/10">
-                      <div className="text-sm font-medium text-app-trend-down mb-2">
+                      <div className="text-sm font-medium text-app-danger-text mb-2">
                         Invalid Study Codes ({exportSummary.invalid_study_codes.length})
                       </div>
-                      <div className="text-xs text-app-trend-down">
+                      <div className="text-xs text-app-danger-text">
                         {exportSummary.invalid_study_codes.join(', ')}
                       </div>
                     </div>

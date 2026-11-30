@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useRecordHistory } from '../hooks/useActivity'
+import { ActivityOutcomePill, ConnectedAppPill } from './ActivityPills'
 import { formatActivityActor, formatActivitySentence } from '../lib/activity-sentences'
 import { formatDate, formatDateTime } from '../lib/date-utils'
 import { AsyncPresentation, Button, SectionMessage, fromQuery, getQueryErrorMessage } from '../ui'
@@ -117,30 +118,8 @@ export default function RecordHistoryPanel({
                     <time dateTime={event.occurredAt} title={dateFull}>
                       {dateShort}
                     </time>
-                    {event.connectedApp?.name && (
-                      <span
-                        className="inline-flex items-center px-1.5 py-0.5 rounded text-[11px] font-medium border"
-                        style={{
-                          borderColor: 'rgb(var(--app-accent) / 0.35)',
-                          backgroundColor: 'rgb(var(--app-accent-muted))',
-                          color: 'rgb(var(--app-accent))',
-                        }}
-                      >
-                        via {event.connectedApp.name}
-                      </span>
-                    )}
-                    {event.outcome !== 'succeeded' && (
-                      <span
-                        className="inline-flex items-center px-1.5 py-0.5 rounded text-[11px] font-medium border capitalize"
-                        style={{
-                          borderColor: 'rgb(var(--app-border))',
-                          backgroundColor: 'rgb(var(--app-surface))',
-                          color: 'rgb(var(--app-text-muted))',
-                        }}
-                      >
-                        {event.outcome}
-                      </span>
-                    )}
+                    {event.connectedApp?.name && <ConnectedAppPill name={event.connectedApp.name} />}
+                    <ActivityOutcomePill outcome={event.outcome} />
                     {event.redactedAt && (
                       <span
                         className="inline-flex items-center px-1.5 py-0.5 rounded text-[11px] italic"

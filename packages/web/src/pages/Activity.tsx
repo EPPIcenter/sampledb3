@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
+import { Pill } from '@eppicenter/ui/react'
 import {
   ADMIN_ONLY_ACTIVITY_CATEGORIES,
   PUBLIC_ACTIVITY_CATEGORIES,
@@ -16,10 +17,10 @@ import {
   formatActivityActor,
   formatActivityCategoryLabel,
   formatActivitySentence,
-  getActivityCategoryBadgeClass,
   getActivityTargetUrl,
 } from '../lib/activity-sentences'
 import { formatDate, formatDateTime } from '../lib/date-utils'
+import { ActivityCategoryPill, ActivityOutcomePill, ConnectedAppPill } from '../components/ActivityPills'
 import Pagination from '../components/Pagination'
 import StudyFilterPicker, { type SelectedStudyOption } from '../components/StudyFilterPicker'
 import {
@@ -454,11 +455,7 @@ export default function Activity() {
 
                         <div className="flex-1 min-w-0">
                           <div className="flex flex-wrap items-center gap-2">
-                            <span
-                              className={`inline-flex items-center px-2 py-0.5 rounded text-xs font-medium border ${getActivityCategoryBadgeClass(event.category, { bordered: true })}`}
-                            >
-                              {formatActivityCategoryLabel(event.category)}
-                            </span>
+                            <ActivityCategoryPill category={event.category} />
                             <p className="text-sm font-medium text-[rgb(var(--app-text))] break-words">
                               {sentence}
                             </p>
@@ -473,28 +470,11 @@ export default function Activity() {
                             {event.connectedApp?.name && (
                               <>
                                 <span aria-hidden="true">·</span>
-                                <span
-                                  className="inline-flex items-center px-1.5 py-0.5 rounded text-[11px] font-medium border"
-                                  style={{
-                                    borderColor: 'rgb(var(--app-accent) / 0.35)',
-                                    backgroundColor: 'rgb(var(--app-accent-muted))',
-                                    color: 'rgb(var(--app-accent))',
-                                  }}
-                                >
-                                  via {event.connectedApp.name}
-                                </span>
+                                <ConnectedAppPill name={event.connectedApp.name} />
                               </>
                             )}
-                            {event.outcome !== 'succeeded' && (
-                              <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[11px] font-medium border border-[rgb(var(--app-border))] bg-[rgb(var(--app-surface))] capitalize">
-                                {event.outcome}
-                              </span>
-                            )}
-                            {event.count > 1 && (
-                              <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[11px] font-medium border border-[rgb(var(--app-border))] bg-[rgb(var(--app-surface))]">
-                                ×{event.count.toLocaleString()}
-                              </span>
-                            )}
+                            <ActivityOutcomePill outcome={event.outcome} />
+                            {event.count > 1 && <Pill>×{event.count.toLocaleString()}</Pill>}
                             {event.redactedAt && (
                               <span className="text-[11px] italic">Text redacted</span>
                             )}
@@ -505,8 +485,8 @@ export default function Activity() {
                           <div className="flex-shrink-0">
                             <Button
                               variant="secondary"
+                              size="sm"
                               onClick={() => setEventToRedact(event)}
-                              className="text-xs px-2.5 py-1"
                             >
                               Redact text
                             </Button>

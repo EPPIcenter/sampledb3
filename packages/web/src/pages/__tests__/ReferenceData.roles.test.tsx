@@ -104,7 +104,7 @@ describe('Reference Data page: what each role can do (#141)', () => {
       const user = await renderTab('member', 'tags', 'Needs QC')
       expect(await screen.findByRole('button', { name: 'Add New' })).toBeInTheDocument()
 
-      await user.click(screen.getByRole('button', { name: 'Strains' }))
+      await user.click(screen.getByRole('tab', { name: 'Strains' }))
 
       expect(await screen.findByRole('cell', { name: '3D7' })).toBeInTheDocument()
       expect(screen.queryByRole('button', { name: 'Add New' })).not.toBeInTheDocument()

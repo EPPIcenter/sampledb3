@@ -170,7 +170,7 @@ export default function SpecimenFilter({ filters, onSearchChange, onSubmit, isLo
   return (
     <div className="bg-app-card rounded-xl shadow-sm border border-app-border mb-6 overflow-hidden">
       <div className="p-6">
-        <div className="flex items-center justify-between mb-6">
+        <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
           <div className="flex items-center gap-3">
             <h2 className="text-lg font-semibold text-app-text">Filters</h2>
             {hasActiveFilters && (
@@ -179,8 +179,8 @@ export default function SpecimenFilter({ filters, onSearchChange, onSubmit, isLo
               </span>
             )}
           </div>
-          <div className="flex items-center space-x-4">
-            <div className="relative">
+          <div className="flex min-w-0 flex-1 items-center justify-end space-x-4">
+            <div className="relative w-full sm:w-80">
               <input
                 type="text"
                 placeholder="Search subject, batch, or type..."
@@ -188,9 +188,11 @@ export default function SpecimenFilter({ filters, onSearchChange, onSubmit, isLo
                 value={localFilters.search || ''}
                 onChange={(e) => updateFilter('search', e.target.value)}
                 onKeyDown={(e) => e.key === 'Enter' && handleSubmit()}
-                className="form-input w-80 pr-10 rounded-lg"
+                className="form-input w-full pr-10 rounded-lg"
               />
               <button
+                type="button"
+                aria-label="Search"
                 onClick={handleSubmit}
                 className="absolute right-2 top-1/2 -translate-y-1/2 text-app-text-muted hover:text-app-accent transition-colors"
               >
@@ -246,6 +248,7 @@ export default function SpecimenFilter({ filters, onSearchChange, onSubmit, isLo
                       e.stopPropagation()
                       updateFilter('study', '')
                     }}
+                    aria-label="Clear study filter"
                     className="absolute right-2 top-1/2 -translate-y-1/2 text-app-text-muted hover:text-app-text"
                   >
                     <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -259,8 +262,7 @@ export default function SpecimenFilter({ filters, onSearchChange, onSubmit, isLo
                 isOpen={studyPickerOpen}
                 onClose={() => setStudyPickerOpen(false)}
                 title="Select Study"
-                size="xl"
-                layout="centered"
+                size="lg"
                 panelClassName="border border-app-border"
                 contentClassName="p-6"
               >
@@ -422,7 +424,7 @@ export default function SpecimenFilter({ filters, onSearchChange, onSubmit, isLo
               className="subject-specimen-btn-primary disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2"
             >
               {isLoading && (
-                <svg className="animate-spin h-4 w-4 text-white" fill="none" viewBox="0 0 24 24">
+                <svg className="animate-spin h-4 w-4" fill="none" viewBox="0 0 24 24">
                   <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
                   <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z" />
                 </svg>

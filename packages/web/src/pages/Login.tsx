@@ -57,14 +57,14 @@ export default function Login() {
             Enter your credentials to access the application
           </p>
           {fromSetup && (
-            <p className="mt-3 text-center text-sm text-app-trend-up font-medium">
+            <p className="mt-3 text-center text-sm text-app-success-text font-medium">
               Setup complete! Please sign in with your admin credentials.
             </p>
           )}
         </div>
         <form className="mt-8 space-y-6" onSubmit={handleSubmit}>
           {error && (
-            <div className="bg-app-trend-down/10 border border-app-trend-down text-app-trend-down px-4 py-3 rounded-md text-sm">
+            <div className="bg-app-trend-down/10 border border-app-trend-down text-app-danger-text px-4 py-3 rounded-md text-sm">
               {error}
             </div>
           )}
@@ -108,7 +108,7 @@ export default function Login() {
             <button
               type="submit"
               disabled={loading}
-              className="group relative w-full flex justify-center py-2 px-4 border border-transparent text-sm font-medium rounded-md text-white bg-app-accent hover:bg-app-accent-hover focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-app-accent disabled:opacity-50 disabled:cursor-not-allowed"
+              className="group relative w-full flex justify-center py-2 px-4 border border-transparent text-sm font-medium rounded-md text-app-on-accent bg-app-accent hover:bg-app-accent-hover focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-app-accent disabled:opacity-50 disabled:cursor-not-allowed"
             >
               {loading ? 'Signing in...' : 'Sign in'}
             </button>

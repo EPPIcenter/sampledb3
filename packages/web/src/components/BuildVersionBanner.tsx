@@ -61,7 +61,7 @@ export function BuildVersionBanner() {
 
   return (
     <div
-      className="fixed top-0 left-0 right-0 z-[10020] flex items-center justify-center gap-3 border-b border-amber-700/30 bg-amber-100/95 px-3 py-2 text-sm text-amber-950 shadow-sm dark:border-amber-500/30 dark:bg-amber-950/90 dark:text-amber-100"
+      className="fixed top-0 left-0 right-0 z-[10020] flex items-center justify-center gap-3 border-b border-app-standard/30 bg-app-standard-muted px-3 py-2 text-sm text-app-warning-text shadow-sm"
       role="status"
     >
       <span>
@@ -72,7 +72,7 @@ export function BuildVersionBanner() {
         onClick={() => {
           window.location.reload()
         }}
-        className="shrink-0 rounded border border-amber-800/50 bg-amber-200/80 px-2.5 py-0.5 font-medium text-amber-950 hover:bg-amber-300/90 dark:border-amber-300/40 dark:bg-amber-800/60 dark:text-amber-50 dark:hover:bg-amber-700/80"
+        className="shrink-0 rounded border border-app-standard/60 bg-app-card px-2.5 py-0.5 font-medium text-app-warning-text hover:bg-app-surface"
       >
         Refresh now
       </button>

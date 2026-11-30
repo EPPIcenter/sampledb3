@@ -81,8 +81,10 @@ describe('Statistics', () => {
     await user.type(screen.getByLabelText('Specimen Created To'), '2024-12-31')
     await user.click(screen.getByRole('button', { name: /apply filters/i }))
 
-    expect(await screen.findByText('Specimen created from: 2024-01-01')).toBeInTheDocument()
-    expect(screen.getByText('Specimen created to: 2024-12-31')).toBeInTheDocument()
+    const fromChip = (await screen.findByRole('button', { name: 'Remove Specimen created from filter' })).parentElement!
+    expect(fromChip).toHaveTextContent('Specimen created from 2024-01-01')
+    const toChip = screen.getByRole('button', { name: 'Remove Specimen created to filter' }).parentElement!
+    expect(toChip).toHaveTextContent('Specimen created to 2024-12-31')
     expect(statisticsApi.get).toHaveBeenLastCalledWith(
       expect.objectContaining({ created_from: '2024-01-01', created_to: '2024-12-31' }),
     )

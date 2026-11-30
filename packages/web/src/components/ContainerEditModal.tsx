@@ -220,6 +220,7 @@ function ContainerEditModalForm({
                 type="button"
                 onClick={onClose}
                 disabled={loading}
+                aria-label="Close"
                 className="text-app-text-muted hover:text-app-text focus:outline-none disabled:opacity-50"
               >
                 <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -229,7 +230,7 @@ function ContainerEditModalForm({
             </div>
 
             {error && (
-              <div className="mb-4 bg-app-trend-down/10 border border-app-trend-down text-app-trend-down px-4 py-3 rounded">
+              <div className="mb-4 bg-app-trend-down/10 border border-app-trend-down text-app-danger-text px-4 py-3 rounded">
                 {error}
               </div>
             )}
@@ -241,7 +242,7 @@ function ContainerEditModalForm({
                   <label htmlFor="barcode" className="block text-sm font-medium text-app-text mb-1">
                     Barcode
                     {container.containerType === 'micronix_tube' && (
-                      <span className="text-app-trend-down text-xs font-normal ml-1">(required)</span>
+                      <span className="text-app-danger-text text-xs font-normal ml-1">(required)</span>
                     )}
                   </label>
                   <input
@@ -403,7 +404,7 @@ function ContainerEditModalForm({
                 <button
                   type="submit"
                   disabled={loading}
-                  className="px-4 py-2 text-sm font-medium text-white bg-app-accent border border-transparent rounded-md hover:bg-app-accent-hover focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-app-accent disabled:opacity-50"
+                  className="px-4 py-2 text-sm font-medium text-app-on-accent bg-app-accent border border-transparent rounded-md hover:bg-app-accent-hover focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-app-accent disabled:opacity-50"
                 >
                   {loading ? (
                     <span className="flex items-center gap-2">
@@ -431,7 +432,7 @@ export default function ContainerEditModal({
   onSuccess,
 }: ContainerEditModalProps) {
   return (
-    <Modal isOpen={isOpen} onClose={onClose} showCloseButton={false} size="sm" contentClassName="p-0 sm:p-0">
+    <Modal isOpen={isOpen} onClose={onClose} showCloseButton={false} ariaLabel="Edit Container" size="sm" contentClassName="p-0 sm:p-0">
       <ContainerEditModalForm
         key={container.id}
         container={container}

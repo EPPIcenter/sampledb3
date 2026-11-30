@@ -100,7 +100,6 @@ export default function StudyFilterPicker({ id, value, onChange }: StudyFilterPi
         onClose={() => setOpen(false)}
         title="Select Study"
         size="lg"
-        layout="centered"
       >
         <div className="space-y-4">
           <div>

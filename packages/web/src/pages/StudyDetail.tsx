@@ -1,4 +1,5 @@
 import { useEffect, useState, useRef } from 'react'
+import { Tabs } from '@eppicenter/ui/react'
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
 import { useHotkey } from '../hooks/useHotkey'
@@ -190,7 +191,7 @@ export default function StudyDetail() {
     return (
       <div className="studies-page min-h-screen">
         <div className="max-w-screen-2xl mx-auto px-4 py-8 relative z-10">
-          <div className="text-center py-8 text-app-trend-down">Study not found</div>
+          <div className="text-center py-8 text-app-danger-text">Study not found</div>
         </div>
       </div>
     )
@@ -292,56 +293,17 @@ export default function StudyDetail() {
           onDelete={openDeleteModal}
         />
 
-        <div className="mb-6">
-          <div className="border-b" style={{ borderColor: 'rgb(var(--app-border))' }}>
-            <nav className="-mb-px flex space-x-8">
-              <button
-                type="button"
-                onClick={() => setActiveTab('overview')}
-                className={`py-4 px-1 border-b-2 font-medium text-sm transition-colors ${
-                  activeTab === 'overview' ? '' : 'border-transparent hover:border-[rgb(var(--app-border))]'
-                }`}
-                style={
-                  activeTab === 'overview'
-                    ? { borderBottomColor: 'rgb(var(--app-accent))', color: 'rgb(var(--app-accent))' }
-                    : { color: 'rgb(var(--app-text-muted))' }
-                }
-              >
-                Overview
-              </button>
-              {showTimelineTab && (
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('timeline')}
-                  className={`py-4 px-1 border-b-2 font-medium text-sm transition-colors ${
-                    activeTab === 'timeline' ? '' : 'border-transparent hover:border-[rgb(var(--app-border))]'
-                  }`}
-                  style={
-                    activeTab === 'timeline'
-                      ? { borderBottomColor: 'rgb(var(--app-accent))', color: 'rgb(var(--app-accent))' }
-                      : { color: 'rgb(var(--app-text-muted))' }
-                  }
-                >
-                  Timeline
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={() => setActiveTab('subjects')}
-                className={`py-4 px-1 border-b-2 font-medium text-sm transition-colors ${
-                  activeTab === 'subjects' ? '' : 'border-transparent hover:border-[rgb(var(--app-border))]'
-                }`}
-                style={
-                  activeTab === 'subjects'
-                    ? { borderBottomColor: 'rgb(var(--app-accent))', color: 'rgb(var(--app-accent))' }
-                    : { color: 'rgb(var(--app-text-muted))' }
-                }
-              >
-                Subjects
-              </button>
-            </nav>
-          </div>
-        </div>
+        <Tabs
+          className="mb-6"
+          label="Study sections"
+          value={activeTab}
+          onChange={setActiveTab}
+          tabs={[
+            { value: 'overview', label: 'Overview' },
+            ...(showTimelineTab ? [{ value: 'timeline' as const, label: 'Timeline' }] : []),
+            { value: 'subjects', label: 'Subjects' },
+          ]}
+        />
 
         {activeTab === 'overview' && (
           <div>
@@ -524,7 +486,7 @@ export default function StudyDetail() {
             />
           </div>
           {deleteError && (
-            <div className="mb-4 p-3 bg-app-trend-down/10 border border-app-trend-down text-app-trend-down text-sm rounded-lg">
+            <div className="mb-4 p-3 bg-app-trend-down/10 border border-app-trend-down text-app-danger-text text-sm rounded-lg">
               {deleteError}
             </div>
           )}

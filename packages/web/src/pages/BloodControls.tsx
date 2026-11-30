@@ -1,13 +1,15 @@
 import { useRef, useState, useMemo } from 'react'
+import { SegmentedControl, Tabs } from '@eppicenter/ui/react'
 import type { ControlDefinition, ControlBatch } from '../lib/api/controls'
 import DataTable, { Column } from '../components/DataTable'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import StatCard from '../components/StatCard'
-import { SkeletonCard } from '../ui'
+import { Button, SkeletonCard } from '../ui'
 import { useUser } from '../contexts/UserContext'
 import { useBloodControlsOverview } from '../hooks/useControls'
 import { useFocusSearchOnSlash } from '../hooks/useHotkey'
 import { getContainerTypeIcon } from '../lib/icons'
+import { getStrainFillClass } from '../lib/category-tones'
 import { getCompositionKey } from '../lib/composition-key'
 import { DetailPageSkeleton, PageError, fromQuery, getQueryErrorMessage } from '../ui'
 import '../styles/blood-controls.css'
@@ -160,18 +162,10 @@ export default function BloodControls() {
             <div className="flex h-2 bg-app-surface rounded-full overflow-hidden">
               {row.strains.map((s: any, idx: number) => {
                 const percentage = s.percentage || 0
-                const colors = [
-                  'bg-app-accent-muted0',
-                  'bg-emerald-500',
-                  'bg-amber-500',
-                  'bg-purple-500',
-                  'bg-rose-500',
-                  'bg-cyan-500',
-                ]
                 return (
                   <div
                     key={s.id || idx}
-                    className={colors[idx % colors.length]}
+                    className={getStrainFillClass(idx)}
                     style={{ width: `${percentage}%` }}
                     title={`${s.name}: ${percentage}%`}
                   />
@@ -183,7 +177,7 @@ export default function BloodControls() {
               {row.strains.map((s: any) => (
                 <span 
                   key={s.id} 
-                  className="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-medium bg-app-accent-muted text-app-accent-hover border border-app-accent"
+                  className="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-medium bg-app-accent-muted text-app-accent-on-tint border border-app-accent"
                   title={s.percentage ? `${s.percentage}%` : undefined}
                 >
                   {s.name}
@@ -217,15 +211,15 @@ export default function BloodControls() {
         return (
           <div className="flex flex-col gap-2">
             <div className="flex items-center gap-2">
-              <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-600 border border-slate-200 uppercase tracking-tight">
+              <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold bg-app-surface text-app-text-muted border border-app-border uppercase tracking-tight">
                 {row.batchCount || 0} Batches
               </span>
             </div>
             <div className="flex flex-wrap gap-2 text-sm">
-              {hasSpots && badge('paper', row.spotCount!, 'Spots', 'bg-amber-50', 'text-amber-700', 'border-amber-100')}
-              {hasMicronix && badge('micronix_tube', row.micronixCount!, 'Micronix', 'bg-app-accent-muted', 'text-app-accent-hover', 'border-app-accent')}
-              {hasCryovial && badge('cryovial_tube', row.cryovialCount!, 'Cryovial', 'bg-app-accent-muted', 'text-app-accent-hover', 'border-app-accent')}
-              {hasStaticWells && badge('static_well', row.staticWellCount!, 'Static wells', 'bg-slate-50', 'text-slate-700', 'border-slate-200')}
+              {hasSpots && badge('paper', row.spotCount!, 'Spots', 'bg-app-standard-muted', 'text-app-warning-text', 'border-app-standard/30')}
+              {hasMicronix && badge('micronix_tube', row.micronixCount!, 'Micronix', 'bg-app-accent-muted', 'text-app-accent-on-tint', 'border-app-accent/30')}
+              {hasCryovial && badge('cryovial_tube', row.cryovialCount!, 'Cryovial', 'bg-app-accent-muted', 'text-app-accent-on-tint', 'border-app-accent/30')}
+              {hasStaticWells && badge('static_well', row.staticWellCount!, 'Static wells', 'bg-app-surface', 'text-app-text', 'border-app-border')}
               {!hasAny && <span className="text-app-text-muted italic text-xs">No stock</span>}
             </div>
           </div>
@@ -261,13 +255,12 @@ export default function BloodControls() {
             <div className="flex h-2 bg-app-surface rounded-full overflow-hidden">
               {row.strains.map((s, idx) => {
                 const pct = s.percentage ?? 0
-                const colors = ['bg-app-accent-muted0', 'bg-emerald-500', 'bg-amber-500', 'bg-purple-500', 'bg-rose-500', 'bg-cyan-500']
-                return <div key={s.id} className={colors[idx % colors.length]} style={{ width: `${pct}%` }} title={`${s.name}: ${pct}%`} />
+                return <div key={s.id} className={getStrainFillClass(idx)} style={{ width: `${pct}%` }} title={`${s.name}: ${pct}%`} />
               })}
             </div>
             <div className="flex flex-wrap gap-1.5">
               {row.strains.map((s) => (
-                <span key={s.id} className="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-medium bg-app-accent-muted text-app-accent-hover border border-app-accent">
+                <span key={s.id} className="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-medium bg-app-accent-muted text-app-accent-on-tint border border-app-accent">
                   {s.name}
                   {s.percentage !== undefined && <span className="ml-1 text-app-accent font-semibold">({s.percentage}%)</span>}
                 </span>
@@ -303,21 +296,21 @@ export default function BloodControls() {
         return (
           <div className="flex flex-wrap gap-2 text-sm">
             {totalSpots > 0 && (
-              <div className="flex items-center gap-1.5 px-2 py-1 bg-amber-50 text-amber-700 border border-amber-100 rounded-md">
+              <div className="flex items-center gap-1.5 px-2 py-1 bg-app-standard-muted text-app-warning-text border border-app-standard/30 rounded-md">
                 {getContainerTypeIcon('paper')}
                 <span className="font-bold">{totalSpots}</span>
                 <span className="text-[10px] uppercase font-medium">Spots</span>
               </div>
             )}
             {totalMicronix > 0 && (
-              <div className="flex items-center gap-1.5 px-2 py-1 bg-app-accent-muted text-app-accent-hover border border-app-accent rounded-md">
+              <div className="flex items-center gap-1.5 px-2 py-1 bg-app-accent-muted text-app-accent-on-tint border border-app-accent rounded-md">
                 {getContainerTypeIcon('micronix_tube')}
                 <span className="font-bold">{totalMicronix}</span>
                 <span className="text-[10px] uppercase font-medium">Micronix</span>
               </div>
             )}
             {totalCryovial > 0 && (
-              <div className="flex items-center gap-1.5 px-2 py-1 bg-app-accent-muted text-app-accent-hover border border-app-accent rounded-md">
+              <div className="flex items-center gap-1.5 px-2 py-1 bg-app-accent-muted text-app-accent-on-tint border border-app-accent rounded-md">
                 {getContainerTypeIcon('cryovial_tube')}
                 <span className="font-bold">{totalCryovial}</span>
                 <span className="text-[10px] uppercase font-medium">Cryovial</span>
@@ -378,18 +371,10 @@ export default function BloodControls() {
             <div className="flex h-2 bg-app-surface rounded-full overflow-hidden">
               {row.strains.map((s: any, idx: number) => {
                 const percentage = s.percentage || 0
-                const colors = [
-                  'bg-app-accent-muted0',
-                  'bg-emerald-500',
-                  'bg-amber-500',
-                  'bg-purple-500',
-                  'bg-rose-500',
-                  'bg-cyan-500',
-                ]
                 return (
                   <div
                     key={s.id || idx}
-                    className={colors[idx % colors.length]}
+                    className={getStrainFillClass(idx)}
                     style={{ width: `${percentage}%` }}
                     title={`${s.name}: ${percentage}%`}
                   />
@@ -401,7 +386,7 @@ export default function BloodControls() {
               {row.strains.map((s: any) => (
                 <span 
                   key={s.id} 
-                  className="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-medium bg-app-accent-muted text-app-accent-hover border border-app-accent"
+                  className="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-medium bg-app-accent-muted text-app-accent-on-tint border border-app-accent"
                   title={s.percentage ? `${s.percentage}%` : undefined}
                 >
                   {s.name}
@@ -434,10 +419,10 @@ export default function BloodControls() {
         )
         return (
           <div className="flex flex-wrap gap-2 text-sm">
-            {hasSpots && badge('paper', row.spotCount!, 'Spots', 'bg-amber-50', 'text-amber-700', 'border-amber-100')}
-            {hasMicronix && badge('micronix_tube', row.micronixCount!, 'Micronix', 'bg-app-accent-muted', 'text-app-accent-hover', 'border-app-accent')}
-            {hasCryovial && badge('cryovial_tube', row.cryovialCount!, 'Cryovial', 'bg-app-accent-muted', 'text-app-accent-hover', 'border-app-accent')}
-            {hasStaticWells && badge('static_well', row.staticWellCount!, 'Static wells', 'bg-slate-50', 'text-slate-700', 'border-slate-200')}
+            {hasSpots && badge('paper', row.spotCount!, 'Spots', 'bg-app-standard-muted', 'text-app-warning-text', 'border-app-standard/30')}
+            {hasMicronix && badge('micronix_tube', row.micronixCount!, 'Micronix', 'bg-app-accent-muted', 'text-app-accent-on-tint', 'border-app-accent/30')}
+            {hasCryovial && badge('cryovial_tube', row.cryovialCount!, 'Cryovial', 'bg-app-accent-muted', 'text-app-accent-on-tint', 'border-app-accent/30')}
+            {hasStaticWells && badge('static_well', row.staticWellCount!, 'Static wells', 'bg-app-surface', 'text-app-text', 'border-app-border')}
             {!hasAny && <span className="text-app-text-muted italic">Empty</span>}
           </div>
         )
@@ -508,22 +493,16 @@ export default function BloodControls() {
         </div>
 
         <div className="dashboard-card rounded-xl mb-8 overflow-hidden blood-controls-reveal blood-controls-reveal-6">
-          <div className="border-b blood-controls-tabs" style={{ borderColor: 'rgb(var(--app-border))', background: 'rgb(var(--app-surface) / 0.5)' }}>
-            <nav className="flex -mb-px px-6">
-              <button
-                onClick={() => setActiveTab('definitions')}
-                className={`px-6 py-4 text-sm font-semibold border-b-2 transition-colors ${activeTab === 'definitions' ? 'blood-controls-tab-active' : ''}`}
-              >
-                Compositions
-              </button>
-              <button
-                onClick={() => setActiveTab('batches')}
-                className={`px-6 py-4 text-sm font-semibold border-b-2 transition-colors ${activeTab === 'batches' ? 'blood-controls-tab-active' : ''}`}
-              >
-                Control Batches
-              </button>
-            </nav>
-          </div>
+          <Tabs
+            className="px-4 pt-2"
+            label="Blood control views"
+            value={activeTab}
+            onChange={setActiveTab}
+            tabs={[
+              { value: 'definitions', label: 'Compositions' },
+              { value: 'batches', label: 'Control Batches' },
+            ]}
+          />
 
           {/* Search & Filters */}
           <div className="p-6">
@@ -554,22 +533,16 @@ export default function BloodControls() {
                 <div className="lg:col-span-6">
                   <div className="flex flex-wrap items-center gap-3 mb-2">
                     <label className="block blood-controls-filter-label mb-0">Strains</label>
-                    <div className="flex rounded-lg border overflow-hidden" style={{ borderColor: 'rgb(var(--app-border))' }}>
-                      <button
-                        type="button"
-                        onClick={() => setStrainMatchMode('contains')}
-                        className={`px-3 py-1.5 text-xs font-medium transition-colors ${strainMatchMode === 'contains' ? 'blood-controls-pill-selected rounded-none' : 'blood-controls-pill rounded-none border-0'}`}
-                      >
-                        Contains
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setStrainMatchMode('exact')}
-                        className={`px-3 py-1.5 text-xs font-medium transition-colors ${strainMatchMode === 'exact' ? 'blood-controls-pill-selected rounded-none' : 'blood-controls-pill rounded-none border-0'}`}
-                      >
-                        Exact
-                      </button>
-                    </div>
+                    <SegmentedControl
+                      size="sm"
+                      label="Strain match"
+                      value={strainMatchMode}
+                      onChange={setStrainMatchMode}
+                      options={[
+                        { value: 'contains', label: 'Contains' },
+                        { value: 'exact', label: 'Exact' },
+                      ]}
+                    />
                     <span className="text-xs" style={{ color: 'rgb(var(--app-text-muted))' }}>
                       {strainMatchMode === 'contains' ? 'Must contain all selected' : 'Exact strains only'}
                     </span>
@@ -578,8 +551,12 @@ export default function BloodControls() {
                     {strains.map(s => {
                       const isSelected = strainFilters.includes(s.id.toString());
                       return (
-                        <button
+                        <Button
                           key={s.id}
+                          variant="secondary"
+                          size="sm"
+                          aria-pressed={isSelected}
+                          className="rounded-full"
                           onClick={() => {
                             if (isSelected) {
                               setStrainFilters(prev => prev.filter(id => id !== s.id.toString()));
@@ -587,10 +564,9 @@ export default function BloodControls() {
                               setStrainFilters(prev => [...prev, s.id.toString()]);
                             }
                           }}
-                          className={`px-3 py-1 rounded-full text-xs font-medium border transition-all ${isSelected ? 'blood-controls-pill-selected' : 'blood-controls-pill'}`}
                         >
                           {s.name}
-                        </button>
+                        </Button>
                       );
                     })}
                     {strainFilters.length === 0 && <span className="text-sm ml-1 self-center italic" style={{ color: 'rgb(var(--app-text-muted))' }}>No strains selected...</span>}

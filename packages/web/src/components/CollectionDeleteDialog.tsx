@@ -104,7 +104,7 @@ export default function CollectionDeleteDialog({
         className="bg-app-card border border-app-border rounded-lg max-w-lg w-full max-h-[90vh] overflow-y-auto p-5 shadow-lg"
         onClick={(ev) => ev.stopPropagation()}
       >
-        <h2 id="collection-delete-title" className="text-lg font-semibold text-app-trend-down">
+        <h2 id="collection-delete-title" className="text-lg font-semibold text-app-danger-text">
           Delete {kindLabel}?
         </h2>
         <p className="mt-2 text-sm" style={{ color: 'rgb(var(--app-text-muted))' }}>
@@ -209,8 +209,7 @@ export default function CollectionDeleteDialog({
             type="button"
             onClick={doDelete}
             disabled={!nameMatches || deleting || !preflight?.canDelete}
-            className="px-3 py-1.5 text-sm rounded text-white font-medium"
-            style={{ backgroundColor: 'rgb(var(--app-trend-down))' }}
+            className="px-3 py-1.5 text-sm rounded font-medium bg-app-danger text-app-on-danger hover:bg-app-danger-hover disabled:opacity-50 disabled:cursor-not-allowed"
           >
             {deleting ? 'Deleting…' : 'Delete collection'}
           </button>

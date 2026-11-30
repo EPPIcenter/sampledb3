@@ -1,5 +1,6 @@
-import { useState, useRef, useLayoutEffect, useCallback, ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import { Link, useLocation } from 'react-router-dom'
+import { Sidebar as AppSidebar, type SidebarItem } from '@eppicenter/ui/react'
 import { useUser } from '../contexts/UserContext'
 
 interface NavItem {
@@ -23,112 +24,24 @@ interface SidebarProps {
   onMobileClose?: () => void
 }
 
+/**
+ * SampleDB's navigation: which sections and items each user sees, and which one is current.
+ * The toolkit's Sidebar draws it; this component adds the mobile drawer around it.
+ */
 export default function Sidebar({ isMobileOpen = false, onMobileClose }: SidebarProps) {
   const location = useLocation()
   const { user, canWrite } = useUser()
-  
-  // Initialize expanded items - check if any child routes are active
-  const getInitialExpandedItems = () => {
-    const expanded = new Set<string>()
-    const path = location.pathname
-    
-    // Check if we're on an export route
-    if (path === '/export' || path === '/barcode-export') {
-      expanded.add('export')
-    }
-    
-    // Check if we're on a move containers route
-    if (path.startsWith('/container-move/')) {
-      expanded.add('move-containers')
-    }
-    if (path.startsWith('/qpcr-experiments')) {
-      expanded.add('qpcr-experiments')
-    }
-    
-    return expanded
-  }
-  
-  const [expandedItems, setExpandedItems] = useState<Set<string>>(getInitialExpandedItems())
-  const prevPathRef = useRef(location.pathname)
 
-  // Update expanded items when location changes (adjust during render)
-  if (prevPathRef.current !== location.pathname) {
-    prevPathRef.current = location.pathname
-    setExpandedItems((prev) => {
-      const next = new Set(prev)
-      if (location.pathname === '/export' || location.pathname === '/barcode-export') {
-        next.add('export')
-      }
-      if (location.pathname.startsWith('/container-move/')) {
-        next.add('move-containers')
-      }
-      if (location.pathname.startsWith('/qpcr-experiments')) {
-        next.add('qpcr-experiments')
-      }
-      return next
-    })
-  }
+  const isActive = (path: string) => (path === '/' ? location.pathname === '/' : location.pathname.startsWith(path))
 
-  const navRef = useRef<HTMLElement>(null)
-  const [fadeTop, setFadeTop] = useState(false)
-  const [fadeBottom, setFadeBottom] = useState(false)
-
-  const updateNavScrollFades = useCallback(() => {
-    const el = navRef.current
-    if (!el) return
-    const epsilon = 1
-    const { scrollTop, scrollHeight, clientHeight } = el
-    if (scrollHeight <= clientHeight + epsilon) {
-      setFadeTop(false)
-      setFadeBottom(false)
-      return
-    }
-    setFadeTop(scrollTop > epsilon)
-    setFadeBottom(scrollTop + clientHeight < scrollHeight - epsilon)
-  }, [])
-
-  useLayoutEffect(() => {
-    const el = navRef.current
-    if (!el) return
-    updateNavScrollFades()
-    const ro = new ResizeObserver(() => {
-      updateNavScrollFades()
-    })
-    ro.observe(el)
-    el.addEventListener('scroll', updateNavScrollFades, { passive: true })
-    return () => {
-      ro.disconnect()
-      el.removeEventListener('scroll', updateNavScrollFades)
-    }
-  }, [updateNavScrollFades, expandedItems, location.pathname])
-
-  const toggleItem = (itemKey: string) => {
-    setExpandedItems((prev) => {
-      const next = new Set(prev)
-      if (next.has(itemKey)) {
-        next.delete(itemKey)
-      } else {
-        next.add(itemKey)
-      }
-      return next
-    })
-  }
-
-  const isActive = (path?: string) => {
-    if (!path) return false
-    if (path === '/') {
-      return location.pathname === '/'
-    }
-    return location.pathname.startsWith(path)
-  }
-
-  const isItemOrChildActive = (item: NavItem): boolean => {
-    if (item.to && isActive(item.to)) return true
-    if (item.children) {
-      return item.children.some((child) => isItemOrChildActive(child))
-    }
-    return false
-  }
+  const toSidebarItem = (item: NavItem): SidebarItem => ({
+    label: item.label,
+    icon: item.icon,
+    ...(item.to ? { href: item.to, active: isActive(item.to) } : {}),
+    ...(item.href ? { href: item.href, external: true } : {}),
+    ...(item.action ? { onClick: item.action } : {}),
+    ...(item.children ? { children: item.children.map(toSidebarItem) } : {}),
+  })
 
   const sections: NavSection[] = [
     {
@@ -444,193 +357,42 @@ export default function Sidebar({ isMobileOpen = false, onMobileClose }: Sidebar
     })
   }
 
-  const renderNavItem = (item: NavItem, isSubItem = false, itemKey?: string) => {
-    const hasChildren = item.children && item.children.length > 0
-    const itemKeyValue = itemKey || item.label.toLowerCase().replace(/\s+/g, '-')
-    const isExpanded = expandedItems.has(itemKeyValue)
-    const itemActive = isItemOrChildActive(item)
-    const childActive = item.to ? isActive(item.to) : false
-
-    if (hasChildren) {
-      return (
-        <div key={itemKeyValue}>
-          <button
-            type="button"
-            onClick={() => toggleItem(itemKeyValue)}
-            className={`app-sidebar__link-button ${itemActive ? 'app-sidebar__link-button--active' : ''}`}
-          >
-            <span className="app-sidebar__link-icon">{item.icon}</span>
-            <span className="app-sidebar__link-text">{item.label}</span>
-            <svg
-              className={`app-sidebar__chevron ${isExpanded ? 'app-sidebar__chevron--open' : ''}`}
-              fill="none"
-              stroke="currentColor"
-              viewBox="0 0 24 24"
-            >
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
-            </svg>
-          </button>
-          {isExpanded && (
-            <div className="app-sidebar__children">
-              {item.children!.map((child) => renderNavItem(child, true, `${itemKeyValue}-${child.label.toLowerCase().replace(/\s+/g, '-')}`))}
-            </div>
-          )}
-        </div>
-      )
-    }
-
-    if (!item.to && !item.href && !item.action) return null
-
-    const active = childActive
-
-    if (item.action) {
-      return (
-        <button
-          key={itemKeyValue}
-          type="button"
-          onClick={() => {
-            item.action!()
-            if (onMobileClose) {
-              onMobileClose()
-            }
-          }}
-          className={`app-sidebar__link-button ${isSubItem ? 'app-sidebar__link-button--sub' : ''}`}
-        >
-          <span className="app-sidebar__link-icon">{item.icon}</span>
-          <span className="app-sidebar__link-text">{item.label}</span>
-        </button>
-      )
-    }
-
-    if (item.href) {
-      return (
-        <a
-          key={itemKeyValue}
-          href={item.href}
-          target="_blank"
-          rel="noopener noreferrer"
-          onClick={() => {
-            if (onMobileClose) {
-              onMobileClose()
-            }
-          }}
-          className={`app-sidebar__link ${isSubItem ? 'app-sidebar__link--sub' : ''}`}
-        >
-          <span className="app-sidebar__link-icon">{item.icon}</span>
-          <span className="app-sidebar__link-text">{item.label}</span>
-        </a>
-      )
-    }
-
-    return (
-      <Link
-        key={itemKeyValue}
-        to={item.to!}
-        onClick={() => {
-          if (onMobileClose) {
-            onMobileClose()
-          }
-        }}
-        className={`app-sidebar__link ${active ? 'app-sidebar__link--active' : ''} ${isSubItem ? 'app-sidebar__link--sub' : ''}`}
-      >
-        <span className="app-sidebar__link-icon">{item.icon}</span>
-        <span className="app-sidebar__link-text">{item.label}</span>
-      </Link>
-    )
-  }
-
-  const renderSection = (section: NavSection, sectionIndex: number) => {
-    return (
-      <div key={section.title || `section-${sectionIndex}`} className="app-sidebar__section">
-        {section.title && (
-          <div className="app-sidebar__section-title">
-            {section.title}
-          </div>
-        )}
-        <div className="app-sidebar__section-items">
-          {section.items.map((item) => renderNavItem(item))}
-        </div>
-      </div>
-    )
-  }
-
   return (
     <>
-      {/* Mobile overlay */}
-      {isMobileOpen && (
-        <div
-          className="app-sidebar__overlay"
-          onClick={onMobileClose}
-          aria-hidden="true"
-        />
-      )}
-
-      {/* Sidebar */}
-      <aside
-        className={`
-          app-sidebar
-          fixed top-0 left-0 h-full w-52 overflow-hidden z-50
-          transform transition-transform duration-300 ease-in-out
-          lg:translate-x-0 lg:z-auto
-          ${isMobileOpen ? 'translate-x-0' : '-translate-x-full'}
-        `}
-      >
-        <div className="app-sidebar__inner">
-          {/* Logo */}
-          <div className="app-sidebar__header">
+      {isMobileOpen && <div className="app-sidebar__overlay" onClick={onMobileClose} aria-hidden="true" />}
+      <AppSidebar
+        label="Main"
+        className={`fixed top-0 left-0 h-full w-52 overflow-hidden z-50 transform transition-transform duration-300 ease-in-out lg:translate-x-0 lg:z-auto ${
+          isMobileOpen ? 'translate-x-0' : '-translate-x-full'
+        }`}
+        header={
+          <>
             <Link to="/" className="app-sidebar__logo" onClick={onMobileClose}>
-              <img src="/icon.png" alt="SampleDB" className="h-8 w-auto" />
+              <img src="/icon.png" alt="" className="h-8 w-auto" />
               <span>SampleDB</span>
             </Link>
-            <button
-              onClick={onMobileClose}
-              className="app-sidebar__close lg:hidden"
-              aria-label="Close menu"
-            >
-              <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <button type="button" onClick={onMobileClose} className="app-sidebar__close lg:hidden" aria-label="Close menu">
+              <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
               </svg>
             </button>
-          </div>
-
-          {/* Navigation */}
-          <div className="app-sidebar__nav-wrap">
-            <div
-              className={`app-sidebar__nav-fade app-sidebar__nav-fade--top ${fadeTop ? 'app-sidebar__nav-fade--visible' : ''}`}
-              aria-hidden="true"
-            />
-            <nav
-              ref={navRef}
-              className="app-sidebar__nav"
-              aria-label="Main"
-            >
-              {sections.map((section, index) => renderSection(section, index))}
-            </nav>
-            <div
-              className={`app-sidebar__nav-fade app-sidebar__nav-fade--bottom ${fadeBottom ? 'app-sidebar__nav-fade--visible' : ''}`}
-              aria-hidden="true"
-            />
-          </div>
-
-          {/* EPPIcenter Footer */}
-          <div className="app-sidebar__footer">
-            <a
-              href="https://eppicenter.ucsf.edu"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="app-sidebar__footer-link"
-              title="EPPIcenter - UCSF"
-            >
-              <img
-                src="/EPPIcenter_trnsprntbkg_notext.png"
-                alt="EPPIcenter"
-                className="h-6 w-auto"
-              />
-            </a>
-          </div>
-        </div>
-      </aside>
+          </>
+        }
+        sections={sections.map((section) => ({ title: section.title, items: section.items.map(toSidebarItem) }))}
+        renderLink={({ href, ...rest }) => <Link to={href} {...rest} />}
+        onNavigate={onMobileClose}
+        footer={
+          <a
+            href="https://eppicenter.ucsf.edu"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="app-sidebar__footer-link"
+            title="EPPIcenter - UCSF"
+          >
+            <img src="/EPPIcenter_trnsprntbkg_notext.png" alt="EPPIcenter" className="h-6 w-auto" />
+          </a>
+        }
+      />
     </>
   )
 }
-

@@ -1,4 +1,6 @@
 import { Link } from 'react-router-dom'
+import { toneClassName } from '@eppicenter/ui/react'
+import { ENTITY_TYPE_TONES } from '../../lib/category-tones'
 import { Location } from '../../lib/api/types';
 import { getRootLocations } from '../../lib/location-tree'
 import { SkeletonCard } from '../../ui'
@@ -55,7 +57,7 @@ export default function StorageOverview({ locations, locationCounts, loading }: 
         </div>
         <div className="p-4 bg-app-trend-up/10 rounded-lg">
           <div className="text-sm font-medium text-app-text-muted mb-1">With Containers</div>
-          <div className="text-2xl font-bold text-app-trend-up">{stats.locationsWithContainers}</div>
+          <div className="text-2xl font-bold text-app-success-text">{stats.locationsWithContainers}</div>
         </div>
         <div className="p-4 bg-app-surface rounded-lg">
           <div className="text-sm font-medium text-app-text-muted mb-1">Empty</div>
@@ -79,9 +81,9 @@ export default function StorageOverview({ locations, locationCounts, loading }: 
                   aria-label={`View location ${location.name}`}
                 >
                   <div className="flex items-center gap-3">
-                    <div className="p-2 bg-indigo-100 rounded">
+                    <div className={`p-2 rounded tone-tint ${toneClassName(ENTITY_TYPE_TONES.location)}`}>
                       <svg
-                        className="w-5 h-5 text-indigo-600"
+                        className="w-5 h-5"
                         fill="none"
                         stroke="currentColor"
                         viewBox="0 0 24 24"

@@ -80,8 +80,7 @@ export default function StudyPicker({ value, onChange }: StudyPickerProps) {
         isOpen={open}
         onClose={() => setOpen(false)}
         title="Select Study"
-        size="xl"
-        layout="centered"
+        size="lg"
         panelClassName="border border-app-border"
         contentClassName="p-6"
       >

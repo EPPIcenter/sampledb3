@@ -2,10 +2,7 @@ export interface LocationDetailsSkeletonProps {
   className?: string
 }
 
-/**
- * Skeleton loader for location details panel.
- * Pass className="storage-skeleton" when used inside .storage-page for token-based pulse color.
- */
+/** Skeleton loader for location details panel. */
 export function LocationDetailsSkeleton({ className = '' }: LocationDetailsSkeletonProps) {
   return (
     <div className={`space-y-4 animate-pulse ${className}`.trim()}>

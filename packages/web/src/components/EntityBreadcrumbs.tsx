@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom'
+import { Breadcrumbs } from '@eppicenter/ui/react'
 
 interface BreadcrumbItem {
   label: string
@@ -6,28 +7,13 @@ interface BreadcrumbItem {
 }
 
 interface EntityBreadcrumbsProps {
+  /** From the top of the hierarchy down to the current page; Home is added in front. */
   items: BreadcrumbItem[]
 }
 
-// Chevron separator component
-function ChevronSeparator() {
-  return (
-    <span className="mx-2 text-app-text-muted" aria-hidden="true">
-      ›
-    </span>
-  )
-}
-
-// Home icon SVG
 function HomeIcon() {
   return (
-    <svg
-      className="w-4 h-4 inline-block mr-1.5"
-      fill="none"
-      stroke="currentColor"
-      viewBox="0 0 24 24"
-      aria-hidden="true"
-    >
+    <svg className="w-4 h-4 mr-1.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
       <path
         strokeLinecap="round"
         strokeLinejoin="round"
@@ -38,55 +24,25 @@ function HomeIcon() {
   )
 }
 
+/** The breadcrumb bar on detail pages: Home, then the entity's ancestors, ending in the entity. Drawn by @eppicenter/ui. */
 export default function EntityBreadcrumbs({ items }: EntityBreadcrumbsProps) {
   return (
-    <nav
-      className="bg-app-surface border border-app-border rounded-lg px-4 py-2.5 mb-4"
-      aria-label="Breadcrumb navigation"
-    >
-      <ol className="flex items-center space-x-3 text-base" itemScope itemType="https://schema.org/BreadcrumbList">
-        <li itemProp="itemListElement" itemScope itemType="https://schema.org/ListItem">
-          <Link
-            to="/"
-            className="flex items-center text-app-accent hover:text-app-accent-hover hover:underline transition-colors duration-150 focus:outline-none focus:ring-2 focus:ring-app-accent focus:ring-offset-2 rounded"
-            itemProp="item"
-          >
-            <HomeIcon />
-            <span itemProp="name">Home</span>
-          </Link>
-          <meta itemProp="position" content="1" />
-        </li>
-        {items.map((item, index) => (
-          <li
-            key={index}
-            itemProp="itemListElement"
-            itemScope
-            itemType="https://schema.org/ListItem"
-            className="flex items-center"
-          >
-            <ChevronSeparator />
-            {item.to ? (
-              <>
-                <Link
-                  to={item.to}
-                  className="text-app-accent hover:text-app-accent-hover hover:underline transition-colors duration-150 focus:outline-none focus:ring-2 focus:ring-app-accent focus:ring-offset-2 rounded"
-                  itemProp="item"
-                >
-                  <span itemProp="name">{item.label}</span>
-                </Link>
-                <meta itemProp="position" content={String(index + 2)} />
-              </>
-            ) : (
-              <>
-                <span className="text-app-text font-medium" itemProp="name" aria-current="page">
-                  {item.label}
-                </span>
-                <meta itemProp="position" content={String(index + 2)} />
-              </>
-            )}
-          </li>
-        ))}
-      </ol>
-    </nav>
+    <Breadcrumbs
+      className="mb-4"
+      label="Breadcrumb navigation"
+      items={[
+        {
+          label: (
+            <span className="inline-flex items-center">
+              <HomeIcon />
+              Home
+            </span>
+          ),
+          href: '/',
+        },
+        ...items.map((item) => ({ label: item.label, href: item.to })),
+      ]}
+      renderLink={({ href, ...rest }) => <Link to={href} {...rest} />}
+    />
   )
 }

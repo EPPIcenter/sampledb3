@@ -1,6 +1,6 @@
 /**
  * Subject and Specimen pages – "Modern precision lab" theme
- * Scoped to .subject-specimen-page. Uses app design tokens (see tokens.css).
+ * Scoped to .subject-specimen-page. Uses app design tokens (from @eppicenter/ui).
  */
 
 .subject-specimen-page {
@@ -37,38 +37,6 @@
 .subject-specimen-page .stat-chart-empty { color: rgb(var(--app-text-muted)); }
 .subject-specimen-page .dashboard-stat-value { color: rgb(var(--app-text)); font-variant-numeric: tabular-nums; }
 .subject-specimen-page .dashboard-stat-muted { color: rgb(var(--app-text-muted)); }
-
-/* Override blue to teal when inside subject-specimen-page */
-.subject-specimen-page .bg-blue-50,
-.subject-specimen-page .bg-blue-100 {
-  background-color: rgb(var(--app-accent-muted));
-}
-.subject-specimen-page .border-blue-200,
-.subject-specimen-page .border-blue-300 {
-  border-color: rgb(var(--app-accent) / 0.5);
-}
-.subject-specimen-page .text-blue-600,
-.subject-specimen-page .text-blue-700,
-.subject-specimen-page .text-blue-800 {
-  color: rgb(var(--app-accent-hover));
-}
-.subject-specimen-page .bg-blue-600,
-.subject-specimen-page .bg-blue-700 {
-  background-color: rgb(var(--app-accent));
-}
-.subject-specimen-page .hover\:bg-blue-700:hover {
-  background-color: rgb(var(--app-accent-hover));
-}
-.subject-specimen-page .hover\:text-blue-800:hover,
-.subject-specimen-page .hover\:text-blue-900:hover {
-  color: rgb(var(--app-accent-hover));
-}
-.subject-specimen-page .focus\:ring-blue-500:focus,
-.subject-specimen-page .focus\:border-blue-500:focus,
-.subject-specimen-page .focus-visible\:ring-blue-500:focus-visible {
-  --tw-ring-color: rgb(var(--app-accent) / 0.5);
-  border-color: rgb(var(--app-accent) / 0.5);
-}
 
 /* Card surface – use .dashboard-card or .studies-card inside .subject-specimen-page */
 .subject-specimen-page .dashboard-card,
@@ -206,7 +174,7 @@
   border-radius: 0.5rem;
   font-weight: 500;
   background: rgb(var(--app-accent));
-  color: white;
+  color: rgb(var(--app-on-accent));
   border: none;
   cursor: pointer;
   transition: background 0.15s ease;
@@ -230,46 +198,4 @@
 .subject-specimen-page .subject-specimen-btn-secondary:hover {
   background: rgb(var(--app-surface));
   border-color: rgb(var(--app-border));
-}
-
-/* SimpleTimeline inside subject-specimen-page: use design tokens instead of gray/blue */
-.subject-specimen-page .simple-timeline .text-gray-500,
-.subject-specimen-page .simple-timeline .text-gray-600,
-.subject-specimen-page .simple-timeline .text-gray-400 {
-  color: rgb(var(--app-text-muted));
-}
-
-.subject-specimen-page .simple-timeline .text-gray-900 {
-  color: rgb(var(--app-text));
-}
-
-.subject-specimen-page .simple-timeline .text-gray-300 {
-  color: rgb(var(--app-border));
-}
-
-.subject-specimen-page .simple-timeline .text-blue-600 {
-  color: rgb(var(--app-accent));
-}
-
-.subject-specimen-page .simple-timeline .border-blue-500 {
-  border-color: rgb(var(--app-accent));
-}
-
-.subject-specimen-page .simple-timeline .bg-gray-50,
-.subject-specimen-page .simple-timeline .hover\:bg-gray-50:hover {
-  background-color: rgb(var(--app-surface));
-}
-
-.subject-specimen-page .simple-timeline .bg-gray-100,
-.subject-specimen-page .simple-timeline .border-gray-100 {
-  background-color: rgb(var(--app-accent-muted));
-  border-color: rgb(var(--app-border));
-}
-
-.subject-specimen-page .simple-timeline .hover\:bg-gray-200:hover {
-  background-color: rgb(var(--app-accent-muted));
-}
-
-.subject-specimen-page .simple-timeline .hover\:text-gray-900:hover {
-  color: rgb(var(--app-text));
 }

@@ -253,19 +253,23 @@ export function AppContent() {
 
             {/* Main content area */}
             <div className="flex-1 flex flex-col lg:ml-52 min-w-0">
-              {/* Mobile menu button - floating */}
-              <button
-                onClick={() => setIsMobileSidebarOpen(true)}
-                className="app-sidebar__mobile-trigger fixed top-4 left-4 z-50"
-                aria-label="Open menu"
-              >
-                <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6h16M4 12h16M4 18h16" />
-                </svg>
-              </button>
+              {/* Mobile menu button - floating; hidden while the drawer is open, which has its own close button */}
+              {!isMobileSidebarOpen && (
+                <button
+                  type="button"
+                  onClick={() => setIsMobileSidebarOpen(true)}
+                  className="app-sidebar__mobile-trigger fixed top-4 left-4 z-50"
+                  aria-label="Open menu"
+                >
+                  <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6h16M4 12h16M4 18h16" />
+                  </svg>
+                </button>
+              )}
 
               {/* Page content */}
-              <main className="flex-1 overflow-auto">
+              {/* On small screens the page starts below the floating menu button rather than under it */}
+              <main className="flex-1 overflow-auto pt-14 lg:pt-0">
                 <Routes>
           <Route path="/" element={<Dashboard />} />
           <Route path="/activity" element={<Activity />} />

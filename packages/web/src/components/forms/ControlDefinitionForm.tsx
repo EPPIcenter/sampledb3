@@ -435,7 +435,7 @@ export default function ControlDefinitionForm({ controlDefinition: propControlDe
       </div>
       <form ref={formRef} onSubmit={handleSubmit} className="space-y-6">
         {error && (
-          <div className="bg-app-trend-down/10 border border-app-trend-down text-app-trend-down px-4 py-3 rounded">
+          <div className="bg-app-trend-down/10 border border-app-trend-down text-app-danger-text px-4 py-3 rounded">
             {error}
           </div>
         )}
@@ -481,7 +481,7 @@ export default function ControlDefinitionForm({ controlDefinition: propControlDe
                   <button
                     type="button"
                     onClick={() => handleRemoveStrain(index)}
-                    className="text-app-trend-down hover:text-app-trend-down/80 font-bold px-3 py-2"
+                    className="text-app-danger-text hover:text-app-danger-text/80 font-bold px-3 py-2"
                     title="Remove strain"
                     aria-label="Remove strain"
                   >
@@ -492,7 +492,7 @@ export default function ControlDefinitionForm({ controlDefinition: propControlDe
             })}
             {strainInputs.length > 0 && (
               <div
-                className={`text-sm font-medium ${isTotalValid ? 'text-app-trend-up' : 'text-app-trend-down'} bg-app-card p-2 rounded border border-app-border`}
+                className={`text-sm font-medium ${isTotalValid ? 'text-app-success-text' : 'text-app-danger-text'} bg-app-card p-2 rounded border border-app-border`}
               >
                 Total: {totalPercentage.toFixed(2)}% {isTotalValid ? '✓' : `(need ${(100 - totalPercentage).toFixed(2)}% more)`}
               </div>
@@ -611,7 +611,7 @@ export default function ControlDefinitionForm({ controlDefinition: propControlDe
                       type="button"
                       onClick={() => removeDensity(index)}
                       disabled={densityValues.length <= 1}
-                      className="text-app-trend-down hover:text-app-trend-down/80 font-bold px-2 py-1 text-sm disabled:opacity-50 disabled:cursor-not-allowed"
+                      className="text-app-danger-text hover:text-app-danger-text/80 font-bold px-2 py-1 text-sm disabled:opacity-50 disabled:cursor-not-allowed"
                       title="Remove density"
                       aria-label={`Remove density ${index + 1}`}
                     >
@@ -697,7 +697,7 @@ export default function ControlDefinitionForm({ controlDefinition: propControlDe
               loading ||
               (formData.controlType === 'blood' && showStrains && strainInputs.length > 0 && !isTotalValid)
             }
-            className="px-4 py-2 bg-app-accent text-white rounded-lg hover:bg-app-accent-hover disabled:opacity-50"
+            className="px-4 py-2 bg-app-accent text-app-on-accent rounded-lg hover:bg-app-accent-hover disabled:opacity-50"
           >
             {loading ? 'Saving...' : controlDefinition ? 'Update' : 'Create'}
           </button>

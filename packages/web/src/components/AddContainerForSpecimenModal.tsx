@@ -94,7 +94,7 @@ export default function AddContainerForSpecimenModal({
     <Modal isOpen onClose={onClose} title="Add container" contentClassName="bg-app-card px-4 pt-5 pb-4 sm:p-6 sm:pb-4">
       <form onSubmit={handleSubmit}>
         {error && (
-          <div role="alert" className="mb-4 p-3 bg-app-trend-down/10 border border-app-trend-down rounded text-sm text-app-trend-down">
+          <div role="alert" className="mb-4 p-3 bg-app-trend-down/10 border border-app-trend-down rounded text-sm text-app-danger-text">
             {error}
           </div>
         )}
@@ -102,7 +102,7 @@ export default function AddContainerForSpecimenModal({
         {allowedTypesLoading ? (
           <p className="text-sm text-app-text-muted py-4">Loading allowed container types…</p>
         ) : allowedContainerTypes.length === 0 ? (
-          <p className="text-sm text-amber-700 py-4">
+          <p className="text-sm text-app-warning-text py-4">
             No container types are configured for this specimen type. Configure allowed container types in
             Specimen Types settings.
           </p>

@@ -110,7 +110,7 @@ export default function PaginationSettingsForm({
     <form onSubmit={handleSubmit} className="space-y-3">
       {validationError && (
         <div className="rounded-md bg-app-trend-down/10 p-2">
-          <p className="text-xs font-medium text-app-trend-down">{validationError}</p>
+          <p className="text-xs font-medium text-app-danger-text">{validationError}</p>
         </div>
       )}
 
@@ -152,12 +152,12 @@ export default function PaginationSettingsForm({
       )}
 
       {hasUnsavedChanges && (
-        <div className="rounded-md bg-yellow-50 border border-yellow-200 p-3">
+        <div className="rounded-md bg-app-standard-muted border border-app-standard/30 p-3">
           <div className="flex items-center gap-2">
-            <svg className="w-5 h-5 text-yellow-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            <svg className="w-5 h-5 text-app-warning-text" fill="none" viewBox="0 0 24 24" stroke="currentColor">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
             </svg>
-            <p className="text-sm font-medium text-yellow-800">
+            <p className="text-sm font-medium text-app-warning-text">
               You have unsaved changes. Don't forget to click "Save Changes" to apply your configuration.
             </p>
           </div>
@@ -206,7 +206,7 @@ export default function PaginationSettingsForm({
           disabled={saving || !!validationError || !hasUnsavedChanges}
           className={`px-3 py-1.5 text-xs rounded transition-all ${
             hasUnsavedChanges && !validationError
-              ? 'bg-app-accent text-white hover:bg-app-accent-hover shadow-md'
+              ? 'bg-app-accent text-app-on-accent hover:bg-app-accent-hover shadow-md'
               : 'bg-app-surface text-app-text-muted cursor-not-allowed'
           } disabled:opacity-50 disabled:cursor-not-allowed`}
         >

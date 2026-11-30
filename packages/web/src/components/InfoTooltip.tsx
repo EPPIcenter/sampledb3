@@ -63,7 +63,7 @@ export default function InfoTooltip({ text, className = '' }: InfoTooltipProps) 
     <span className={`relative inline-block ${className}`}>
       <span
         ref={refs.setReference}
-        className="inline-flex items-center justify-center w-4 h-4 rounded-full bg-app-accent-muted text-app-accent hover:bg-app-accent-muted/80 focus:outline-none focus:ring-2 focus:ring-app-accent focus:ring-offset-1 cursor-help"
+        className="inline-flex items-center justify-center w-4 h-4 rounded-full bg-app-accent-muted text-app-accent-on-tint hover:bg-app-accent-muted/80 focus:outline-none focus:ring-2 focus:ring-app-accent focus:ring-offset-1 cursor-help"
         onMouseEnter={() => setIsVisible(true)}
         onMouseLeave={() => setIsVisible(false)}
         onFocus={() => setIsVisible(true)}

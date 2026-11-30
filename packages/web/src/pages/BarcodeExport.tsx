@@ -1,5 +1,6 @@
 import { useState, useCallback } from 'react'
 import { Link } from 'react-router-dom'
+import { Pill } from '@eppicenter/ui/react'
 import { exportApi } from '../lib/api/export';
 import { useExportConfigurations } from '../hooks/useExportWorkflow'
 import { PageError } from '../ui'
@@ -111,7 +112,7 @@ export default function BarcodeExport() {
         )}
 
         {error && (
-          <div className="mb-4 p-3 bg-app-trend-down/10 border border-app-trend-down rounded text-app-trend-down text-sm">
+          <div className="mb-4 p-3 bg-app-trend-down/10 border border-app-trend-down rounded text-app-danger-text text-sm">
             {error}
           </div>
         )}
@@ -137,12 +138,12 @@ export default function BarcodeExport() {
             CSV should contain a "barcode" column with micronix tube barcodes (one per row)
           </p>
           {csvError && (
-            <div className="mt-2 p-2 bg-app-trend-down/10 border border-app-trend-down rounded text-app-trend-down text-sm">
+            <div className="mt-2 p-2 bg-app-trend-down/10 border border-app-trend-down rounded text-app-danger-text text-sm">
               {csvError}
             </div>
           )}
           {barcodes.length > 0 && (
-            <div className="mt-2 p-2 bg-app-trend-up/10 border border-app-trend-up/30 rounded text-app-trend-up text-sm">
+            <div className="mt-2 p-2 bg-app-trend-up/10 border border-app-trend-up/30 rounded text-app-success-text text-sm">
               Successfully parsed {barcodes.length} barcode{barcodes.length !== 1 ? 's' : ''}
             </div>
           )}
@@ -254,17 +255,17 @@ export default function BarcodeExport() {
                           {config.name}
                         </span>
                         {config.isDefault && (
-                          <span className="px-1.5 py-0.5 text-[10px] font-medium rounded flex-shrink-0" style={{ background: 'rgb(var(--app-accent-muted))', color: 'rgb(var(--app-accent-hover))' }} aria-label="Default configuration">
+                          <Pill tone="info" className="flex-shrink-0" aria-label="Default configuration">
                             Default
-                          </span>
+                          </Pill>
                         )}
-                        <span className={`px-1.5 py-0.5 text-[10px] font-medium rounded flex-shrink-0 ${
-                          config.source === 'personal'
-                            ? 'bg-purple-100 text-purple-700'
-                            : 'bg-app-surface text-app-text'
-                        }`} aria-label={config.source === 'personal' ? 'Personal configuration' : 'Shared configuration'}>
+                        <Pill
+                          tone={config.source === 'personal' ? 'category-1' : 'neutral'}
+                          className="flex-shrink-0"
+                          aria-label={config.source === 'personal' ? 'Personal configuration' : 'Shared configuration'}
+                        >
                           {config.source === 'personal' ? 'Personal' : 'Shared'}
-                        </span>
+                        </Pill>
                         <span className="text-xs text-app-text-muted flex-shrink-0" aria-label={`${config.columns.length} columns`}>
                           {config.columns.length} cols
                         </span>
@@ -412,7 +413,7 @@ export default function BarcodeExport() {
             >
               <div className="flex items-center gap-2">
                 <svg
-                  className={`w-5 h-5 text-app-trend-up transition-transform duration-300 ${
+                  className={`w-5 h-5 text-app-success-text transition-transform duration-300 ${
                     summaryExpanded ? 'rotate-0' : 'rotate-180'
                   }`}
                   fill="none"
@@ -469,12 +470,12 @@ export default function BarcodeExport() {
 
                 {exportSummary.barcodes_not_found.length > 0 && (
                   <div>
-                    <h4 className="text-sm font-medium text-app-trend-down mb-2">
+                    <h4 className="text-sm font-medium text-app-danger-text mb-2">
                       Barcodes Not Found ({exportSummary.barcodes_not_found.length})
                     </h4>
                     <div className="max-h-32 overflow-y-auto border border-app-trend-down rounded p-2 bg-app-trend-down/10">
                       {exportSummary.barcodes_not_found.map((barcode, idx) => (
-                        <div key={idx} className="text-sm text-app-trend-down py-1">
+                        <div key={idx} className="text-sm text-app-danger-text py-1">
                           {barcode}
                         </div>
                       ))}

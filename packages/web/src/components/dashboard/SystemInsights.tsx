@@ -1,10 +1,8 @@
 import { Link } from 'react-router-dom'
-import { useMemo } from 'react'
 import StatChart from '../StatChart'
 import { StatisticsData } from '../../lib/api/statistics';
 import { SkeletonCard } from '../../ui'
-import { useTheme } from '../../contexts/ThemeContext'
-import { getAppChartColors } from '../../lib/chart-colors'
+import { SOURCE_TYPE_ORDER, seriesIndexes } from '../../lib/chart-series'
 import { parseDisplayDate, toLocalDateString } from '../../lib/date-utils'
 
 interface SystemInsightsProps {
@@ -13,9 +11,6 @@ interface SystemInsightsProps {
 }
 
 export default function SystemInsights({ data, loading }: SystemInsightsProps) {
-  const { theme } = useTheme()
-  const chartColors = useMemo(() => getAppChartColors(theme), [theme])
-
   if (loading || !data) {
     return (
       <section className="mb-8" aria-labelledby="system-insights-title">
@@ -30,18 +25,12 @@ export default function SystemInsights({ data, loading }: SystemInsightsProps) {
   }
 
   // Prepare data for charts
+  const sourceTypeIndexes = seriesIndexes(Object.keys(data.specimens.bySourceType), SOURCE_TYPE_ORDER)
   const sourceTypeData = Object.entries(data.specimens.bySourceType).map(([name, value]) => ({
     name,
     value,
+    seriesIndex: sourceTypeIndexes.get(name),
   }))
-
-  const specimenTypeData = Object.entries(data.specimens.bySpecimenType)
-    .sort(([, a], [, b]) => b - a)
-    .slice(0, 10)
-    .map(([name, value]) => ({
-      name,
-      value,
-    }))
 
   const containerTypeData = Object.entries(data.containers.byType)
     .sort(([, a], [, b]) => b - a)
@@ -134,7 +123,6 @@ export default function SystemInsights({ data, loading }: SystemInsightsProps) {
             data={sourceTypeData}
             title="Specimens by Source Type"
             showPercentageList={true}
-            colors={chartColors}
             cardClassName="dashboard-card p-6"
           />
         )}
@@ -147,7 +135,6 @@ export default function SystemInsights({ data, loading }: SystemInsightsProps) {
             dateKey="date"
             xKey="name"
             yKey="value"
-            colors={chartColors}
             cardClassName="dashboard-card p-6"
           />
         )}
@@ -159,7 +146,6 @@ export default function SystemInsights({ data, loading }: SystemInsightsProps) {
             title="Container Types Distribution"
             xKey="name"
             yKey="value"
-            colors={chartColors}
             cardClassName="dashboard-card p-6"
           />
         )}
@@ -171,7 +157,6 @@ export default function SystemInsights({ data, loading }: SystemInsightsProps) {
             title="Top Studies by Specimen Count"
             xKey="name"
             yKey="value"
-            colors={chartColors}
             cardClassName="dashboard-card p-6"
           />
         )}

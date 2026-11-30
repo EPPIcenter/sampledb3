@@ -1,4 +1,5 @@
 import type { ChangeEvent, ReactNode, RefObject } from 'react'
+import { Steps } from '@eppicenter/ui/react'
 import type { Location } from '../../lib/api/types'
 import { blockingErrors, type ScanMoveFile, type ScanMoveValidationError } from '../../lib/scan-move'
 import type { ScanMoveWorkflow } from '../../hooks/useScanMoveWorkflow'
@@ -7,6 +8,7 @@ import CollectionDestinationPicker, {
   type DestinationCollection,
 } from '../CollectionDestinationPicker'
 import LocationPicker from '../LocationPicker'
+import ResultBanner from '../ResultBanner'
 import { PageError } from '../../ui'
 import type { ScanMovePageShellConfig } from './copy'
 
@@ -73,6 +75,12 @@ export default function ScanMovePageShell({
   const { files, pendingDestinations, createDestinationsStepUsed, atomicMode, moveResult } = wf.state
   const step = wf.step
   const createStepUsed = createDestinationsStepUsed
+  const progressSteps = [
+    { id: 'upload', label: 'Upload & Configure' },
+    ...(createStepUsed ? [{ id: 'create_plates', label: copy.createStepNavLabel }] : []),
+    { id: 'resolve', label: 'Resolve' },
+    { id: 'execute', label: 'Execute' },
+  ]
 
   return (
     <div className="storage-page">
@@ -89,31 +97,7 @@ export default function ScanMovePageShell({
           )}
 
           <div className="storage-card p-4 mb-6 storage-reveal storage-reveal-1">
-            <div className="storage-step-indicator">
-              <div className={`storage-step-item ${step === 'upload' ? 'storage-step-item--active' : ''}`}>
-                <span className="storage-step-item__circle">1</span>
-                <span>Upload & Configure</span>
-              </div>
-              <div className="storage-step-connector" />
-              {createStepUsed && (
-                <>
-                  <div className={`storage-step-item ${step === 'create_plates' ? 'storage-step-item--active' : ''}`}>
-                    <span className="storage-step-item__circle">2</span>
-                    <span>{copy.createStepNavLabel}</span>
-                  </div>
-                  <div className="storage-step-connector" />
-                </>
-              )}
-              <div className={`storage-step-item ${step === 'resolve' ? 'storage-step-item--active' : ''}`}>
-                <span className="storage-step-item__circle">{createStepUsed ? '3' : '2'}</span>
-                <span>Resolve</span>
-              </div>
-              <div className="storage-step-connector" />
-              <div className={`storage-step-item ${step === 'execute' ? 'storage-step-item--active' : ''}`}>
-                <span className="storage-step-item__circle">{createStepUsed ? '4' : '3'}</span>
-                <span>Execute</span>
-              </div>
-            </div>
+            <Steps steps={progressSteps.map((s) => s.label)} current={progressSteps.findIndex((s) => s.id === step)} />
           </div>
 
           {step === 'upload' && (
@@ -178,7 +162,7 @@ export default function ScanMovePageShell({
                               wf.removeFile(index)
                               if (fileInputRef.current) fileInputRef.current.value = ''
                             }}
-                            className="text-app-trend-down hover:text-app-trend-down text-sm"
+                            className="text-app-danger-text hover:text-app-danger-text text-sm"
                           >
                             Remove
                           </button>
@@ -264,8 +248,8 @@ export default function ScanMovePageShell({
 
                         {fileData.validationErrors.length > 0 && (
                           <div className="mt-3 bg-app-trend-down/10 border border-app-trend-down rounded p-2">
-                            <h4 className="text-sm font-semibold text-app-trend-down mb-1">Errors:</h4>
-                            <ul className="list-disc list-inside space-y-1 text-app-trend-down text-xs">
+                            <h4 className="text-sm font-semibold text-app-danger-text mb-1">Errors:</h4>
+                            <ul className="list-disc list-inside space-y-1 text-app-danger-text text-xs">
                               {fileData.validationErrors.map((error, i) => (
                                 <li key={i}>
                                   {error.row > 0 ? `Row ${error.row}: ` : ''}{error.error}
@@ -317,18 +301,18 @@ export default function ScanMovePageShell({
                           <p className="text-xs text-app-text-muted mt-1">{copy.newDestinationKindLabel}</p>
                         </div>
                         {dest.status === 'success' && (
-                          <span className="text-app-trend-up text-sm font-medium">Created</span>
+                          <span className="text-app-success-text text-sm font-medium">Created</span>
                         )}
                         {dest.status === 'creating' && (
                           <span className="text-app-accent text-sm">Creating...</span>
                         )}
                         {dest.status === 'error' && (
-                          <span className="text-app-trend-down text-sm">Error</span>
+                          <span className="text-app-danger-text text-sm">Error</span>
                         )}
                       </div>
 
                       {dest.status === 'error' && dest.error && (
-                        <div className="mb-3 text-sm text-app-trend-down">{dest.error}</div>
+                        <div className="mb-3 text-sm text-app-danger-text">{dest.error}</div>
                       )}
 
                       <div>
@@ -412,7 +396,7 @@ export default function ScanMovePageShell({
                     {files.reduce((sum, f) => sum + f.csvRows.length, 0)} resolved
                   </p>
                   {files.reduce((sum, f) => sum + f.unresolvedContainers.length, 0) > 0 && (
-                    <p className="text-app-trend-down font-semibold mt-1">
+                    <p className="text-app-danger-text font-semibold mt-1">
                       <strong>Unresolved:</strong>{' '}
                       {files.reduce((sum, f) => sum + f.unresolvedContainers.length, 0)} tube(s) could not be found in the database
                     </p>
@@ -440,31 +424,31 @@ export default function ScanMovePageShell({
                       </p>
                       {fileData.unresolvedContainers.length > 0 && (
                         <div className="mt-3 bg-app-trend-down/10 border border-app-trend-down rounded p-3">
-                          <h5 className="text-sm font-semibold text-app-trend-down mb-2">
+                          <h5 className="text-sm font-semibold text-app-danger-text mb-2">
                             Unresolved Tubes ({fileData.unresolvedContainers.length}):
                           </h5>
-                          <p className="text-xs text-app-trend-down mb-2">{copy.unresolvedHelp}</p>
+                          <p className="text-xs text-app-danger-text mb-2">{copy.unresolvedHelp}</p>
                           <div className="overflow-x-auto">
                             <table className="min-w-full divide-y divide-app-trend-down text-xs">
                               <thead className="bg-app-trend-down/10">
                                 <tr>
-                                  <th className="px-3 py-2 text-left text-xs font-medium text-app-trend-down uppercase">Row</th>
-                                  <th className="px-3 py-2 text-left text-xs font-medium text-app-trend-down uppercase">
+                                  <th className="px-3 py-2 text-left text-xs font-medium text-app-danger-text uppercase">Row</th>
+                                  <th className="px-3 py-2 text-left text-xs font-medium text-app-danger-text uppercase">
                                     {copy.unresolvedIdentifierHeader}
                                   </th>
-                                  <th className="px-3 py-2 text-left text-xs font-medium text-app-trend-down uppercase">Target Position</th>
+                                  <th className="px-3 py-2 text-left text-xs font-medium text-app-danger-text uppercase">Target Position</th>
                                 </tr>
                               </thead>
                               <tbody className="bg-app-card divide-y divide-app-trend-down">
                                 {fileData.unresolvedContainers.map((unresolved, i) => (
                                   <tr key={i}>
-                                    <td className="px-3 py-2 whitespace-nowrap text-app-trend-down font-medium">
+                                    <td className="px-3 py-2 whitespace-nowrap text-app-danger-text font-medium">
                                       {unresolved.rowIndex}
                                     </td>
-                                    <td className="px-3 py-2 whitespace-nowrap text-app-trend-down font-mono">
+                                    <td className="px-3 py-2 whitespace-nowrap text-app-danger-text font-mono">
                                       {unresolved.identifierKey}
                                     </td>
-                                    <td className="px-3 py-2 whitespace-nowrap text-app-trend-down">
+                                    <td className="px-3 py-2 whitespace-nowrap text-app-danger-text">
                                       {unresolved.targetPosition || (
                                         <span className="text-app-text-muted italic">N/A</span>
                                       )}
@@ -536,21 +520,13 @@ export default function ScanMovePageShell({
 
           {step === 'execute' && moveResult && (
             <>
-              <div
-                className={`border rounded-lg p-6 mb-6 ${
-                  moveResult.success
-                    ? 'bg-app-trend-up/10 border-app-trend-up/30'
-                    : 'bg-app-trend-down/10 border-app-trend-down'
-                }`}
+              <ResultBanner
+                outcome={moveResult.success ? 'success' : moveResult.moved > 0 ? 'partial' : 'failed'}
+                titleAs="h3"
+                className="mb-6"
+                title={moveResult.success ? 'Moves Successful' : moveResult.moved > 0 ? 'Moves Partly Completed' : 'Moves Failed'}
               >
-                <h3
-                  className={`text-lg font-semibold mb-2 ${
-                    moveResult.success ? 'text-app-trend-up' : 'text-app-trend-down'
-                  }`}
-                >
-                  {moveResult.success ? 'Moves Successful' : 'Moves Failed'}
-                </h3>
-                <p className={moveResult.success ? 'text-app-trend-up' : 'text-app-trend-down'}>
+                <p>
                   {moveResult.success
                     ? `Successfully moved ${moveResult.moved} tube(s) across ${files.length} file(s)`
                     : moveResult.moved > 0
@@ -559,39 +535,10 @@ export default function ScanMovePageShell({
                         : `Failed to move tubes. ${moveResult.moved} moved before error.`
                       : 'No tubes were moved due to validation errors.'}
                 </p>
-
-                {moveResult.fileResults && moveResult.fileResults.length > 0 && (
-                  <div className="mt-4 space-y-3">
-                    <h4 className="font-semibold text-app-text">Per-File Results:</h4>
-                    {moveResult.fileResults.map((result, i) => (
-                      <div key={i} className="bg-app-card border border-app-border rounded p-3">
-                        <div className="flex items-center justify-between mb-1">
-                          <span className="font-medium text-app-text">{result.filename}</span>
-                          {result.moved !== undefined && (
-                            <span className={`text-sm ${result.moved > 0 ? 'text-app-trend-up' : 'text-app-text-muted'}`}>
-                              {result.moved} moved
-                            </span>
-                          )}
-                        </div>
-                        <p className="text-sm text-app-text-muted">Destination: {result.destinationName}</p>
-                        {result.errors && result.errors.length > 0 && (
-                          <ul className="mt-2 list-disc list-inside text-sm text-app-trend-down">
-                            {result.errors.map((error, j) => (
-                              <li key={j}>
-                                {error.row > 0 ? `Row ${error.row}: ` : ''}{error.error}
-                              </li>
-                            ))}
-                          </ul>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                )}
-
                 {moveResult.errors && moveResult.errors.length > 0 && (
-                  <div className="mt-4">
-                    <h4 className="font-semibold text-app-trend-down mb-2">Errors:</h4>
-                    <ul className="list-disc list-inside space-y-2 text-app-trend-down">
+                  <div className="mt-3">
+                    <h4 className="font-semibold text-app-danger-text mb-1">Errors:</h4>
+                    <ul className="list-disc list-inside space-y-2 text-app-danger-text">
                       {moveResult.errors.map((error, i) => (
                         <li key={i} className="text-sm">
                           {errorLocation(error) ? <span className="font-medium">{errorLocation(error)}:</span> : null}{' '}
@@ -601,7 +548,35 @@ export default function ScanMovePageShell({
                     </ul>
                   </div>
                 )}
-              </div>
+              </ResultBanner>
+
+              {moveResult.fileResults && moveResult.fileResults.length > 0 && (
+                <div className="storage-card p-6 mb-6 space-y-3">
+                  <h4 className="font-semibold text-app-text">Per-File Results:</h4>
+                  {moveResult.fileResults.map((result, i) => (
+                    <div key={i} className="bg-app-surface border border-app-border rounded p-3">
+                      <div className="flex items-center justify-between mb-1">
+                        <span className="font-medium text-app-text">{result.filename}</span>
+                        {result.moved !== undefined && (
+                          <span className={`text-sm ${result.moved > 0 ? 'text-app-success-text' : 'text-app-text-muted'}`}>
+                            {result.moved} moved
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-sm text-app-text-muted">Destination: {result.destinationName}</p>
+                      {result.errors && result.errors.length > 0 && (
+                        <ul className="mt-2 list-disc list-inside text-sm text-app-danger-text">
+                          {result.errors.map((error, j) => (
+                            <li key={j}>
+                              {error.row > 0 ? `Row ${error.row}: ` : ''}{error.error}
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
 
               <div className="flex justify-end gap-4">
                 <button

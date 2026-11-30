@@ -54,7 +54,7 @@ export default function DerivationChainView({ containerId, onClose }: Derivation
   if (error) {
     return (
       <div className="bg-app-card rounded-lg border border-app-border p-6">
-        <div className="text-center text-app-trend-down">{error}</div>
+        <div className="text-center text-app-danger-text">{error}</div>
       </div>
     )
   }
@@ -83,7 +83,9 @@ export default function DerivationChainView({ containerId, onClose }: Derivation
         <h2 className="text-xl font-bold text-app-text">Derivation Chain</h2>
         {onClose && (
           <button
+            type="button"
             onClick={onClose}
+            aria-label="Close"
             className="text-app-text-muted hover:text-app-text transition-colors"
           >
             <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -139,7 +141,7 @@ export default function DerivationChainView({ containerId, onClose }: Derivation
         {/* Current Container */}
         <div className="bg-app-accent-muted border-2 border-app-accent rounded-lg p-4">
           <div className="flex items-center gap-3">
-            <div className="flex-shrink-0 w-8 h-8 flex items-center justify-center bg-app-accent rounded-full text-xs font-medium text-white">
+            <div className="flex-shrink-0 w-8 h-8 flex items-center justify-center bg-app-accent rounded-full text-xs font-medium text-app-on-accent">
               C
             </div>
             <div className="flex-1 min-w-0">
