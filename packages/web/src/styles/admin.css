@@ -204,36 +204,6 @@
   background: rgb(var(--app-surface) / 0.5);
 }
 
-/* Override blue to teal when inside admin-page */
-.admin-page .bg-blue-50,
-.admin-page .bg-blue-100 {
-  background-color: rgb(var(--app-accent-muted));
-}
-.admin-page .border-blue-200,
-.admin-page .border-blue-300 {
-  border-color: rgb(var(--app-accent) / 0.5);
-}
-.admin-page .text-blue-600,
-.admin-page .text-blue-700,
-.admin-page .text-blue-800 {
-  color: rgb(var(--app-accent-hover));
-}
-.admin-page .bg-blue-600,
-.admin-page .bg-blue-700 {
-  background-color: rgb(var(--app-accent));
-}
-.admin-page .hover\:bg-blue-700:hover {
-  background-color: rgb(var(--app-accent-hover));
-}
-.admin-page .hover\:text-blue-900:hover {
-  color: rgb(var(--app-accent-hover));
-}
-.admin-page .focus\:ring-blue-500:focus,
-.admin-page .focus\:border-blue-500:focus {
-  --tw-ring-color: rgb(var(--app-accent) / 0.5);
-  border-color: rgb(var(--app-accent) / 0.5);
-}
-
 /* StatCard / StatChart number styling */
 .admin-page .stat-card-title {
   color: rgb(var(--app-text-muted));

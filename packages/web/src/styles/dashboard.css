@@ -84,36 +84,6 @@
   outline-offset: 2px;
 }
 
-/* Override blue to teal when inside dashboard-page */
-.dashboard-page .bg-blue-50,
-.dashboard-page .bg-blue-100 {
-  background-color: rgb(var(--app-accent-muted));
-}
-.dashboard-page .border-blue-200,
-.dashboard-page .border-blue-300 {
-  border-color: rgb(var(--app-accent) / 0.5);
-}
-.dashboard-page .text-blue-600,
-.dashboard-page .text-blue-700,
-.dashboard-page .text-blue-800 {
-  color: rgb(var(--app-accent-hover));
-}
-.dashboard-page .bg-blue-600,
-.dashboard-page .bg-blue-700 {
-  background-color: rgb(var(--app-accent));
-}
-.dashboard-page .hover\:bg-blue-700:hover {
-  background-color: rgb(var(--app-accent-hover));
-}
-.dashboard-page .hover\:text-blue-800:hover {
-  color: rgb(var(--app-accent-hover));
-}
-.dashboard-page .focus\:ring-blue-500:focus,
-.dashboard-page .focus\:border-blue-500:focus {
-  --tw-ring-color: rgb(var(--app-accent) / 0.5);
-  border-color: rgb(var(--app-accent) / 0.5);
-}
-
 /* StatCard / StatChart number styling */
 .dashboard-page .stat-card-title {
   color: rgb(var(--app-text-muted));
@@ -206,10 +176,4 @@
 .dashboard-page .dashboard-qpcr-state-results-uploaded {
   background: rgb(var(--app-trend-up) / 0.1);
   color: rgb(var(--app-success-text));
-}
-
-/* Activity feed: the category icon tile takes the category's tone (an .app-tone-* class). */
-.activity-category-icon {
-  background: var(--app-tone-bg);
-  color: rgb(var(--app-tone-text));
 }

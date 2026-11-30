@@ -140,107 +140,11 @@
   background: rgb(var(--app-accent-hover));
 }
 
-/* Override Tailwind gray/blue utilities so form content uses theme tokens */
-.settings-page .text-gray-900,
-.settings-page .text-gray-700,
-.settings-page .text-gray-800 {
-  color: rgb(var(--app-text));
-}
-
-.settings-page .text-gray-600,
-.settings-page .text-gray-500,
-.settings-page .text-gray-400 {
-  color: rgb(var(--app-text-muted));
-}
-
-.settings-page .border-gray-200,
-.settings-page .border-gray-300 {
-  border-color: rgb(var(--app-border));
-}
-
-.settings-page .bg-gray-50 {
-  background-color: rgb(var(--app-surface));
-}
-
-.settings-page .bg-gray-100 {
-  background-color: rgb(var(--app-border) / 0.4);
-}
-
 .settings-page input,
 .settings-page select,
 .settings-page textarea {
   border-color: rgb(var(--app-border));
   color: rgb(var(--app-text));
-}
-
-.settings-page .bg-blue-50,
-.settings-page .bg-blue-100 {
-  background-color: rgb(var(--app-accent-muted));
-}
-
-.settings-page .border-blue-200,
-.settings-page .border-blue-300 {
-  border-color: rgb(var(--app-accent) / 0.5);
-}
-
-.settings-page .text-blue-600,
-.settings-page .text-blue-700,
-.settings-page .text-blue-800 {
-  color: rgb(var(--app-accent-hover));
-}
-
-.settings-page .bg-blue-600,
-.settings-page .bg-blue-700 {
-  background-color: rgb(var(--app-accent));
-}
-
-.settings-page .hover\:bg-blue-700:hover {
-  background-color: rgb(var(--app-accent-hover));
-}
-
-.settings-page .hover\:bg-blue-50:hover,
-.settings-page .hover\:border-blue-300:hover {
-  border-color: rgb(var(--app-accent) / 0.5);
-}
-
-.settings-page .hover\:bg-blue-50:hover {
-  background-color: rgb(var(--app-accent-muted));
-}
-
-.settings-page .hover\:bg-gray-50:hover {
-  background-color: rgb(var(--app-surface));
-}
-
-.settings-page .hover\:text-blue-800:hover {
-  color: rgb(var(--app-accent-hover));
-}
-
-.settings-page .hover\:text-gray-800:hover,
-.settings-page .hover\:text-gray-700:hover {
-  color: rgb(var(--app-text));
-}
-
-.settings-page .hover\:text-gray-600:hover {
-  color: rgb(var(--app-text-muted));
-}
-
-/* Disabled secondary button */
-.settings-page .bg-gray-300.text-gray-500 {
-  background-color: rgb(var(--app-border));
-  color: rgb(var(--app-text-muted));
-}
-
-/* Info icon in nav (when inside settings-page) */
-.settings-page .bg-blue-100.text-blue-600,
-.settings-page .hover\:bg-blue-200:hover {
-  background-color: rgb(var(--app-accent-muted));
-  color: rgb(var(--app-accent-on-tint));
-}
-
-.settings-page .focus\:ring-blue-500:focus,
-.settings-page .focus\:border-blue-500:focus {
-  --tw-ring-color: rgb(var(--app-accent) / 0.5);
-  border-color: rgb(var(--app-accent) / 0.5);
 }
 
 /* Alerts */
@@ -285,8 +189,7 @@
   animation: settingsPulse 1.5s ease-in-out infinite;
 }
 
-.settings-page .settings-card .animate-pulse,
-.settings-page .settings-card [class*="bg-gray-200"] {
+.settings-page .settings-card .animate-pulse {
   background: rgb(var(--app-border) / 0.6);
 }
 

@@ -95,50 +95,6 @@
   background: rgb(var(--app-accent-hover));
 }
 
-.profile-page .text-gray-900,
-.profile-page .text-gray-700,
-.profile-page .text-gray-800 {
-  color: rgb(var(--app-text));
-}
-
-.profile-page .text-gray-500,
-.profile-page .text-gray-400 {
-  color: rgb(var(--app-text-muted));
-}
-
-.profile-page .border-gray-200 {
-  border-color: rgb(var(--app-border));
-}
-
-.profile-page .bg-blue-50,
-.profile-page .bg-blue-100 {
-  background-color: rgb(var(--app-accent-muted));
-}
-.profile-page .bg-blue-600,
-.profile-page .bg-blue-700 {
-  background-color: rgb(var(--app-accent));
-}
-.profile-page .hover\:bg-blue-700:hover {
-  background-color: rgb(var(--app-accent-hover));
-}
-.profile-page .text-blue-600,
-.profile-page .text-blue-700,
-.profile-page .text-blue-800 {
-  color: rgb(var(--app-accent-hover));
-}
-.profile-page .hover\:text-blue-800:hover {
-  color: rgb(var(--app-accent-hover));
-}
-.profile-page .border-blue-200,
-.profile-page .border-blue-300 {
-  border-color: rgb(var(--app-accent) / 0.5);
-}
-.profile-page .focus\:ring-blue-500:focus,
-.profile-page .focus\:border-blue-500:focus {
-  --tw-ring-color: rgb(var(--app-accent) / 0.5);
-  border-color: rgb(var(--app-accent) / 0.5);
-}
-
 .profile-page .profile-alert-error {
   background: rgb(var(--app-trend-down) / 0.1);
   border: 1px solid rgb(var(--app-trend-down) / 0.4);

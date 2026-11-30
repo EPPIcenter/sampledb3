@@ -261,13 +261,8 @@
   background: rgb(var(--app-surface) / 0.5);
 }
 
-/* Skeleton pulse color when used inside storage-page */
-.storage-page .storage-skeleton [class*='bg-gray-200'] {
-  background: rgb(var(--app-border)) !important;
-}
-
 /* LocationHierarchyStats inner cards when used inside storage-page */
-.storage-page .storage-hierarchy-stats .bg-white.rounded-lg {
+.storage-page .storage-hierarchy-stats .bg-app-card.rounded-lg {
   background: rgb(var(--app-card)) !important;
   border: 1px solid rgb(var(--app-border));
   box-shadow: 0 1px 3px 0 rgb(0 0 0 / 0.05);
@@ -333,60 +328,3 @@
 .storage-page .dashboard-stat-muted {
   color: rgb(var(--app-text-muted));
 }
-
-/* Override blue to teal when inside storage-page (LocationTreePicker, LocationPicker, etc.) */
-.storage-page .bg-blue-50,
-.storage-page .bg-blue-100 {
-  background-color: rgb(var(--app-accent-muted));
-}
-
-.storage-page .border-blue-200,
-.storage-page .border-blue-300,
-.storage-page .border-blue-500 {
-  border-color: rgb(var(--app-accent) / 0.5);
-}
-
-.storage-page .text-blue-600,
-.storage-page .text-blue-700,
-.storage-page .text-blue-800,
-.storage-page .text-blue-900 {
-  color: rgb(var(--app-accent-hover));
-}
-
-.storage-page .bg-blue-600,
-.storage-page .bg-blue-700 {
-  background-color: rgb(var(--app-accent));
-}
-
-.storage-page .hover\:bg-blue-700:hover {
-  background-color: rgb(var(--app-accent-hover));
-}
-
-.storage-page .hover\:bg-blue-50:hover,
-.storage-page .hover\:border-blue-200:hover,
-.storage-page .hover\:border-blue-300:hover {
-  background-color: rgb(var(--app-accent-muted));
-  border-color: rgb(var(--app-accent) / 0.5);
-}
-
-.storage-page .hover\:text-blue-800:hover,
-.storage-page .hover\:text-blue-900:hover {
-  color: rgb(var(--app-accent-hover));
-}
-
-.storage-page .focus\:ring-blue-500:focus,
-.storage-page .focus\:border-blue-500:focus,
-.storage-page .focus-visible\:ring-blue-500:focus-visible {
-  --tw-ring-color: rgb(var(--app-accent) / 0.5);
-  border-color: rgb(var(--app-accent) / 0.5);
-}
-
-.storage-page .border-b-2.border-blue-600 {
-  border-color: rgb(var(--app-accent));
-}
-
-.storage-page .bg-blue-100.text-blue-800 {
-  background-color: rgb(var(--app-accent-muted));
-  color: rgb(var(--app-accent-on-tint));
-}
-

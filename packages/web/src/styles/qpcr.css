@@ -109,7 +109,6 @@
   opacity: 0.5;
 }
 
-
 /* Card surface */
 .qpcr-theme .qpcr-card {
   border-radius: 0.75rem;
@@ -197,8 +196,4 @@
 .qpcr-theme .qpcr-table-wrapper tbody td {
   border-bottom: 1px solid rgb(var(--app-border));
   color: rgb(var(--app-text));
-}
-
-.qpcr-theme .qpcr-table-wrapper tbody tr.bg-blue-50 {
-  background-color: rgb(var(--app-accent-muted) / 0.5);
 }
