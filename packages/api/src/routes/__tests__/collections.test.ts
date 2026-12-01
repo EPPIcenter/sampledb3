@@ -7,6 +7,7 @@ import {
 import { createCollectionsRoutes } from '../collections'
 import { utcNow } from '../../lib/datetime'
 import {
+  createTestArchivedContainer,
   createTestLocation,
   createTestStorageType,
   createTestMicronixPlate,
@@ -759,10 +760,166 @@ describe('Collections API', () => {
         },
       })
       expect(res.status).toBe(200)
-      const data = (await res.json()) as { inferenceReport?: { unknownBarcodes: string[]; plateBreakdown: unknown[] } }
+      const data = (await res.json()) as {
+        inferenceReport?: { unknownBarcodes: string[]; archivedBarcodes: string[]; plateBreakdown: unknown[] }
+      }
       expect(data.inferenceReport).toBeDefined()
       expect(data.inferenceReport!.unknownBarcodes).toEqual([])
+      expect(data.inferenceReport!.archivedBarcodes).toEqual([])
       expect(data.inferenceReport!.plateBreakdown).toHaveLength(2)
+    })
+
+    it('returns archived_in_scan with archive metadata and archivedInScan count when validating against a plate', async () => {
+      await setScannerConfigurations(ctx.db, {
+        configurations: [
+          {
+            id: 'scan-config',
+            name: 'Test',
+            barcodeColumn: 'Barcode',
+            positionType: 'single',
+            positionColumn: 'Well',
+            skipRows: 0,
+          },
+        ],
+      }, null)
+
+      const storageType = await createTestStorageType(ctx.db, { name: 'Freezer' })
+      const location = await createTestLocation(ctx.db, {
+        name: 'Loc',
+        storageTypeId: String(storageType.id),
+      })
+      const plate = await createTestMicronixPlate(ctx.db, { name: 'Plate1', locationId: location.id })
+      const specimenType = await createTestSpecimenType(ctx.db, { name: 'Blood' })
+      const specimen = await createTestSpecimen(ctx.db, specimenType.id)
+      const unit = await createTestUnit(ctx.db, { symbol: 'uL', name: 'microliter', category: 'volume' })
+
+      const active = await createTestStorageContainer(ctx.db, { specimenId: specimen.id, unitId: unit.id })
+      await createTestMicronixTube(ctx.db, { id: active.id, collectionId: plate.id, barcode: 'MT001', position: 'A01' })
+
+      const archived = await createTestArchivedContainer(ctx.db, {
+        containerType: 'micronix_tube',
+        barcode: 'MT-ARCH-ROUTE',
+        specimenId: specimen.id,
+        unitId: unit.id,
+        archivedAt: '2026-03-01 08:15:00',
+        archiveReason: 'discarded',
+        lastPlacement: {
+          collectionType: 'micronix_plate',
+          collectionId: plate.id,
+          collectionName: 'Plate1',
+          position: 'A02',
+        },
+      })
+
+      const res = await ctx.request('/api/collections/plates/micronix/validate-scan', {
+        method: 'POST',
+        json: {
+          csvText: 'Well,Barcode\nA01,MT001\nA02,MT-ARCH-ROUTE',
+          plateId: plate.id,
+          scannerConfigurationId: 'scan-config',
+        },
+      })
+      expect(res.status).toBe(200)
+      const data = (await res.json()) as {
+        summary: { totalExpected: number; matched: number; archivedInScan: number; extraInScan: number; missingInScan: number }
+        wells: Array<{
+          position: string
+          status: string
+          scanBarcode?: string
+          scanBarcodeArchive?: {
+            containerId: number
+            archivedAt: string
+            archiveReason?: string
+            archivedFromCollectionName?: string
+            archivedFromPosition?: string
+          }
+        }>
+      }
+      expect(data.summary).toMatchObject({
+        totalExpected: 1,
+        matched: 1,
+        archivedInScan: 1,
+        extraInScan: 0,
+        missingInScan: 0,
+      })
+      const a02 = data.wells.find((w) => w.position === 'A02')
+      expect(a02).toMatchObject({
+        position: 'A02',
+        status: 'archived_in_scan',
+        scanBarcode: 'MT-ARCH-ROUTE',
+        scanBarcodeArchive: {
+          containerId: archived.id,
+          archivedAt: '2026-03-01 08:15:00',
+          archiveReason: 'discarded',
+          archivedFromCollectionName: 'Plate1',
+          archivedFromPosition: 'A02',
+        },
+      })
+    })
+
+    it('returns inferenceReport with archivedBarcodes when inferring a scan containing an Archived container', async () => {
+      await setScannerConfigurations(ctx.db, {
+        configurations: [
+          {
+            id: 'scan-config',
+            name: 'Test',
+            barcodeColumn: 'Barcode',
+            positionType: 'single',
+            positionColumn: 'Well',
+            skipRows: 0,
+          },
+        ],
+      }, null)
+
+      const storageType = await createTestStorageType(ctx.db, { name: 'Freezer' })
+      const location = await createTestLocation(ctx.db, {
+        name: 'Loc',
+        storageTypeId: String(storageType.id),
+      })
+      const plate = await createTestMicronixPlate(ctx.db, { name: 'Plate1', locationId: location.id })
+      const specimenType = await createTestSpecimenType(ctx.db, { name: 'Blood' })
+      const specimen = await createTestSpecimen(ctx.db, specimenType.id)
+      const unit = await createTestUnit(ctx.db, { symbol: 'uL', name: 'microliter', category: 'volume' })
+
+      const active = await createTestStorageContainer(ctx.db, { specimenId: specimen.id, unitId: unit.id })
+      await createTestMicronixTube(ctx.db, { id: active.id, collectionId: plate.id, barcode: 'MT001', position: 'A01' })
+
+      await createTestArchivedContainer(ctx.db, {
+        containerType: 'micronix_tube',
+        barcode: 'MT-ARCH-INFER',
+        specimenId: specimen.id,
+        unitId: unit.id,
+        archivedAt: '2026-03-01 08:15:00',
+        archiveReason: 'consumed',
+      })
+
+      const res = await ctx.request('/api/collections/plates/micronix/validate-scan', {
+        method: 'POST',
+        json: {
+          csvText: 'Well,Barcode\nA01,MT001\nA02,MT-ARCH-INFER',
+          scannerConfigurationId: 'scan-config',
+        },
+      })
+      expect(res.status).toBe(200)
+      const data = (await res.json()) as {
+        inferenceReport?: {
+          unknownBarcodes: string[]
+          archivedBarcodes: string[]
+          plateBreakdown: Array<{ plateId: number; plateName: string; tubeCount: number; inExpectedPositionCount: number }>
+        }
+      }
+      expect(data.inferenceReport).toEqual({
+        unknownBarcodes: [],
+        archivedBarcodes: ['MT-ARCH-INFER'],
+        plateBreakdown: [
+          {
+            plateId: plate.id,
+            plateName: 'Plate1',
+            tubeCount: 1,
+            inExpectedPositionCount: 1,
+          },
+        ],
+      })
     })
   })
 

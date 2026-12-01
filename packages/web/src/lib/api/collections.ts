@@ -107,6 +107,14 @@ export interface CryovialBoxDetail {
   unplaced: CryovialTubeEntry[]
 }
 
+export interface ScanBarcodeArchive {
+  containerId: number
+  archivedAt: string
+  archiveReason?: string | null
+  archivedFromCollectionName?: string | null
+  archivedFromPosition?: string | null
+}
+
 export interface ValidatePlateScanResult {
   plate: { id: number; name: string }
   summary: {
@@ -116,6 +124,8 @@ export interface ValidatePlateScanResult {
     extraInScan: number
     /** Unplaced tubes of this plate that the scan found at some position. */
     unplacedInScan: number
+    /** Scanned barcodes belonging to Archived containers. */
+    archivedInScan: number
     mismatch: number
     exhaustedCount: number
     taggedCount: number
@@ -124,12 +134,17 @@ export interface ValidatePlateScanResult {
     position: string
     scanBarcode: string | null
     expectedBarcode: string | null
-    /** `unplaced_in_scan`: the scanned tube belongs to this plate but has no grid position. */
-    status: 'match' | 'mismatch' | 'missing_in_scan' | 'extra_in_scan' | 'unplaced_in_scan'
+    /**
+     * `unplaced_in_scan`: the scanned tube belongs to this plate but has no grid position.
+     * `archived_in_scan`: the scanned barcode belongs to an Archived container.
+     */
+    status: 'match' | 'mismatch' | 'missing_in_scan' | 'extra_in_scan' | 'unplaced_in_scan' | 'archived_in_scan'
     exhausted: boolean
     tags: string[]
     /** When status is mismatch or extra_in_scan, where the scanned barcode is registered (plate + position). */
     scanBarcodeOrigin: { plateId: number; plateName: string; position: string } | null
+    /** When status is archived_in_scan, archive details for the scanned container. */
+    scanBarcodeArchive?: ScanBarcodeArchive | null
   }>
   /** Tubes in the plate with no grid position, or a stored position that is not a plate cell. */
   unplaced: Array<{ barcode: string; storedPosition: string | null; scannedPosition: string | null }>
@@ -145,9 +160,10 @@ export interface InferenceReportPlateBreakdownEntry {
   inExpectedPositionCount: number
 }
 
-/** Detailed report when plate cannot be inferred (unknown barcodes and/or multiple plates). */
+/** Detailed report when plate cannot be inferred (unknown/archived barcodes and/or multiple plates). */
 export interface InferenceReport {
   unknownBarcodes: string[]
+  archivedBarcodes: string[]
   plateBreakdown: InferenceReportPlateBreakdownEntry[]
 }
 

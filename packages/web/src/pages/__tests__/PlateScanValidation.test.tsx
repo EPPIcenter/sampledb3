@@ -2,7 +2,7 @@ import { screen, fireEvent, waitFor } from '@testing-library/react'
 import { vi, describe, it, expect, beforeEach } from 'vitest'
 import { renderWithProviders, render, within } from '../../__tests__/helpers/render'
 import userEvent from '@testing-library/user-event'
-import PlateScanValidation from '../PlateScanValidation'
+import PlateScanValidation, { buildValidationReportCsv, buildInferenceReportCsv } from '../PlateScanValidation'
 import { collectionsApi } from '../../lib/api/collections'
 import { settingsApi } from '../../lib/api/settings'
 import { mockSettingsApiGetValue, scannerConfigurationsValue } from '../../__tests__/helpers/settings-mocks'
@@ -44,6 +44,7 @@ const mockValidateResult = {
     missingInScan: 0,
     extraInScan: 0,
     unplacedInScan: 0,
+    archivedInScan: 0,
     mismatch: 0,
     exhaustedCount: 0,
     taggedCount: 0,
@@ -208,6 +209,7 @@ describe('PlateScanValidation', () => {
     vi.mocked(collectionsApi.validatePlateScan).mockResolvedValue({
       inferenceReport: {
         unknownBarcodes: ['UNKNOWN1'],
+        archivedBarcodes: [],
         plateBreakdown: [],
       },
     })
@@ -286,6 +288,7 @@ describe('PlateScanValidation', () => {
         missingInScan: 1,
         extraInScan: 0,
         unplacedInScan: 2,
+        archivedInScan: 0,
         mismatch: 0,
         exhaustedCount: 0,
         taggedCount: 0,
@@ -322,5 +325,119 @@ describe('PlateScanValidation', () => {
       ['MT-BAD-POS', 'A1145868849', 'Not in scan'],
     ])
     expect(screen.getByText(/3 tubes belong to this plate without a grid position; 2 found in the scan/)).toBeInTheDocument()
+  })
+
+  it('shows archived_in_scan status, archive details, summary count, discrepancy banner, and CSV report details', async () => {
+    const user = userEvent.setup()
+    const csvContent = 'Well,Barcode\nA01,MT001\nA02,MT-ARCH-1'
+    const file = new File([csvContent], 'scan.csv', { type: 'text/csv' })
+    Object.defineProperty(file, 'text', { value: async () => csvContent })
+    const archivedResult = {
+      plate: { id: 1, name: 'PLATE1' },
+      summary: {
+        totalExpected: 1,
+        matched: 1,
+        missingInScan: 0,
+        extraInScan: 0,
+        unplacedInScan: 0,
+        archivedInScan: 1,
+        mismatch: 0,
+        exhaustedCount: 0,
+        taggedCount: 0,
+      },
+      wells: [
+        {
+          position: 'A01',
+          scanBarcode: 'MT001',
+          expectedBarcode: 'MT001',
+          status: 'match' as const,
+          exhausted: false,
+          tags: [],
+          scanBarcodeOrigin: null,
+          scanBarcodeArchive: null,
+        },
+        {
+          position: 'A02',
+          scanBarcode: 'MT-ARCH-1',
+          expectedBarcode: null,
+          status: 'archived_in_scan' as const,
+          exhausted: false,
+          tags: [],
+          scanBarcodeOrigin: null,
+          scanBarcodeArchive: {
+            containerId: 42,
+            archivedAt: '2026-01-15 12:00:00',
+            archiveReason: 'consumed',
+            archivedFromCollectionName: 'PLATE1',
+            archivedFromPosition: 'A02',
+          },
+        },
+      ],
+      unplaced: [],
+    }
+    vi.mocked(collectionsApi.validatePlateScan).mockResolvedValue(archivedResult)
+
+    const { container } = await render(<PlateScanValidation />)
+    await screen.findByRole('heading', { name: 'Validate Plate Scan' })
+    await user.click(screen.getByRole('radio', { name: /infer plate from scan/i }))
+    await user.upload(container.querySelector('input[type="file"]') as HTMLInputElement, file)
+    await screen.findByText('scan.csv')
+    await user.click(screen.getByRole('button', { name: /Validate scan/i }))
+
+    const resultHeading = await screen.findByTestId('result-heading')
+    const summaryCard = resultHeading.closest<HTMLElement>('.storage-card')!
+    expect(within(summaryCard).getByText('Archived in scan')).toBeInTheDocument()
+    const archivedSummaryTile = within(summaryCard).getByText('Archived in scan').parentElement!
+    expect(within(archivedSummaryTile).getByText('1')).toBeInTheDocument()
+    expect(within(summaryCard).getByText('There are discrepancies. Review the well grid below.')).toBeInTheDocument()
+
+    const wellGrid = screen.getByRole('heading', { name: 'Well grid' }).parentElement!
+    const rows = within(wellGrid).getAllByRole('row').slice(1)
+    expect(rows).toHaveLength(2)
+    const archivedCells = within(rows[1]!).getAllByRole('cell')
+    expect(archivedCells[3]!.textContent).toContain('PLATE1, A02')
+    expect(archivedCells[4]!.textContent).toBe('Archived in scan')
+    expect(archivedCells[5]!.textContent).toContain('2026-01-15 12:00:00')
+    expect(archivedCells[5]!.textContent).toContain('consumed')
+    const containerLink = within(archivedCells[5]!).getByRole('link', { name: /View container/i })
+    expect(containerLink).toHaveAttribute('href', '/containers/42')
+
+    const csv = buildValidationReportCsv(archivedResult)
+    expect(csv).toContain('Archived in scan,1')
+    expect(csv).toContain('A02,MT-ARCH-1,,,,Archived in scan,No,,2026-01-15 12:00:00,consumed,PLATE1,A02')
+  })
+
+  it('shows archivedBarcodes callout in inference report and includes archived barcodes in inference CSV', async () => {
+    const user = userEvent.setup()
+    const csvContent = 'Well,Barcode\nA01,MT-ARCH-1\nA02,MT-ARCH-2'
+    const file = new File([csvContent], 'scan.csv', { type: 'text/csv' })
+    Object.defineProperty(file, 'text', { value: async () => csvContent })
+
+    const report = {
+      unknownBarcodes: [],
+      archivedBarcodes: ['MT-ARCH-1', 'MT-ARCH-2'],
+      plateBreakdown: [],
+    }
+    vi.mocked(collectionsApi.validatePlateScan).mockResolvedValue({
+      inferenceReport: report,
+    })
+
+    const { container } = await render(<PlateScanValidation />)
+    await screen.findByRole('heading', { name: 'Validate Plate Scan' })
+    await user.click(screen.getByRole('radio', { name: /infer plate from scan/i }))
+    await user.upload(container.querySelector('input[type="file"]') as HTMLInputElement, file)
+    await screen.findByText('scan.csv')
+    await user.click(screen.getByRole('button', { name: /Validate scan/i }))
+
+    const reportCard = await screen.findByTestId('inference-report')
+    expect(within(reportCard).getByText(/Archived barcodes.*2/i)).toBeInTheDocument()
+    expect(within(reportCard).getByText('MT-ARCH-1, MT-ARCH-2')).toBeInTheDocument()
+    expect(within(reportCard).queryByText(/Unknown barcodes/i)).not.toBeInTheDocument()
+    expect(within(reportCard).queryByText(/No known barcodes or plates found/i)).not.toBeInTheDocument()
+
+    const csv = buildInferenceReportCsv(report)
+    expect(csv).toContain('Archived barcodes (no longer in tracked storage)')
+    expect(csv).toContain('Count,2')
+    expect(csv).toContain('MT-ARCH-1,MT-ARCH-2')
   })
 })
