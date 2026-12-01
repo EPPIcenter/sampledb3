@@ -4,6 +4,7 @@ import { runContainerExportFile } from '../../export/container-export'
 import { createDownloadTransfer } from '../../transfers/transfer-service'
 import {
   containerSelectionInputSchema,
+  MCP_CONTAINER_CUSTODY_NOTE,
   formatMcpExportSummary,
   mcpExportSummarySchema,
   resolveMcpContainerSelection,
@@ -69,7 +70,7 @@ export const exportContainersTool = defineMcpTool({
   name: 'export_containers',
   title: 'Export Containers',
   description:
-    'Run a Container export (Study, Subject list, or micronix barcode list) as CSV, XLSX, or JSON and return the Export summary, row count, columns, a short preview, and a 10-minute download link. Fetch the downloadUrl directly to disk (no auth header needed) so file contents never pass through the model.',
+    `Run a Container export (Study, Subject list, or micronix barcode list) as CSV, XLSX, or JSON and return the Export summary, row count, columns, a short preview, and a 10-minute download link. Fetch the downloadUrl directly to disk (no auth header needed) so file contents never pass through the model. ${MCP_CONTAINER_CUSTODY_NOTE}`,
   access: 'read',
   inputSchema: exportContainersInputSchema,
   outputSchema: exportContainersOutputSchema,
@@ -134,7 +135,7 @@ export const exportContainersTool = defineMcpTool({
         : {}),
       preview,
       previewTruncated: preview.length < exported.rowCount,
-      summary: formatMcpExportSummary(exported.summary),
+      summary: formatMcpExportSummary(exported.summary, resolvedSelection),
     }
 
     return jsonToolResult(payload)

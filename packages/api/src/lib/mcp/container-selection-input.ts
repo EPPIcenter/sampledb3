@@ -1,5 +1,6 @@
 import {
   BULK_IMPORT_NEW_SUBJECTS_CAP,
+  type CustodyStatus,
   EXPORT_ENTRY_COLUMNS,
   MissingExportFilterColumnError,
   parseBarcodeExportFilterCsv,
@@ -9,6 +10,7 @@ import {
 import { z } from 'zod'
 import type { Database } from '../../db/client'
 import { ValidationError } from '../error-handler'
+import { DEFAULT_EXPORT_CUSTODY } from '../export/container-export'
 import type {
   ContainerExportSelection,
   ContainerExportSelectionFilters,
@@ -35,8 +37,27 @@ export const mcpContainerTypeFilterSchema = z.enum([
   'static_well',
 ])
 
+/**
+ * Custody statuses a Connected app may filter Containers by (ADR 0015). `off_site` joins once
+ * External Locations feed Container selection.
+ */
+export const MCP_CUSTODY_STATUSES = ['on_site', 'archived'] as const satisfies readonly CustodyStatus[]
+
+export const mcpCustodyStatusSchema = z.enum(MCP_CUSTODY_STATUSES)
+
+/** Custody behaviour shared by the count, preview, and export Container tool descriptions. */
+export const MCP_CONTAINER_CUSTODY_NOTE =
+  'Study and Subject list selections include on-site Containers only unless filters.custody lists "archived" (summary.custody names the statuses applied). A micronix barcode list includes Archived containers and reports them in summary.archivedCount; Archived rows have status "Archived".'
+
 export const containerSelectionFiltersInputSchema = z
   .strictObject({
+    custody: z
+      .array(mcpCustodyStatusSchema)
+      .min(1)
+      .optional()
+      .describe(
+        'Custody statuses to include: on_site (in a Collection in storage) and/or archived (Archived containers: left storage, record kept, no Collection). Omitted means ["on_site"], so Archived containers are excluded unless listed.',
+      ),
     specimenTypes: z
       .array(z.string().min(1))
       .optional()
@@ -165,7 +186,7 @@ export const containerSelectionInputSchema = z.discriminatedUnion('kind', [
       .array(z.string().min(1))
       .optional()
       .describe(
-        `Inline micronix tube barcode list (1 to ${MAX_INLINE_SELECTION_ENTRIES} entries). Takes no filters. Mutually exclusive with filterFileRef. For larger lists, upload an Export filter file with upload_filter_file.`,
+        `Inline micronix tube barcode list (1 to ${MAX_INLINE_SELECTION_ENTRIES} entries). Takes no filters and no custody filter: listed Archived containers are always included and counted in summary.archivedCount. Mutually exclusive with filterFileRef. For larger lists, upload an Export filter file with upload_filter_file.`,
       ),
     filterFileRef: z
       .string()
@@ -178,10 +199,20 @@ export const containerSelectionInputSchema = z.discriminatedUnion('kind', [
 ])
 
 export type ContainerSelectionInput = z.infer<typeof containerSelectionInputSchema>
+export type McpCustodyStatus = z.infer<typeof mcpCustodyStatusSchema>
 export type ContainerSelectionFiltersInput = z.infer<typeof containerSelectionFiltersInputSchema>
 
 export const mcpExportSummarySchema = z.object({
   totalContainers: z.number(),
+  custody: z
+    .array(mcpCustodyStatusSchema)
+    .optional()
+    .describe('Custody statuses a Study or Subject list selection included; absent for a barcode list.'),
+  archivedCount: z
+    .number()
+    .int()
+    .optional()
+    .describe('Matched Archived containers in a barcode list selection.'),
   study: z
     .object({
       shortCode: z.string(),
@@ -235,13 +266,24 @@ function capSummaryList<T>(items: readonly T[]): {
   }
 }
 
+/** The custody statuses a resolved selection includes, in canonical order; none for a barcode list. */
+function selectionCustody(selection: ContainerExportSelection): McpCustodyStatus[] | undefined {
+  if (selection.kind === 'micronix_barcodes') return undefined
+  const custody = selection.filters.custody ?? DEFAULT_EXPORT_CUSTODY
+  return MCP_CUSTODY_STATUSES.filter((status) => custody.includes(status))
+}
+
 export function formatMcpExportSummary(
   summary: ContainerExportSelectionSummary,
+  selection: ContainerExportSelection,
 ): McpExportSummary {
+  const custody = selectionCustody(selection)
+  const custodyField = custody ? { custody } : {}
   switch (summary.kind) {
     case 'study':
       return {
         totalContainers: summary.total_containers,
+        ...custodyField,
         study: {
           shortCode: summary.study_code,
           title: summary.study_title,
@@ -251,6 +293,7 @@ export function formatMcpExportSummary(
     case 'subjects':
       return {
         totalContainers: summary.total_containers,
+        ...custodyField,
         studies: summary.studies.map((s) => {
           const withResults = capSummaryList(s.subjects_with_results)
           const noResults = capSummaryList(s.subjects_no_results)
@@ -277,6 +320,7 @@ export function formatMcpExportSummary(
       const notFound = capSummaryList(summary.barcodes_not_found)
       return {
         totalContainers: summary.total_containers,
+        archivedCount: summary.archived_count,
         barcodesFound: found.items,
         barcodesFoundCount: found.count,
         barcodesFoundTruncated: found.truncated,
@@ -292,9 +336,11 @@ async function resolveMcpSelectionFilters(
   db: Database,
   filters: ContainerSelectionFiltersInput | undefined,
 ): Promise<ContainerExportSelectionFilters> {
-  if (!filters) return {}
-
-  const resolved: ContainerExportSelectionFilters = {}
+  // Naming the default keeps the custody a selection applied visible to its summary.
+  const resolved: ContainerExportSelectionFilters = {
+    custody: [...new Set(filters?.custody ?? DEFAULT_EXPORT_CUSTODY)],
+  }
+  if (!filters) return resolved
 
   if (filters.specimenTypes && filters.specimenTypes.length > 0) {
     const types = await resolveSpecimenTypesByName(db, filters.specimenTypes)

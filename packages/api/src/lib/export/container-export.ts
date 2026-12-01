@@ -126,7 +126,7 @@ async function requireLocationExists(database: Database, locationId: number | un
 }
 
 /** Custody status a Study or subject-list export selects when the request names none (ADR 0011). */
-const DEFAULT_EXPORT_CUSTODY: readonly CustodyStatus[] = ['on_site']
+export const DEFAULT_EXPORT_CUSTODY: readonly CustodyStatus[] = ['on_site']
 
 /**
  * Container selection filters for an export request (ADR 0011). Export's
