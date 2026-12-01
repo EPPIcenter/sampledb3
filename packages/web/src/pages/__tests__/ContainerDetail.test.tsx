@@ -132,11 +132,62 @@ describe('ContainerDetail', () => {
       expect(screen.queryByText('In collection')).not.toBeInTheDocument()
     })
 
-    it('offers Edit but not Archive', async () => {
+    it('offers Edit and Return to storage in the Archived banner, but not Archive', async () => {
       await render(<ContainerDetail />)
 
       expect(await screen.findByRole('button', { name: 'Edit' })).toBeInTheDocument()
       expect(screen.queryByRole('button', { name: /^archive/i })).not.toBeInTheDocument()
+      const banner = screen.getByRole('region', { name: /archived container/i })
+      expect(within(banner).getByRole('button', { name: 'Return to storage' })).toBeInTheDocument()
+    })
+
+    it('hides Return to storage from a Viewer', async () => {
+      userState.canWrite = false
+      await render(<ContainerDetail />)
+
+      const banner = await screen.findByRole('region', { name: /archived container/i })
+      expect(within(banner).queryByRole('button', { name: 'Return to storage' })).not.toBeInTheDocument()
+    })
+
+    it('returns an Archived container to storage through the dialog and closes it', async () => {
+      vi.mocked(api.get).mockImplementation(async (url: string) => {
+        if (url === '/collections/list/micronix_plate') {
+          return {
+            collections: [{ id: 12, name: 'Plate 12', location: { id: 1, path: 'Freezer A → Shelf 1' } }],
+          }
+        }
+        return { container: archivedContainer }
+      })
+      vi.mocked(api.post).mockResolvedValue({
+        container: {
+          id: 1,
+          containerType: 'micronix_tube',
+          barcode: 'MT001',
+          remainingQuantity: 0.5,
+          totalQuantity: 1,
+          collection: { type: 'micronix_plate', id: 12, name: 'Plate 12', position: 'C02' },
+        },
+      })
+      const user = userEvent.setup()
+      await render(<ContainerDetail />)
+
+      const banner = await screen.findByRole('region', { name: /archived container/i })
+      await user.click(within(banner).getByRole('button', { name: 'Return to storage' }))
+
+      const dialog = await screen.findByRole('dialog', { name: /return to storage/i })
+      const combo = await within(dialog).findByRole('combobox', { name: /micronix plate/i })
+      await user.click(combo)
+      await user.click(within(dialog).getByRole('option', { name: /plate 12/i }))
+      await user.type(within(dialog).getByLabelText(/position/i), 'c2')
+      await user.click(within(dialog).getByRole('button', { name: 'Return to storage' }))
+
+      await waitFor(() => {
+        expect(api.post).toHaveBeenCalledWith('/containers/1/restore', {
+          collection: { type: 'micronix_plate', id: 12 },
+          position: 'C02',
+        })
+      })
+      await waitFor(() => expect(screen.queryByRole('dialog', { name: /return to storage/i })).not.toBeInTheDocument())
     })
   })
 

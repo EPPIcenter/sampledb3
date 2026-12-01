@@ -308,6 +308,22 @@ export function formatActivitySentence(
       return `Archived${label}${fromText}${detailText}`
     }
 
+    case 'container.restored': {
+      const label = contextType !== 'container' && targetLabel ? ` Container ${targetLabel}` : ''
+      const target = asRecord(summary.targetCollection)
+      const targetName = target ? asString(target.name) : undefined
+      const position = asString(summary.targetPosition)
+      const toText = targetName
+        ? ` to ${formatCollectionType(asString(target?.type))} ${targetName}${position ? ` at ${position}` : ''}`
+        : ' to storage'
+      const qtyDiff = asRecord(summary.remainingQuantity)
+      const qtyText =
+        qtyDiff && 'to' in qtyDiff
+          ? ` (remaining quantity ${formatScalarValue(qtyDiff.from)} → ${formatScalarValue(qtyDiff.to)})`
+          : ''
+      return `Returned${label}${toText}${qtyText}`
+    }
+
     case 'location.created': {
       const path = asString(summary.path) ?? targetLabel
       return path ? `Created Location ${path}` : 'Created Location'

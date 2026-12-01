@@ -9,6 +9,8 @@ export type DeletableCollectionType = 'micronix_plate' | 'cryovial_box' | 'box' 
 export const collectionKeys = {
   all: ['collections'] as const,
   listAll: () => [...collectionKeys.all, 'list-all'] as const,
+  byType: (type: 'micronix_plate' | 'cryovial_box' | 'box' | 'bag' | 'sheet') =>
+    [...collectionKeys.all, 'by-type', type] as const,
   cryovialBox: (id: number) => [...collectionKeys.all, 'cryovial-box', id] as const,
   micronixPlate: (id: number) => [...collectionKeys.all, 'micronix-plate', id] as const,
   box: (id: number) => [...collectionKeys.all, 'box', id] as const,
@@ -37,6 +39,20 @@ export function useAllCollections() {
       const res = await collectionsApi.listAllCollections()
       return res.collections as CollectionListItem[]
     },
+  })
+}
+
+export function useCollectionsByType(
+  type: 'micronix_plate' | 'cryovial_box' | 'box' | 'bag' | 'sheet',
+  enabled = true,
+) {
+  return useQuery({
+    queryKey: collectionKeys.byType(type),
+    queryFn: async () => {
+      const res = await collectionsApi.listCollectionsByType(type)
+      return res.collections
+    },
+    enabled,
   })
 }
 

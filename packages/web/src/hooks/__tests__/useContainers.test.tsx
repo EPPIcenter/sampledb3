@@ -7,6 +7,7 @@ import {
   useAddSpecimenContainer,
   useArchiveContainer,
   useCreateDerivation,
+  useRestoreContainer,
   useUpdateContainer,
 } from '../useContainers'
 import { collectionKeys } from '../useCollections'
@@ -26,7 +27,7 @@ import {
 vi.mock('../../lib/api/containers', async () => {
   const { createMockedDomainModule } = await import('../../__tests__/helpers/mock-api')
   return createMockedDomainModule('containers', {
-    containersApi: { list: vi.fn(), get: vi.fn(), update: vi.fn(), archive: vi.fn() },
+    containersApi: { list: vi.fn(), get: vi.fn(), update: vi.fn(), archive: vi.fn(), restore: vi.fn() },
   })
 })
 
@@ -125,6 +126,43 @@ describe('useArchiveContainer', () => {
 
     const { result } = renderHook(() => useArchiveContainer(), { wrapper })
     result.current.mutate({ id: 5, data: {} })
+
+    await waitFor(() => expect(result.current.isError).toBe(true))
+    expect(keysNotInvalidated(queryClient, keys)).toEqual(keys)
+  })
+})
+
+describe('useRestoreContainer', () => {
+  it('returns the Container to storage and invalidates Container, Collection, Specimen, Subject and dashboard queries', async () => {
+    const restored = {
+      id: 5,
+      containerType: 'micronix_tube' as const,
+      barcode: 'MT-5',
+      collection: { type: 'micronix_plate' as const, id: 2, name: 'Plate 2', position: 'B03' },
+    }
+    vi.mocked(containersApi.restore).mockResolvedValue(restored as never)
+    const { queryClient, wrapper } = setup()
+    const keys = seed(queryClient, [subjectKeys.detail(3), dashboardKeys.count('specimens')])
+
+    const { result } = renderHook(() => useRestoreContainer(), { wrapper })
+    result.current.mutate({ id: 5, data: { collection: { type: 'micronix_plate', id: 2 }, position: 'B03' } })
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true))
+    expect(containersApi.restore).toHaveBeenCalledWith(5, {
+      collection: { type: 'micronix_plate', id: 2 },
+      position: 'B03',
+    })
+    expect(result.current.data).toEqual(restored)
+    expect(keysNotInvalidated(queryClient, keys)).toEqual([])
+  })
+
+  it('invalidates nothing when the restore fails', async () => {
+    vi.mocked(containersApi.restore).mockRejectedValue(new Error('Position B03 is already used'))
+    const { queryClient, wrapper } = setup()
+    const keys = seed(queryClient)
+
+    const { result } = renderHook(() => useRestoreContainer(), { wrapper })
+    result.current.mutate({ id: 5, data: { collection: { type: 'micronix_plate', id: 2 }, position: 'B03' } })
 
     await waitFor(() => expect(result.current.isError).toBe(true))
     expect(keysNotInvalidated(queryClient, keys)).toEqual(keys)

@@ -1,9 +1,10 @@
-import type { ArchiveContainerRequest } from '@sampledb/contract'
+import type { ArchiveContainerRequest, RestoreContainerRequest } from '@sampledb/contract'
 import type { EnrichedContainerWire, SpecimenSummaryWire } from '@sampledb/contract/wire'
 import { api } from './client'
 import {
   parseContainerArchive,
   parseContainerDetailWire,
+  parseContainerRestore,
   parseContainerUpdate,
   parseContainersList,
   type ParsedContainerDetailWire,
@@ -111,5 +112,11 @@ export const containersApi = {
   archive: async (id: number, data: ArchiveContainerRequest): Promise<EnrichedContainerWire> => {
     const body = await api.post<unknown>(`/containers/${id}/archive`, data)
     return parseContainerArchive(body)
+  },
+
+  /** Return an Archived container to an existing Collection (ADR 0015). */
+  restore: async (id: number, data: RestoreContainerRequest): Promise<EnrichedContainerWire> => {
+    const body = await api.post<unknown>(`/containers/${id}/restore`, data)
+    return parseContainerRestore(body)
   },
 }

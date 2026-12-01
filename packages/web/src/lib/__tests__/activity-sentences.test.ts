@@ -368,4 +368,35 @@ describe('activity-sentences', () => {
     expect(formatActivitySentence(bare, { contextEntityType: 'container' })).toBe('Archived')
     expect(formatActivitySentence(bare)).toBe('Archived Container Paper')
   })
+
+  it('describes a Container Return to storage with its target Collection, position, and quantity change (ADR 0015)', () => {
+    const restored = makeEvent({
+      action: 'container.restored',
+      target: { type: 'container', id: '42', label: 'MT-0042' },
+      summary: {
+        containerType: 'micronix_tube',
+        targetCollection: { type: 'micronix_plate', id: 4, name: 'Plate 4' },
+        targetPosition: 'B03',
+        remainingQuantity: { from: 0, to: 0.5 },
+      },
+    })
+
+    expect(formatActivitySentence(restored)).toBe(
+      'Returned Container MT-0042 to micronix plate Plate 4 at B03 (remaining quantity 0 → 0.5)',
+    )
+    expect(formatActivitySentence(restored, { contextEntityType: 'container' })).toBe(
+      'Returned to micronix plate Plate 4 at B03 (remaining quantity 0 → 0.5)',
+    )
+
+    const unplaced = makeEvent({
+      action: 'container.restored',
+      target: { type: 'container', id: '43', label: 'Spot-A' },
+      summary: {
+        containerType: 'paper',
+        targetCollection: { type: 'sheet', id: 9, name: 'Sheet 9' },
+      },
+    })
+    expect(formatActivitySentence(unplaced, { contextEntityType: 'container' })).toBe('Returned to Sheet Sheet 9')
+    expect(formatActivitySentence(unplaced)).toBe('Returned Container Spot-A to Sheet Sheet 9')
+  })
 })

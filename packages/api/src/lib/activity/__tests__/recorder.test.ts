@@ -531,6 +531,29 @@ describe('activity recorder and action registry', () => {
       }
     })
 
+    it('files container.restored under move and rejects barcode lists and invalid summaries', async () => {
+      expect(ACTIVITY_ACTION_REGISTRY['container.restored'].category).toBe('move')
+      const valid = {
+        containerType: 'micronix_tube',
+        targetCollection: { type: 'micronix_plate', id: 4, name: 'Plate 4' },
+        targetPosition: 'B03',
+        remainingQuantity: { from: 0, to: 0.5 },
+      }
+      await expect(
+        recordActivity(db, { action: 'container.restored', targetType: 'container', targetId: 1, summary: valid }),
+      ).resolves.toMatchObject({ foldedIntoScope: false })
+
+      for (const summary of [
+        { ...valid, barcodes: ['MT-1', 'MT-2'] },
+        { ...valid, containerType: 'unknown' },
+        { containerType: 'micronix_tube' }, // missing targetCollection
+      ]) {
+        await expect(
+          recordActivity(db, { action: 'container.restored', targetType: 'container', targetId: 1, summary }),
+        ).rejects.toThrow()
+      }
+    })
+
     it('registers actions needed by #170, #172, and #173', () => {
       const expectedActions = [
         // #170
@@ -543,8 +566,9 @@ describe('activity recorder and action registry', () => {
         'paper.moved',
         'collection.moved',
         'sheet.moved',
-        // #187 (ADR 0015)
+        // #187, #188 (ADR 0015)
         'container.archived',
+        'container.restored',
         'location.created',
         'location.updated',
         'location.deleted',

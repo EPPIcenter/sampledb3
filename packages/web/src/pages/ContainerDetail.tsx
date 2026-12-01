@@ -14,6 +14,7 @@ import { DetailPageSkeleton, PageError, SectionMessage, fromQuery, getQueryError
 import ContainerArchiveModal from '../components/ContainerArchiveModal'
 import ContainerDerivationModal from '../components/ContainerDerivationModal'
 import ContainerEditModal from '../components/ContainerEditModal'
+import ContainerRestoreModal from '../components/ContainerRestoreModal'
 import DerivationChainView from '../components/DerivationChainView'
 import RecordAuthorship from '../components/RecordAuthorship'
 import RecordHistoryPanel from '../components/RecordHistoryPanel'
@@ -59,6 +60,7 @@ export default function ContainerDetail() {
   const [derivationModalKey, setDerivationModalKey] = useState(0)
   const [showEditModal, setShowEditModal] = useState(false)
   const [showArchiveModal, setShowArchiveModal] = useState(false)
+  const [showRestoreModal, setShowRestoreModal] = useState(false)
 
   if (detailStatus === 'loading') {
     return (
@@ -242,7 +244,23 @@ export default function ContainerDetail() {
         {/* Dense lab-oriented grid: Identifier | Location | Quantity on row 1; Specimen | Source row 2; Tags/Notes/Audit */}
         <div className="px-6 py-4">
           {isArchived && (
-            <Banner tone="warning" title="Archived container" titleAs="h2" className="mb-4">
+            <Banner
+              tone="warning"
+              title="Archived container"
+              titleAs="h2"
+              className="mb-4"
+              actions={
+                canWrite && effectiveContainerType !== 'unknown' ? (
+                  <button
+                    type="button"
+                    onClick={() => setShowRestoreModal(true)}
+                    className="storage-btn-primary px-3 py-1.5 text-sm font-medium whitespace-nowrap"
+                  >
+                    Return to storage
+                  </button>
+                ) : undefined
+              }
+            >
               <p>
                 Archived {formatDate(container.archivedAt)} by{' '}
                 {container.archivedByUser
@@ -724,6 +742,22 @@ export default function ContainerDetail() {
             label: containerIdentifier,
             remainingQuantity: container.remainingQuantity,
             unitSymbol: container.unit?.symbol,
+          }}
+        />
+      )}
+
+      {showRestoreModal && effectiveContainerType !== 'unknown' && (
+        <ContainerRestoreModal
+          isOpen={showRestoreModal}
+          onClose={() => setShowRestoreModal(false)}
+          container={{
+            id: container.id,
+            containerType: effectiveContainerType,
+            label: containerIdentifier,
+            remainingQuantity: container.remainingQuantity,
+            totalQuantity: container.totalQuantity,
+            unitSymbol: container.unit?.symbol,
+            lastPlacement: container.lastPlacement,
           }}
         />
       )}

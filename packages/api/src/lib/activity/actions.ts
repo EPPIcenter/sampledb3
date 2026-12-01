@@ -237,6 +237,18 @@ export const ACTIVITY_ACTION_REGISTRY = {
       })
       .strict(),
   },
+  'container.restored': {
+    category: 'move',
+    freeTextFields: [],
+    summarySchema: z
+      .object({
+        containerType: z.enum(['micronix_tube', 'cryovial_tube', 'paper', 'static_well']),
+        targetCollection: collectionRefSchema,
+        targetPosition: z.string().min(1).optional(),
+        remainingQuantity: fieldChangeSchema.optional(),
+      })
+      .strict(),
+  },
   'location.created': {
     category: 'data',
     freeTextFields: [],
