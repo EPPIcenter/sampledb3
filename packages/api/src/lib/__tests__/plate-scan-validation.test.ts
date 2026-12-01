@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { setupTestDatabase, cleanupTestDatabase } from '../../__tests__/helpers/db-setup'
 import {
+  createTestArchivedContainer,
   createTestStorageType,
   createTestLocation,
   createTestMicronixPlate,
@@ -212,6 +213,259 @@ describe('plate-scan-validation', () => {
     expect(result.wells[0].status).toBe('extra_in_scan')
     expect(result.wells[0].scanBarcode).toBe('EXTRA')
   })
+
+  it('excludes archived tubes from expected wells, missingInScan, and unplaced', async () => {
+    await setScannerConfigurations(testDb, {
+      configurations: [
+        {
+          id: 'test-config',
+          name: 'Test',
+          barcodeColumn: 'Barcode',
+          positionType: 'single',
+          positionColumn: 'Well',
+          skipRows: 0,
+        },
+      ],
+    }, null)
+
+    const storageType = await createTestStorageType(testDb, { name: 'Freezer' })
+    const location = await createTestLocation(testDb, {
+      name: 'Loc',
+      storageTypeId: String(storageType.id),
+    })
+    const plate = await createTestMicronixPlate(testDb, { name: 'Plate1', locationId: location.id })
+    const specimenType = await createTestSpecimenType(testDb, { name: 'Blood' })
+    const specimen = await createTestSpecimen(testDb, specimenType.id)
+    const unit = await createTestUnit(testDb, { symbol: 'uL', name: 'microliter', category: 'volume' })
+    const now = utcNow()
+
+    const [activeContainer] = await testDb
+      .insert(storageContainer)
+      .values({
+        specimenId: specimen.id,
+        unitId: unit.id,
+        totalQuantity: 1.0,
+        remainingQuantity: 1.0,
+        created: now,
+        lastUpdated: now,
+      })
+      .returning()
+    await testDb.insert(micronixTube).values({
+      id: activeContainer!.id,
+      collectionId: plate.id,
+      barcode: 'MT001',
+      position: 'A01',
+    })
+
+    await createTestArchivedContainer(testDb, {
+      containerType: 'micronix_tube',
+      barcode: 'MT-ARCH-1',
+      specimenId: specimen.id,
+      unitId: unit.id,
+      archivedAt: '2026-01-15 12:00:00',
+      archiveReason: 'consumed',
+      lastPlacement: {
+        collectionType: 'micronix_plate',
+        collectionId: plate.id,
+        collectionName: 'Plate1',
+        position: 'A02',
+      },
+    })
+
+    const result = await validatePlateScan(testDb, {
+      csvText: 'Well,Barcode\nA01,MT001',
+      plateId: plate.id,
+      scannerConfigurationId: 'test-config',
+    })
+
+    expect(result.summary).toMatchObject({
+      totalExpected: 1,
+      matched: 1,
+      missingInScan: 0,
+      extraInScan: 0,
+      unplacedInScan: 0,
+      archivedInScan: 0,
+      mismatch: 0,
+    })
+    expect(result.wells).toHaveLength(1)
+    expect(result.wells[0]!.position).toBe('A01')
+    expect(result.unplaced).toEqual([])
+  })
+
+  it('classifies a scanned barcode belonging to an Archived container as archived_in_scan with metadata', async () => {
+    await setScannerConfigurations(testDb, {
+      configurations: [
+        {
+          id: 'test-config',
+          name: 'Test',
+          barcodeColumn: 'Barcode',
+          positionType: 'single',
+          positionColumn: 'Well',
+          skipRows: 0,
+        },
+      ],
+    }, null)
+
+    const storageType = await createTestStorageType(testDb, { name: 'Freezer' })
+    const location = await createTestLocation(testDb, {
+      name: 'Loc',
+      storageTypeId: String(storageType.id),
+    })
+    const plate = await createTestMicronixPlate(testDb, { name: 'Plate1', locationId: location.id })
+    const specimenType = await createTestSpecimenType(testDb, { name: 'Blood' })
+    const specimen = await createTestSpecimen(testDb, specimenType.id)
+    const unit = await createTestUnit(testDb, { symbol: 'uL', name: 'microliter', category: 'volume' })
+    const now = utcNow()
+
+    const [activeContainer] = await testDb
+      .insert(storageContainer)
+      .values({
+        specimenId: specimen.id,
+        unitId: unit.id,
+        totalQuantity: 1.0,
+        remainingQuantity: 1.0,
+        created: now,
+        lastUpdated: now,
+      })
+      .returning()
+    await testDb.insert(micronixTube).values({
+      id: activeContainer!.id,
+      collectionId: plate.id,
+      barcode: 'MT001',
+      position: 'A01',
+    })
+
+    const archived = await createTestArchivedContainer(testDb, {
+      containerType: 'micronix_tube',
+      barcode: 'MT-ARCH-1',
+      specimenId: specimen.id,
+      unitId: unit.id,
+      archivedAt: '2026-01-15 12:00:00',
+      archiveReason: 'consumed',
+      lastPlacement: {
+        collectionType: 'micronix_plate',
+        collectionId: plate.id,
+        collectionName: 'Plate1',
+        position: 'A02',
+      },
+    })
+
+    const result = await validatePlateScan(testDb, {
+      csvText: 'Well,Barcode\nA01,MT001\nA02,MT-ARCH-1',
+      plateId: plate.id,
+      scannerConfigurationId: 'test-config',
+    })
+
+    expect(result.summary).toMatchObject({
+      totalExpected: 1,
+      matched: 1,
+      missingInScan: 0,
+      extraInScan: 0,
+      unplacedInScan: 0,
+      archivedInScan: 1,
+      mismatch: 0,
+    })
+    const archivedWell = result.wells.find((w) => w.position === 'A02')!
+    expect(archivedWell.status).toBe('archived_in_scan')
+    expect(archivedWell.scanBarcode).toBe('MT-ARCH-1')
+    expect(archivedWell.expectedBarcode).toBeNull()
+    expect(archivedWell.scanBarcodeOrigin).toBeNull()
+    expect(archivedWell.scanBarcodeArchive).toEqual({
+      containerId: archived.id,
+      archivedAt: '2026-01-15 12:00:00',
+      archiveReason: 'consumed',
+      archivedFromCollectionName: 'Plate1',
+      archivedFromPosition: 'A02',
+    })
+  })
+
+  it('classifies a scanned archived barcode at an expected well as archived_in_scan and preserves expectedBarcode', async () => {
+    await setScannerConfigurations(testDb, {
+      configurations: [
+        {
+          id: 'test-config',
+          name: 'Test',
+          barcodeColumn: 'Barcode',
+          positionType: 'single',
+          positionColumn: 'Well',
+          skipRows: 0,
+        },
+      ],
+    }, null)
+
+    const storageType = await createTestStorageType(testDb, { name: 'Freezer' })
+    const location = await createTestLocation(testDb, {
+      name: 'Loc',
+      storageTypeId: String(storageType.id),
+    })
+    const plate = await createTestMicronixPlate(testDb, { name: 'Plate1', locationId: location.id })
+    const specimenType = await createTestSpecimenType(testDb, { name: 'Blood' })
+    const specimen = await createTestSpecimen(testDb, specimenType.id)
+    const unit = await createTestUnit(testDb, { symbol: 'uL', name: 'microliter', category: 'volume' })
+    const now = utcNow()
+
+    const [activeContainer] = await testDb
+      .insert(storageContainer)
+      .values({
+        specimenId: specimen.id,
+        unitId: unit.id,
+        totalQuantity: 1.0,
+        remainingQuantity: 1.0,
+        created: now,
+        lastUpdated: now,
+      })
+      .returning()
+    await testDb.insert(micronixTube).values({
+      id: activeContainer!.id,
+      collectionId: plate.id,
+      barcode: 'MT001',
+      position: 'A01',
+    })
+
+    const archived = await createTestArchivedContainer(testDb, {
+      containerType: 'micronix_tube',
+      barcode: 'MT-ARCH-2',
+      specimenId: specimen.id,
+      unitId: unit.id,
+      archivedAt: '2026-02-01 09:30:00',
+      archiveReason: null,
+      lastPlacement: {
+        collectionType: 'micronix_plate',
+        collectionName: 'OldPlate',
+        position: 'B03',
+      },
+    })
+
+    const result = await validatePlateScan(testDb, {
+      csvText: 'Well,Barcode\nA01,MT-ARCH-2',
+      plateId: plate.id,
+      scannerConfigurationId: 'test-config',
+    })
+
+    expect(result.summary).toMatchObject({
+      totalExpected: 1,
+      matched: 0,
+      missingInScan: 0,
+      extraInScan: 0,
+      unplacedInScan: 0,
+      archivedInScan: 1,
+      mismatch: 0,
+    })
+    expect(result.wells[0]).toMatchObject({
+      position: 'A01',
+      scanBarcode: 'MT-ARCH-2',
+      expectedBarcode: 'MT001',
+      status: 'archived_in_scan',
+      scanBarcodeOrigin: null,
+      scanBarcodeArchive: {
+        containerId: archived.id,
+        archivedAt: '2026-02-01 09:30:00',
+        archiveReason: null,
+        archivedFromCollectionName: 'OldPlate',
+        archivedFromPosition: 'B03',
+      },
+    })
+  })
 })
 
 describe('inferPlateFromScan', () => {
@@ -284,6 +538,50 @@ describe('inferPlateFromScan', () => {
         scannerConfigurationId: 'test-config',
       })
     ).rejects.toThrow(/Unknown barcode/)
+  })
+
+  it('throws an archived barcode error instead of unknown barcode when scan contains an Archived container', async () => {
+    const storageType = await createTestStorageType(testDb, { name: 'Freezer' })
+    const location = await createTestLocation(testDb, {
+      name: 'Loc',
+      storageTypeId: String(storageType.id),
+    })
+    const plate = await createTestMicronixPlate(testDb, { name: 'Plate1', locationId: location.id })
+    const specimenType = await createTestSpecimenType(testDb, { name: 'Blood' })
+    const specimen = await createTestSpecimen(testDb, specimenType.id)
+    const unit = await createTestUnit(testDb, { symbol: 'uL', name: 'microliter', category: 'volume' })
+    const now = utcNow()
+
+    const [c1] = await testDb.insert(storageContainer).values({
+      specimenId: specimen.id,
+      unitId: unit.id,
+      totalQuantity: 1.0,
+      remainingQuantity: 1.0,
+      created: now,
+      lastUpdated: now,
+    }).returning()
+    await testDb.insert(micronixTube).values({
+      id: c1!.id,
+      collectionId: plate.id,
+      barcode: 'MT001',
+      position: 'A01',
+    })
+
+    await createTestArchivedContainer(testDb, {
+      containerType: 'micronix_tube',
+      barcode: 'MT-ARCH-INF',
+      specimenId: specimen.id,
+      unitId: unit.id,
+      archivedAt: '2026-01-15 12:00:00',
+      archiveReason: 'discarded',
+    })
+
+    await expect(
+      inferPlateFromScan(testDb, {
+        csvText: 'Well,Barcode\nA01,MT001\nA02,MT-ARCH-INF',
+        scannerConfigurationId: 'test-config',
+      })
+    ).rejects.toThrow(/Archived barcode\(s\): MT-ARCH-INF/)
   })
 
   it('throws when barcodes belong to more than one plate', async () => {
@@ -730,6 +1028,147 @@ describe('inferPlateOrGetReport', () => {
     expect(result).toHaveProperty('plate')
     expect(result).not.toHaveProperty('inferenceReport')
     expect((result as { plate: { id: number; name: string } }).plate).toEqual({ id: plate.id, name: 'Plate1' })
+  })
+
+  it('reports archived barcodes in archivedBarcodes instead of unknownBarcodes', async () => {
+    const specimenType = await createTestSpecimenType(testDb, { name: 'Blood' })
+    const specimen = await createTestSpecimen(testDb, specimenType.id)
+    const unit = await createTestUnit(testDb, { symbol: 'uL', name: 'microliter', category: 'volume' })
+
+    await createTestArchivedContainer(testDb, {
+      containerType: 'micronix_tube',
+      barcode: 'MT-ARCH-ONLY',
+      specimenId: specimen.id,
+      unitId: unit.id,
+      archivedAt: '2026-01-20 10:00:00',
+      archiveReason: 'lost',
+    })
+
+    const result = await inferPlateOrGetReport(testDb, {
+      csvText: 'Well,Barcode\nA01,MT-ARCH-ONLY',
+      scannerConfigurationId: 'test-config',
+    })
+
+    expect(result).toEqual({
+      inferenceReport: {
+        unknownBarcodes: [],
+        archivedBarcodes: ['MT-ARCH-ONLY'],
+        plateBreakdown: [],
+      },
+    })
+  })
+
+  it('separates archivedBarcodes from unknownBarcodes and plateBreakdown in mixed scans', async () => {
+    const storageType = await createTestStorageType(testDb, { name: 'Freezer' })
+    const location = await createTestLocation(testDb, {
+      name: 'Loc',
+      storageTypeId: String(storageType.id),
+    })
+    const plate1 = await createTestMicronixPlate(testDb, { name: 'Plate1', locationId: location.id })
+    const specimenType = await createTestSpecimenType(testDb, { name: 'Blood' })
+    const specimen = await createTestSpecimen(testDb, specimenType.id)
+    const unit = await createTestUnit(testDb, { symbol: 'uL', name: 'microliter', category: 'volume' })
+    const now = utcNow()
+
+    const [c1] = await testDb.insert(storageContainer).values({
+      specimenId: specimen.id,
+      unitId: unit.id,
+      totalQuantity: 1.0,
+      remainingQuantity: 1.0,
+      created: now,
+      lastUpdated: now,
+    }).returning()
+    await testDb.insert(micronixTube).values({
+      id: c1!.id,
+      collectionId: plate1.id,
+      barcode: 'MT001',
+      position: 'A01',
+    })
+
+    await createTestArchivedContainer(testDb, {
+      containerType: 'micronix_tube',
+      barcode: 'MT-ARCH-MIX',
+      specimenId: specimen.id,
+      unitId: unit.id,
+      archivedAt: '2026-01-20 10:00:00',
+      archiveReason: 'consumed',
+    })
+
+    const result = await inferPlateOrGetReport(testDb, {
+      csvText: 'Well,Barcode\nA01,MT001\nA02,MT-ARCH-MIX\nA03,UNKNOWN_X',
+      scannerConfigurationId: 'test-config',
+    })
+
+    expect(result).toEqual({
+      inferenceReport: {
+        unknownBarcodes: ['UNKNOWN_X'],
+        archivedBarcodes: ['MT-ARCH-MIX'],
+        plateBreakdown: [
+          {
+            plateId: plate1.id,
+            plateName: 'Plate1',
+            tubeCount: 1,
+            inExpectedPositionCount: 1,
+          },
+        ],
+      },
+    })
+  })
+
+  it('returns inferenceReport instead of inferring a plate when an archived barcode accompanies a single plate', async () => {
+    const storageType = await createTestStorageType(testDb, { name: 'Freezer' })
+    const location = await createTestLocation(testDb, {
+      name: 'Loc',
+      storageTypeId: String(storageType.id),
+    })
+    const plate1 = await createTestMicronixPlate(testDb, { name: 'Plate1', locationId: location.id })
+    const specimenType = await createTestSpecimenType(testDb, { name: 'Blood' })
+    const specimen = await createTestSpecimen(testDb, specimenType.id)
+    const unit = await createTestUnit(testDb, { symbol: 'uL', name: 'microliter', category: 'volume' })
+    const now = utcNow()
+
+    const [c1] = await testDb.insert(storageContainer).values({
+      specimenId: specimen.id,
+      unitId: unit.id,
+      totalQuantity: 1.0,
+      remainingQuantity: 1.0,
+      created: now,
+      lastUpdated: now,
+    }).returning()
+    await testDb.insert(micronixTube).values({
+      id: c1!.id,
+      collectionId: plate1.id,
+      barcode: 'MT001',
+      position: 'A01',
+    })
+
+    await createTestArchivedContainer(testDb, {
+      containerType: 'micronix_tube',
+      barcode: 'MT-ARCH-SINGLE',
+      specimenId: specimen.id,
+      unitId: unit.id,
+      archivedAt: '2026-01-20 10:00:00',
+    })
+
+    const result = await inferPlateOrGetReport(testDb, {
+      csvText: 'Well,Barcode\nA01,MT001\nA02,MT-ARCH-SINGLE',
+      scannerConfigurationId: 'test-config',
+    })
+
+    expect(result).toEqual({
+      inferenceReport: {
+        unknownBarcodes: [],
+        archivedBarcodes: ['MT-ARCH-SINGLE'],
+        plateBreakdown: [
+          {
+            plateId: plate1.id,
+            plateName: 'Plate1',
+            tubeCount: 1,
+            inExpectedPositionCount: 1,
+          },
+        ],
+      },
+    })
   })
 
   it('counts unplaced tubes of the plate as expected, not as extras', async () => {

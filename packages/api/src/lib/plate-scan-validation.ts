@@ -7,7 +7,7 @@ import {
   storageContainerTag,
   tag,
 } from '../db/schema'
-import { eq, inArray } from 'drizzle-orm'
+import { and, eq, inArray, isNull } from 'drizzle-orm'
 import { gridCellKeys, gridPositionKey } from '@sampledb/contract'
 import { getScannerConfigurationById } from './settings'
 import { parsePlateCSV, normalizeWellPosition } from './plate-csv'
@@ -15,14 +15,30 @@ import { parsePlateCSV, normalizeWellPosition } from './plate-csv'
 /**
  * `unplaced_in_scan`: the scanned tube belongs to this plate but has no grid position
  * (or a stored position that is not a plate cell), so it is expected, not extra.
+ * `archived_in_scan`: the scanned barcode belongs to an Archived container.
  */
-export type WellValidationStatus = 'match' | 'mismatch' | 'missing_in_scan' | 'extra_in_scan' | 'unplaced_in_scan'
+export type WellValidationStatus =
+  | 'match'
+  | 'mismatch'
+  | 'missing_in_scan'
+  | 'extra_in_scan'
+  | 'unplaced_in_scan'
+  | 'archived_in_scan'
 
 /** Where the scanned barcode is registered (plate + position), when it differs from expected or is extra. */
 export interface ScanBarcodeOrigin {
   plateId: number
   plateName: string
   position: string
+}
+
+/** Archive metadata for a scanned barcode belonging to an Archived container. */
+export interface ScanBarcodeArchive {
+  containerId: number
+  archivedAt: string
+  archiveReason: string | null
+  archivedFromCollectionName: string | null
+  archivedFromPosition: string | null
 }
 
 export interface WellValidationResult {
@@ -34,6 +50,8 @@ export interface WellValidationResult {
   tags: string[]
   /** When status is mismatch or extra_in_scan and the scanned barcode exists in DB, where it is registered. */
   scanBarcodeOrigin: ScanBarcodeOrigin | null
+  /** When status is archived_in_scan, archive details for the scanned container. */
+  scanBarcodeArchive: ScanBarcodeArchive | null
 }
 
 export interface ValidateScanSummary {
@@ -45,6 +63,8 @@ export interface ValidateScanSummary {
   extraInScan: number
   /** Unplaced tubes of this plate whose barcode the scan found at some position. */
   unplacedInScan: number
+  /** Scanned barcodes belonging to Archived containers. */
+  archivedInScan: number
   mismatch: number
   exhaustedCount: number
   taggedCount: number
@@ -78,9 +98,10 @@ export interface InferenceReportPlateBreakdownEntry {
   inExpectedPositionCount: number
 }
 
-/** Detailed report when plate cannot be inferred (unknown barcodes and/or multiple plates). */
+/** Detailed report when plate cannot be inferred (unknown/archived barcodes and/or multiple plates). */
 export interface InferenceReport {
   unknownBarcodes: string[]
+  archivedBarcodes: string[]
   plateBreakdown: InferenceReportPlateBreakdownEntry[]
 }
 
@@ -88,7 +109,7 @@ export type InferPlateOrReportResult =
   | { plate: { id: number; name: string } }
   | { inferenceReport: InferenceReport }
 
-/** Infer which plate the scanned barcodes belong to. All non-empty barcodes must exist and belong to the same plate. */
+/** Infer which plate the scanned barcodes belong to. All non-empty barcodes must exist, not be archived, and belong to the same plate. */
 export async function inferPlateFromScan(
   database: Database,
   params: { csvText: string; scannerConfigurationId: string }
@@ -115,19 +136,31 @@ export async function inferPlateFromScan(
       barcode: micronixTube.barcode,
       plateId: micronixPlate.id,
       plateName: micronixPlate.name,
+      archivedAt: storageContainer.archivedAt,
     })
     .from(micronixTube)
-    .innerJoin(micronixPlate, eq(micronixTube.collectionId, micronixPlate.id))
+    .innerJoin(storageContainer, eq(micronixTube.id, storageContainer.id))
+    .leftJoin(micronixPlate, eq(micronixTube.collectionId, micronixPlate.id))
     .where(inArray(micronixTube.barcode, barcodeList))
 
-  const foundBarcodes = new Set<string>()
+  const foundOnPlateBarcodes = new Set<string>()
+  const archivedBarcodesSet = new Set<string>()
   const platesByKey = new Map<string, { id: number; name: string }>()
   for (const row of rows) {
-    foundBarcodes.add(row.barcode)
-    platesByKey.set(`${row.plateId}`, { id: row.plateId, name: row.plateName })
+    if (row.archivedAt != null) {
+      archivedBarcodesSet.add(row.barcode)
+    } else if (row.plateId != null && row.plateName != null) {
+      foundOnPlateBarcodes.add(row.barcode)
+      platesByKey.set(`${row.plateId}`, { id: row.plateId, name: row.plateName })
+    }
   }
 
-  const unknown = barcodeList.filter((b) => !foundBarcodes.has(b))
+  const archived = barcodeList.filter((b) => archivedBarcodesSet.has(b))
+  if (archived.length > 0) {
+    throw new Error(`Archived barcode(s): ${archived.join(', ')}`)
+  }
+
+  const unknown = barcodeList.filter((b) => !foundOnPlateBarcodes.has(b))
   if (unknown.length > 0) {
     throw new Error(`Unknown barcode(s): ${unknown.join(', ')}`)
   }
@@ -142,7 +175,7 @@ export async function inferPlateFromScan(
 
 /**
  * Infer plate from scan or return a detailed inference report when that is not possible
- * (no barcodes → throws; unknown barcodes and/or multiple plates → returns inferenceReport).
+ * (no barcodes → throws; unknown/archived barcodes and/or multiple plates → returns inferenceReport).
  */
 export async function inferPlateOrGetReport(
   database: Database,
@@ -174,12 +207,15 @@ export async function inferPlateOrGetReport(
       position: micronixTube.position,
       plateId: micronixPlate.id,
       plateName: micronixPlate.name,
+      archivedAt: storageContainer.archivedAt,
     })
     .from(micronixTube)
-    .innerJoin(micronixPlate, eq(micronixTube.collectionId, micronixPlate.id))
+    .innerJoin(storageContainer, eq(micronixTube.id, storageContainer.id))
+    .leftJoin(micronixPlate, eq(micronixTube.collectionId, micronixPlate.id))
     .where(inArray(micronixTube.barcode, barcodeList))
 
-  const foundBarcodes = new Set<string>()
+  const foundOnPlateBarcodes = new Set<string>()
+  const archivedBarcodesSet = new Set<string>()
   const byPlateId = new Map<
     number,
     { plateName: string; entries: { barcode: string; position: string }[] }
@@ -187,7 +223,12 @@ export async function inferPlateOrGetReport(
   for (const row of rows) {
     // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- barcode column nullable at runtime
     if (row.barcode == null) continue
-    foundBarcodes.add(row.barcode)
+    if (row.archivedAt != null) {
+      archivedBarcodesSet.add(row.barcode)
+      continue
+    }
+    if (row.plateId == null || row.plateName == null) continue
+    foundOnPlateBarcodes.add(row.barcode)
     const pos = (row.position ?? '').trim()
     const existing = byPlateId.get(row.plateId)
     if (existing) {
@@ -200,7 +241,8 @@ export async function inferPlateOrGetReport(
     }
   }
 
-  const unknownBarcodes = barcodeList.filter((b) => !foundBarcodes.has(b))
+  const archivedBarcodes = barcodeList.filter((b) => archivedBarcodesSet.has(b))
+  const unknownBarcodes = barcodeList.filter((b) => !archivedBarcodesSet.has(b) && !foundOnPlateBarcodes.has(b))
   const plateBreakdown: InferenceReportPlateBreakdownEntry[] = []
   for (const [plateId, { plateName, entries }] of byPlateId) {
     const tubeCount = entries.length
@@ -216,9 +258,9 @@ export async function inferPlateOrGetReport(
     })
   }
 
-  const singlePlateNoUnknown =
-    unknownBarcodes.length === 0 && plateBreakdown.length === 1
-  if (singlePlateNoUnknown) {
+  const singlePlateNoIssues =
+    unknownBarcodes.length === 0 && archivedBarcodes.length === 0 && plateBreakdown.length === 1
+  if (singlePlateNoIssues) {
     const plate = plateBreakdown[0]!
     return { plate: { id: plate.plateId, name: plate.plateName } }
   }
@@ -226,6 +268,7 @@ export async function inferPlateOrGetReport(
   return {
     inferenceReport: {
       unknownBarcodes,
+      archivedBarcodes,
       plateBreakdown,
     },
   }
@@ -264,8 +307,25 @@ export async function validatePlateScan(
   }
 
   const [tubes, wells] = await Promise.all([
-    database.select().from(micronixTube).where(eq(micronixTube.collectionId, params.plateId)),
-    database.select().from(staticWell).where(eq(staticWell.collectionId, params.plateId)),
+    database
+      .select({
+        id: micronixTube.id,
+        collectionId: micronixTube.collectionId,
+        barcode: micronixTube.barcode,
+        position: micronixTube.position,
+      })
+      .from(micronixTube)
+      .innerJoin(storageContainer, eq(micronixTube.id, storageContainer.id))
+      .where(and(eq(micronixTube.collectionId, params.plateId), isNull(storageContainer.archivedAt))),
+    database
+      .select({
+        id: staticWell.id,
+        collectionId: staticWell.collectionId,
+        position: staticWell.position,
+      })
+      .from(staticWell)
+      .innerJoin(storageContainer, eq(staticWell.id, storageContainer.id))
+      .where(and(eq(staticWell.collectionId, params.plateId), isNull(storageContainer.archivedAt))),
   ])
 
   const containerIds = [
@@ -340,10 +400,65 @@ export async function validatePlateScan(
   const rest = [...allPositions].filter((p) => !sortedPositions.includes(p)).sort()
   const positionOrder = [...sortedPositions, ...rest]
 
+  // Look up non-matching scanned barcodes once to resolve current plate origin or Archived container details.
+  const barcodesToLookup = [
+    ...new Set(
+      [...scannedByPosition.entries()]
+        .filter(([pos, barcode]) => {
+          const trimmed = barcode.trim()
+          if (trimmed === '') return false
+          const expected = expectedByPosition.get(pos)
+          return !(expected && (expected.barcode ?? '') === barcode)
+        })
+        .map(([, barcode]) => barcode.trim())
+    ),
+  ]
+  const originByBarcode = new Map<string, ScanBarcodeOrigin>()
+  const archiveByBarcode = new Map<string, ScanBarcodeArchive>()
+  if (barcodesToLookup.length > 0) {
+    const rows = await database
+      .select({
+        containerId: micronixTube.id,
+        barcode: micronixTube.barcode,
+        position: micronixTube.position,
+        plateId: micronixPlate.id,
+        plateName: micronixPlate.name,
+        archivedAt: storageContainer.archivedAt,
+        archiveReason: storageContainer.archiveReason,
+        archivedFromCollectionName: storageContainer.archivedFromCollectionName,
+        archivedFromPosition: storageContainer.archivedFromPosition,
+      })
+      .from(micronixTube)
+      .innerJoin(storageContainer, eq(micronixTube.id, storageContainer.id))
+      .leftJoin(micronixPlate, eq(micronixTube.collectionId, micronixPlate.id))
+      .where(inArray(micronixTube.barcode, barcodesToLookup))
+
+    for (const row of rows) {
+      const barcode = row.barcode
+      if (barcode === '') continue
+      if (row.archivedAt != null) {
+        archiveByBarcode.set(barcode, {
+          containerId: row.containerId,
+          archivedAt: row.archivedAt,
+          archiveReason: row.archiveReason ?? null,
+          archivedFromCollectionName: row.archivedFromCollectionName ?? null,
+          archivedFromPosition: row.archivedFromPosition ?? null,
+        })
+      } else if (row.plateId != null && row.plateName != null) {
+        originByBarcode.set(barcode, {
+          plateId: row.plateId,
+          plateName: row.plateName,
+          position: row.position ?? '',
+        })
+      }
+    }
+  }
+
   let matched = 0
   let missingInScan = 0
   let extraInScan = 0
   let unplacedInScan = 0
+  let archivedInScan = 0
   let mismatch = 0
   let exhaustedCount = 0
   let taggedCount = 0
@@ -354,33 +469,43 @@ export async function validatePlateScan(
     const expected = expectedByPosition.get(position)
     const scanBarcodeRaw = scannedByPosition.get(position)
     const scanPresent = scannedByPosition.has(position)
-    const scanHasBarcode = scanPresent && (scanBarcodeRaw ?? '').trim() !== ''
+    const trimmedScanBarcode = (scanBarcodeRaw ?? '').trim()
+    const scanHasBarcode = scanPresent && trimmedScanBarcode !== ''
     const scanBarcode = scanPresent ? (scanBarcodeRaw ?? null) : null
     const expectedBarcode = expected?.barcode ?? null
-    const unplacedTube = !expected && scanHasBarcode ? unplacedByBarcode.get((scanBarcode ?? '').trim()) : undefined
+    const unplacedTube = !expected && scanHasBarcode ? unplacedByBarcode.get(trimmedScanBarcode) : undefined
     const described = expected ?? unplacedTube
     const exhausted = described != null && described.remainingQuantity != null && described.remainingQuantity <= 0
     const tagsList = described?.tags ?? []
     if (exhausted) exhaustedCount++
     if (tagsList.length > 0) taggedCount++
 
+    const archivedInfo = scanHasBarcode ? (archiveByBarcode.get(trimmedScanBarcode) ?? null) : null
     let status: WellValidationStatus
-    if (expected && scanHasBarcode) {
-      if ((expectedBarcode ?? '') === (scanBarcode ?? '')) {
-        status = 'match'
-        matched++
-      } else {
-        status = 'mismatch'
-        mismatch++
-      }
+    let scanBarcodeOrigin: ScanBarcodeOrigin | null = null
+    let scanBarcodeArchive: ScanBarcodeArchive | null = null
+
+    if (expected && scanHasBarcode && (expectedBarcode ?? '') === (scanBarcode ?? '')) {
+      status = 'match'
+      matched++
+    } else if (archivedInfo != null) {
+      status = 'archived_in_scan'
+      archivedInScan++
+      scanBarcodeArchive = archivedInfo
+    } else if (expected && scanHasBarcode) {
+      status = 'mismatch'
+      mismatch++
+      scanBarcodeOrigin = originByBarcode.get(trimmedScanBarcode) ?? null
     } else if (expected && (!scanPresent || !scanHasBarcode)) {
       status = 'missing_in_scan'
       missingInScan++
     } else if (unplacedTube) {
       status = 'unplaced_in_scan'
+      scanBarcodeOrigin = originByBarcode.get(trimmedScanBarcode) ?? null
     } else {
       status = 'extra_in_scan'
       extraInScan++
+      scanBarcodeOrigin = originByBarcode.get(trimmedScanBarcode) ?? null
     }
 
     wellResults.push({
@@ -390,56 +515,9 @@ export async function validatePlateScan(
       status,
       exhausted,
       tags: tagsList,
-      scanBarcodeOrigin: null, // filled below for mismatch/extra_in_scan
+      scanBarcodeOrigin,
+      scanBarcodeArchive,
     })
-  }
-
-  // Look up where each mismatched/extra scanned barcode is registered (plate + position)
-  const barcodesToLookup = [
-    ...new Set(
-      wellResults
-        .filter(
-          (w) =>
-            (w.status === 'mismatch' || w.status === 'extra_in_scan' || w.status === 'unplaced_in_scan') &&
-            w.scanBarcode != null &&
-            w.scanBarcode.trim() !== ''
-        )
-        .map((w) => (w.scanBarcode ?? '').trim())
-    ),
-  ]
-  const originByBarcode = new Map<string, ScanBarcodeOrigin>()
-  if (barcodesToLookup.length > 0) {
-    const rows = await database
-      .select({
-        barcode: micronixTube.barcode,
-        position: micronixTube.position,
-        plateId: micronixPlate.id,
-        plateName: micronixPlate.name,
-      })
-      .from(micronixTube)
-      .innerJoin(micronixPlate, eq(micronixTube.collectionId, micronixPlate.id))
-      .where(inArray(micronixTube.barcode, barcodesToLookup))
-
-    for (const row of rows) {
-      const barcode = row.barcode
-      if (barcode !== '') {
-        originByBarcode.set(barcode, {
-          plateId: row.plateId,
-          plateName: row.plateName,
-          position: row.position ?? '',
-        })
-      }
-    }
-  }
-  for (const w of wellResults) {
-    if (
-      (w.status === 'mismatch' || w.status === 'extra_in_scan' || w.status === 'unplaced_in_scan') &&
-      w.scanBarcode != null &&
-      w.scanBarcode.trim() !== ''
-    ) {
-      const origin = originByBarcode.get(w.scanBarcode.trim())
-      if (origin) w.scanBarcodeOrigin = origin
-    }
   }
 
   const unplaced: UnplacedTubeResult[] = [...unplacedByBarcode.values()].map((t) => ({
@@ -459,6 +537,7 @@ export async function validatePlateScan(
     missingInScan,
     extraInScan,
     unplacedInScan,
+    archivedInScan,
     mismatch,
     exhaustedCount,
     taggedCount,
