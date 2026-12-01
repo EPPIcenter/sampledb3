@@ -451,7 +451,7 @@ containers.post('/archive/preview', memberMiddleware, async (c) => {
   }
 })
 
-// Archive many Containers at once, by id or by Collection (ADR 0015): one transaction, one Activity event.
+// Archive many Containers at once, by id, Collection, or tube barcodes (ADR 0015): one transaction, one Activity event.
 containers.post('/archive', memberMiddleware, async (c) => {
   try {
     const { selection, reason, zeroRemainingQuantity } = bulkArchiveRequestSchema.parse(await readJsonBody(c.req.raw))

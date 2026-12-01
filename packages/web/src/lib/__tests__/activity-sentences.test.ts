@@ -456,5 +456,27 @@ describe('activity-sentences', () => {
       },
     })
     expect(formatActivitySentence(manyPlates)).toBe('Archived 1 Container from Plate A, Plate B and 38 more (2 skipped)')
+
+    const byBarcodes = makeEvent({
+      action: 'container.archived',
+      summary: {
+        archivedCount: 4,
+        selection: 'barcodes',
+        containerTypes: ['micronix_tube', 'cryovial_tube'],
+        reason: 'consumed',
+        zeroedCount: 4,
+        skippedCount: 1,
+        sourceCollections: [
+          { type: 'micronix_plate', id: 1, name: 'Plate A' },
+          { type: 'cryovial_box', id: 2, name: 'Box B' },
+        ],
+      },
+    })
+    expect(formatActivitySentence(byBarcodes)).toBe(
+      'Archived 4 Containers from Plate A, Box B (consumed; remaining quantity set to 0 on 4; 1 skipped)',
+    )
+    expect(formatActivitySentence(byBarcodes, { contextEntityType: 'container' })).toBe(
+      'Archived from Plate A, Box B in a bulk archive of 4 Containers (consumed; remaining quantity set to 0 on 4; 1 skipped)',
+    )
   })
 })

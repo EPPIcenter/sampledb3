@@ -90,8 +90,8 @@ export const MAX_BULK_ARCHIVE_CONTAINER_IDS = 2000
 const positiveId = z.number().int().positive()
 
 /**
- * The Containers a bulk archive targets, discriminated by `kind`. Selections that name Containers
- * by something other than id (such as tube barcodes) add a variant here.
+ * The Containers a bulk archive targets, discriminated by `kind`: explicit Container ids, a whole
+ * Collection (or its Unplaced containers), or a list of tube barcodes.
  */
 export const bulkArchiveSelectionSchema = z.discriminatedUnion('kind', [
   z
@@ -114,6 +114,12 @@ export const bulkArchiveSelectionSchema = z.discriminatedUnion('kind', [
           message: 'A Sheet has no grid, so it has no Unplaced containers',
           path: ['scope'],
         }),
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal('barcodes'),
+      barcodes: z.array(z.string().trim().min(1)).min(1).max(MAX_BULK_ARCHIVE_CONTAINER_IDS),
     })
     .strict(),
 ])
@@ -139,9 +145,16 @@ export type BulkArchiveRequest = z.infer<typeof bulkArchiveRequestSchema>
 
 /**
  * Why a selected item will not be archived: no Container has that id, the Container is already
- * archived, or it has no type and so no Collection to leave.
+ * archived, it has no type and so no Collection to leave, no tube has that barcode, or more than
+ * one tube shares that barcode.
  */
-export const BULK_ARCHIVE_PROBLEM_CODES = ['not_found', 'already_archived', 'untyped'] as const
+export const BULK_ARCHIVE_PROBLEM_CODES = [
+  'not_found',
+  'already_archived',
+  'untyped',
+  'unknown_barcode',
+  'ambiguous_barcode',
+] as const
 
 export type BulkArchiveProblemCode = (typeof BULK_ARCHIVE_PROBLEM_CODES)[number]
 

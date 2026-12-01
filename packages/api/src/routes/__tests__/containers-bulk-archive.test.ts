@@ -130,6 +130,24 @@ describe('bulk archive routes', () => {
       })
       expect(res.status).toBe(404)
     })
+
+    it('previews a barcode selection with matched tubes and problem codes', async () => {
+      const { plate } = await plateWithTubes()
+
+      const res = await post('archive/preview', {
+        selection: { kind: 'barcodes', barcodes: [' mt-1 ', 'MISSING-99'] },
+      })
+
+      expect(res.status).toBe(200)
+      const preview = bulkArchivePreviewSchema.parse(await res.json())
+      expect(preview.selectedCount).toBe(2)
+      expect(preview.archivableCount).toBe(1)
+      expect(preview.sourceCollections).toEqual([{ type: 'micronix_plate', id: plate.id, name: 'Plate 1', count: 1 }])
+      expect(preview.problems).toEqual([
+        { code: 'unknown_barcode', identifier: 'MISSING-99', message: expect.stringMatching(/MISSING-99/) },
+      ])
+      expect(await ctx.db.select().from(activityEvents).all()).toEqual([])
+    })
   })
 
   describe('POST /api/containers/archive', () => {
@@ -197,6 +215,38 @@ describe('bulk archive routes', () => {
       expect((await post('archive', { selection: { kind: 'containers', containerIds: [] } })).status).toBe(400)
       expect((await post('archive', { selection: { kind: 'containers', containerIds: [archived.id] }, reason: 'gone' })).status).toBe(400)
       expect(await ctx.db.select().from(activityEvents).all()).toEqual([])
+    })
+
+    it('archives matched tubes by barcode and writes one privacy-safe Activity event', async () => {
+      const { plate, tubes } = await plateWithTubes()
+
+      const res = await post('archive', {
+        selection: { kind: 'barcodes', barcodes: ['MT-1', 'NO-SUCH'] },
+        reason: 'consumed',
+        zeroRemainingQuantity: true,
+      })
+
+      expect(res.status).toBe(200)
+      expect(bulkArchiveResultSchema.parse(await res.json())).toEqual({
+        archivedCount: 1,
+        zeroedCount: 1,
+        sourceCollections: [{ type: 'micronix_plate', id: plate.id, name: 'Plate 1', count: 1 }],
+        skipped: [{ code: 'unknown_barcode', identifier: 'NO-SUCH', message: expect.stringMatching(/NO-SUCH/) }],
+      })
+
+      const archivedRow = await ctx.db.select().from(storageContainer).where(eq(storageContainer.id, tubes[0].id)).get()
+      expect(archivedRow?.archivedAt).not.toBeNull()
+      const untouchedRow = await ctx.db.select().from(storageContainer).where(eq(storageContainer.id, tubes[1].id)).get()
+      expect(untouchedRow?.archivedAt).toBeNull()
+
+      const events = await ctx.db.select().from(activityEvents).all()
+      expect(events).toHaveLength(1)
+      expect(events[0].summary).toMatchObject({ archivedCount: 1, selection: 'barcodes', skippedCount: 1 })
+      expect(JSON.stringify(events[0])).not.toContain('MT-1')
+      expect(JSON.stringify(events[0])).not.toContain('NO-SUCH')
+
+      expect((await post('archive', { selection: { kind: 'barcodes', barcodes: ['  '] } })).status).toBe(400)
+      expect((await post('archive', { selection: { kind: 'barcodes', barcodes: ['NO-SUCH'] } })).status).toBe(409)
     })
 
     it('still routes a single archive by id', async () => {

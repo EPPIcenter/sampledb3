@@ -244,7 +244,7 @@ export const ACTIVITY_ACTION_REGISTRY = {
       z
         .object({
           archivedCount: z.number().int().positive(),
-          selection: z.enum(['containers', 'collection']),
+          selection: z.enum(['containers', 'collection', 'barcodes']),
           scope: z.enum(['all', 'unplaced']).optional(),
           containerTypes: z.array(archivedContainerTypeSchema).max(4),
           reason: archiveReasonSchema.optional(),

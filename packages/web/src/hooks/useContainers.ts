@@ -144,7 +144,10 @@ export function useBulkArchiveContainers() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: (data: BulkArchiveRequest) => containersApi.bulkArchive(data),
-    onSuccess: () => invalidateAfterBulkWrite(queryClient),
+    onSuccess: () =>
+      invalidateAfterBulkWrite(queryClient, {
+        deleted: [[...containerKeys.all, 'bulk-archive-preview']],
+      }),
   })
 }
 

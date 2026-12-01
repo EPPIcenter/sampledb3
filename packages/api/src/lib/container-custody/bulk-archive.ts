@@ -1,4 +1,4 @@
-import { eq, inArray } from 'drizzle-orm'
+import { eq, inArray, sql } from 'drizzle-orm'
 import type {
   ArchiveReason,
   BulkArchiveContainer,
@@ -62,6 +62,86 @@ type ResolvedSelection = {
   problems: BulkArchiveProblem[]
 }
 
+type SelectionItem =
+  | { kind: 'container'; containerId: number }
+  | { kind: 'problem'; problem: BulkArchiveProblem }
+
+/** How many matching tube ids an ambiguous-barcode problem lists before summarising the rest. */
+const AMBIGUOUS_ID_PREVIEW_LIMIT = 5
+
+/**
+ * Resolve trimmed, deduplicated tube barcodes (micronix and cryovial, case-insensitive) into
+ * either a single Container id or a per-barcode problem, preserving first-seen input order.
+ * Paper sublabels are intentionally ignored.
+ */
+async function resolveBarcodeSelection(database: Database, rawBarcodes: readonly string[]): Promise<SelectionItem[]> {
+  const uniqueBarcodes: Array<{ display: string; folded: string }> = []
+  const seenFolded = new Set<string>()
+  for (const raw of rawBarcodes) {
+    const display = raw.trim()
+    if (!display) continue
+    const folded = display.toLowerCase()
+    if (seenFolded.has(folded)) continue
+    seenFolded.add(folded)
+    uniqueBarcodes.push({ display, folded })
+  }
+
+  const matchesByFolded = new Map<string, number[]>()
+  const addMatch = (rawBarcode: string | null, id: number) => {
+    if (rawBarcode == null) return
+    const folded = rawBarcode.trim().toLowerCase()
+    const existing = matchesByFolded.get(folded)
+    if (existing) existing.push(id)
+    else matchesByFolded.set(folded, [id])
+  }
+
+  const foldedValues = uniqueBarcodes.map((entry) => entry.folded)
+  for (const chunk of chunkArray(foldedValues, SQL_IN_CHUNK_SIZE)) {
+    const [micronixMatches, cryovialMatches] = await Promise.all([
+      database
+        .select({ id: micronixTube.id, barcode: micronixTube.barcode })
+        .from(micronixTube)
+        .where(inArray(sql`lower(trim(${micronixTube.barcode}))`, chunk)),
+      database
+        .select({ id: cryovialTube.id, barcode: cryovialTube.barcode })
+        .from(cryovialTube)
+        .where(inArray(sql`lower(trim(${cryovialTube.barcode}))`, chunk)),
+    ])
+    for (const row of micronixMatches) addMatch(row.barcode, row.id)
+    for (const row of cryovialMatches) addMatch(row.barcode, row.id)
+  }
+
+  return uniqueBarcodes.map(({ display, folded }): SelectionItem => {
+    const matchedIds = (matchesByFolded.get(folded) ?? []).sort((a, b) => a - b)
+    if (matchedIds.length === 0) {
+      return {
+        kind: 'problem',
+        problem: {
+          code: 'unknown_barcode',
+          identifier: display,
+          message: `No tube found with barcode ${display}`,
+        },
+      }
+    }
+    if (matchedIds.length > 1) {
+      const listed = matchedIds
+        .slice(0, AMBIGUOUS_ID_PREVIEW_LIMIT)
+        .map((id) => `#${id}`)
+        .join(', ')
+      const more = matchedIds.length > AMBIGUOUS_ID_PREVIEW_LIMIT ? `, and ${matchedIds.length - AMBIGUOUS_ID_PREVIEW_LIMIT} more` : ''
+      return {
+        kind: 'problem',
+        problem: {
+          code: 'ambiguous_barcode',
+          identifier: display,
+          message: `Barcode ${display} matches ${matchedIds.length} tubes (${listed}${more}); archive the right one from its Collection instead`,
+        },
+      }
+    }
+    return { kind: 'container', containerId: matchedIds[0] }
+  })
+}
+
 /** The Container ids a Collection selection names, after checking the Collection exists. */
 async function collectionContainerIds(
   database: Database,
@@ -103,26 +183,48 @@ async function collectionContainerIds(
  * Reads only, so the preview and the archive see the same rules.
  */
 async function resolveSelection(database: Database, selection: BulkArchiveSelection): Promise<ResolvedSelection> {
-  const ids =
+  const items: SelectionItem[] =
     selection.kind === 'containers'
-      ? [...new Set(selection.containerIds)]
-      : (await collectionContainerIds(database, selection.collection)).sort((a, b) => a - b)
-
-  const rowsById = new Map<number, StorageContainer>()
-  for (const chunk of chunkArray(ids, SQL_IN_CHUNK_SIZE)) {
-    for (const row of await database.select().from(storageContainer).where(inArray(storageContainer.id, chunk))) {
-      rowsById.set(row.id, row)
-    }
-  }
+      ? [...new Set(selection.containerIds)].map((containerId): SelectionItem => ({ kind: 'container', containerId }))
+      : selection.kind === 'collection'
+        ? (await collectionContainerIds(database, selection.collection))
+            .sort((a, b) => a - b)
+            .map((containerId): SelectionItem => ({ kind: 'container', containerId }))
+        : await resolveBarcodeSelection(database, selection.barcodes)
 
   const archivable: ArchivableContainer[] = []
   const problems: BulkArchiveProblem[] = []
-  for (const chunk of chunkArray(ids, SQL_IN_CHUNK_SIZE)) {
-    const { placements, subtypes } = await resolveContainerPlacementBundle(
-      database,
-      chunk.filter((id) => rowsById.has(id)),
-    )
-    for (const id of chunk) {
+  for (const chunk of chunkArray(items, SQL_IN_CHUNK_SIZE)) {
+    const chunkIds = chunk
+      .filter((item): item is Extract<SelectionItem, { kind: 'container' }> => item.kind === 'container')
+      .map((item) => item.containerId)
+
+    const rowsById = new Map<number, StorageContainer>()
+    if (chunkIds.length > 0) {
+      for (const row of await database.select().from(storageContainer).where(inArray(storageContainer.id, chunkIds))) {
+        rowsById.set(row.id, row)
+      }
+    }
+    const existingIds = chunkIds.filter((id) => rowsById.has(id))
+    const { placements, subtypes } =
+      existingIds.length > 0
+        ? await resolveContainerPlacementBundle(database, existingIds)
+        : {
+            placements: new Map(),
+            subtypes: {
+              micronixById: new Map(),
+              cryovialById: new Map(),
+              paperById: new Map(),
+              staticWellById: new Map(),
+            },
+          }
+
+    for (const item of chunk) {
+      if (item.kind === 'problem') {
+        problems.push(item.problem)
+        continue
+      }
+      const id = item.containerId
       const row = rowsById.get(id)
       if (!row) {
         problems.push({ code: 'not_found', containerId: id, message: `Container ${id} not found` })
@@ -162,7 +264,7 @@ async function resolveSelection(database: Database, selection: BulkArchiveSelect
     }
   }
 
-  return { selectedCount: ids.length, archivable, problems }
+  return { selectedCount: items.length, archivable, problems }
 }
 
 /** Each source Collection once, in first-seen order, with how many selected Containers leave it. */

@@ -132,6 +132,13 @@ describe('bulkArchiveSelectionSchema', () => {
     expect(result.success).toBe(false)
   })
 
+  it('selects tubes by barcode and trims whitespace', () => {
+    expect(bulkArchiveSelectionSchema.parse({ kind: 'barcodes', barcodes: [' MT-1 ', 'CV-2'] })).toEqual({
+      kind: 'barcodes',
+      barcodes: ['MT-1', 'CV-2'],
+    })
+  })
+
   it('rejects empty, oversized and malformed selections', () => {
     expect(bulkArchiveSelectionSchema.safeParse({ kind: 'containers', containerIds: [] }).success).toBe(false)
     expect(
@@ -145,7 +152,16 @@ describe('bulkArchiveSelectionSchema', () => {
     expect(bulkArchiveSelectionSchema.safeParse({ kind: 'collection', collection: { type: 'box', id: 1, scope: 'all' } }).success).toBe(
       false,
     )
-    expect(bulkArchiveSelectionSchema.safeParse({ kind: 'barcodes', barcodes: ['MT-1'] }).success).toBe(false)
+    expect(bulkArchiveSelectionSchema.safeParse({ kind: 'barcodes', barcodes: [] }).success).toBe(false)
+    expect(bulkArchiveSelectionSchema.safeParse({ kind: 'barcodes', barcodes: ['   '] }).success).toBe(false)
+    expect(
+      bulkArchiveSelectionSchema.safeParse({
+        kind: 'barcodes',
+        barcodes: Array.from({ length: MAX_BULK_ARCHIVE_CONTAINER_IDS + 1 }, (_, i) => `MT-${i}`),
+      }).success,
+    ).toBe(false)
+    expect(bulkArchiveSelectionSchema.safeParse({ kind: 'barcodes', barcodes: ['MT-1'], extra: true }).success).toBe(false)
+    expect(bulkArchiveSelectionSchema.safeParse({ kind: 'unknown', ids: [1] }).success).toBe(false)
   })
 })
 
@@ -188,6 +204,8 @@ describe('bulk archive responses', () => {
       problems: [
         { code: 'not_found', containerId: 9, message: 'Container 9 not found' },
         { code: 'already_archived', containerId: 5, identifier: 'MT-5', message: 'MT-5 is already archived' },
+        { code: 'unknown_barcode', identifier: 'MT-MISSING', message: 'No tube found with barcode MT-MISSING' },
+        { code: 'ambiguous_barcode', identifier: 'DUP-1', message: 'Barcode DUP-1 matches 2 tubes' },
       ],
     }
     expect(bulkArchivePreviewSchema.parse(preview)).toEqual(preview)
