@@ -26,6 +26,7 @@ export default function BarcodeExport() {
   const [csvLineEnding, setCsvLineEnding] = useState<'LF' | 'CRLF'>('CRLF')
   const [exportSummary, setExportSummary] = useState<{
     total_containers: number
+    archived_count: number
     barcodes_found: string[]
     barcodes_not_found: string[]
   } | null>(null)
@@ -100,6 +101,7 @@ export default function BarcodeExport() {
           <h1 className="text-3xl font-bold mb-2">Micronix Barcode Export</h1>
           <p className="text-sm mt-1" style={{ color: 'rgb(var(--app-text-muted))' }}>
             Upload a CSV file containing micronix tube barcodes to export linked subject and specimen information.
+            Archived containers are always included.
           </p>
         </div>
 
@@ -449,6 +451,17 @@ export default function BarcodeExport() {
                     <span className="text-sm font-medium" style={{ color: 'rgb(var(--app-text-muted))' }}>Total Containers Exported:</span>
                     <span className="text-2xl font-bold" style={{ color: 'rgb(var(--app-accent-hover))' }}>
                       {exportSummary.total_containers.toLocaleString()}
+                    </span>
+                  </div>
+                  <div className="mt-2 flex items-center justify-between">
+                    <span className="text-sm font-medium" style={{ color: 'rgb(var(--app-text-muted))' }}>
+                      Archived Containers (included):
+                    </span>
+                    <span
+                      className="text-sm font-semibold text-app-text"
+                      data-testid="barcode-export-archived-count"
+                    >
+                      {exportSummary.archived_count.toLocaleString()}
                     </span>
                   </div>
                 </div>

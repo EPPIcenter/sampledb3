@@ -1,5 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { eq } from 'drizzle-orm'
+import * as XLSX from 'xlsx'
+import { createTestUser } from '../../__tests__/helpers/auth-helpers'
 import { authenticatedRequest } from '../../__tests__/helpers/test-client'
 import {
   setupAuthenticatedRouteTest,
@@ -22,6 +24,7 @@ import {
   createTestMicronixTube,
   createTestCryovialBox,
   createTestCryovialTube,
+  createTestArchivedContainer,
 } from '../../__tests__/helpers/factories'
 
 describe('Export API', () => {
@@ -768,6 +771,195 @@ describe('Export API', () => {
       const body = (await res.json()) as { data: Array<Record<string, unknown>> }
 
       expectSameKeys(body.data)
+    })
+  })
+
+  describe('Custody status (ADR 0011, ADR 0015)', () => {
+    /** One Subject with a stored micronix tube and an Archived paper Container with remaining quantity. */
+    async function seedStoredAndArchived(shortCode: string) {
+      const { micronixId } = await seedTypedContainers(shortCode, { cryovial: false })
+      const [spec] = await ctx.db.select().from(specimenTable).limit(1)
+      const [unit] = await ctx.db.select().from(unitTable).limit(1)
+      const archiver = await createTestUser(ctx.db, { email: `${shortCode.toLowerCase()}@test.com`, name: 'Ada Archiver', role: 'member' })
+      const archived = await createTestArchivedContainer(ctx.db, {
+        containerType: 'paper',
+        specimenId: spec.id,
+        unitId: unit.id,
+        remainingQuantity: 3,
+        archivedAt: '2026-11-30 12:00:00',
+        archivedBy: archiver.id,
+        archiveReason: 'damaged',
+        lastPlacement: { collectionType: 'sheet', collectionId: 7, collectionName: '0042', position: '01' },
+      })
+      return { micronixId, archivedId: archived.id }
+    }
+
+    const ids = (rows: Array<{ container_id: number }>) => rows.map((row) => row.container_id).sort((a, b) => a - b)
+
+    it('GET /containers exports on-site Containers by default and includes or isolates Archived ones', async () => {
+      const { micronixId, archivedId } = await seedStoredAndArchived('GCUS')
+      const get = async (query: string) => {
+        const res = await ctx.request(`/api/export/containers?study=GCUS&format=json${query}`)
+        expect(res.status).toBe(200)
+        return ids(((await res.json()) as { containers: Array<{ container_id: number }> }).containers)
+      }
+
+      expect(await get('')).toEqual([micronixId])
+      expect(await get('&custody=on_site&custody=archived')).toEqual([micronixId, archivedId])
+      expect(await get('&custody=on_site,archived')).toEqual([micronixId, archivedId])
+      expect(await get('&custody=archived')).toEqual([archivedId])
+    })
+
+    it('GET /containers count_only follows the same custody default', async () => {
+      await seedStoredAndArchived('GCNT')
+
+      const byDefault = await ctx.request('/api/export/containers?study=GCNT&count_only=true')
+      const included = await ctx.request('/api/export/containers?study=GCNT&count_only=true&custody[]=on_site&custody[]=archived')
+
+      expect(await byDefault.json()).toEqual({ count: 1 })
+      expect(await included.json()).toEqual({ count: 2 })
+    })
+
+    it('GET /containers refuses an unknown custody value with 400', async () => {
+      await seedStoredAndArchived('GBAD')
+
+      const res = await ctx.request('/api/export/containers?study=GBAD&count_only=true&custody=lost')
+
+      expect(res.status).toBe(400)
+      expect(await res.json()).toMatchObject({ errorCode: 'VALIDATION_ERROR' })
+    })
+
+    it('POST /containers exports on-site Containers by default and honours custody in count and export', async () => {
+      const { micronixId, archivedId } = await seedStoredAndArchived('PCUS')
+      const post = async (extra: Record<string, unknown>) => {
+        const res = await ctx.request('/api/export/containers', {
+          method: 'POST',
+          json: { study: 'PCUS', subject_names: ['Subj1'], format: 'json', ...extra },
+        })
+        expect(res.status).toBe(200)
+        return (await res.json()) as { count?: number; data?: Array<{ container_id: number }> }
+      }
+
+      expect(ids((await post({})).data ?? [])).toEqual([micronixId])
+      expect(ids((await post({ custody: ['archived'] })).data ?? [])).toEqual([archivedId])
+      expect((await post({ custody: ['on_site', 'archived'], count_only: true })).count).toBe(2)
+    })
+
+    it('POST /containers refuses an unknown or malformed custody with 400', async () => {
+      await seedStoredAndArchived('PBAD')
+
+      for (const custody of [['gone'], 'archived', [1]]) {
+        const res = await ctx.request('/api/export/containers', {
+          method: 'POST',
+          json: { study: 'PBAD', subject_names: ['Subj1'], count_only: true, custody },
+        })
+        expect(res.status).toBe(400)
+      }
+    })
+
+    it('POST /containers/multi-study exports on-site Containers by default and honours custody', async () => {
+      const { micronixId, archivedId } = await seedStoredAndArchived('MCUS')
+      const post = async (extra: Record<string, unknown>) => {
+        const res = await ctx.request('/api/export/containers/multi-study', {
+          method: 'POST',
+          json: { entries: [{ study_short_code: 'MCUS', subject_name: 'Subj1' }], format: 'json', ...extra },
+        })
+        expect(res.status).toBe(200)
+        return (await res.json()) as { count?: number; data?: Array<{ container_id: number }> }
+      }
+
+      expect(ids((await post({})).data ?? [])).toEqual([micronixId])
+      expect(ids((await post({ custody: ['on_site', 'archived'] })).data ?? [])).toEqual([micronixId, archivedId])
+      expect((await post({ custody: ['archived'], count_only: true })).count).toBe(1)
+    })
+
+    it('POST /containers/by-barcodes returns Archived tubes and reports archived_count', async () => {
+      await seedTypedContainers('BCUS', { cryovial: false })
+      const [spec] = await ctx.db.select().from(specimenTable).limit(1)
+      const [unit] = await ctx.db.select().from(unitTable).limit(1)
+      const archived = await createTestArchivedContainer(ctx.db, {
+        containerType: 'micronix_tube',
+        barcode: 'BCUS-GONE',
+        specimenId: spec.id,
+        unitId: unit.id,
+        remainingQuantity: 10,
+      })
+
+      const res = await ctx.request('/api/export/containers/by-barcodes', {
+        method: 'POST',
+        json: { barcodes: ['BCUS-MX', 'BCUS-GONE'], format: 'json', columns: ['container_id', 'barcode', 'status'] },
+      })
+
+      expect(res.status).toBe(200)
+      const body = (await res.json()) as {
+        summary: { total_containers: number; archived_count: number }
+        data: Array<{ container_id: number; status: string }>
+      }
+      expect(body.summary).toMatchObject({ total_containers: 2, archived_count: 1 })
+      expect(body.data.find((row) => row.container_id === archived.id)?.status).toBe('Archived')
+    })
+
+    it('lists available container types across every custody status', async () => {
+      await seedStoredAndArchived('TCUS')
+
+      const res = await ctx.request('/api/export/available-types?study=TCUS')
+
+      expect(((await res.json()) as { container_types: string[] }).container_types).toEqual(['micronix_tube', 'paper'])
+    })
+
+    const ARCHIVE_COLUMNS = [
+      'container_id',
+      'status',
+      'custody_status',
+      'archived_at',
+      'archive_reason',
+      'archived_by',
+      'last_collection_name',
+      'last_position',
+    ]
+
+    it('writes the opt-in archive columns to a CSV export when configured', async () => {
+      const { micronixId, archivedId } = await seedStoredAndArchived('CCOL')
+
+      const res = await ctx.request(
+        `/api/export/containers?study=CCOL&format=csv&csv_bom=false&csv_line_ending=LF&custody=on_site,archived&columns=${encodeURIComponent(JSON.stringify(ARCHIVE_COLUMNS))}`,
+      )
+
+      expect(res.status).toBe(200)
+      const [header, ...lines] = (await res.text()).trim().split('\n')
+      expect(header).toBe(ARCHIVE_COLUMNS.join(','))
+      expect(lines).toEqual([
+        `${micronixId},In Use,On-site,,,,,`,
+        `${archivedId},Archived,Archived,2026-11-30T12:00:00.000Z,damaged,Ada Archiver,0042,01`,
+      ])
+    })
+
+    it('leaves the archive columns out of a default CSV export', async () => {
+      await seedStoredAndArchived('CDEF')
+
+      const res = await ctx.request('/api/export/containers?study=CDEF&format=csv&csv_bom=false&csv_line_ending=LF&custody=archived')
+
+      const [header] = (await res.text()).split('\n')
+      for (const key of ARCHIVE_COLUMNS.slice(2)) expect(header.split(',')).not.toContain(key)
+      expect(header.split(',')).toContain('status')
+    })
+
+    it('writes the opt-in archive columns to an XLSX export with text identifiers', async () => {
+      const { archivedId } = await seedStoredAndArchived('XCOL')
+
+      const res = await ctx.request('/api/export/containers', {
+        method: 'POST',
+        json: { study: 'XCOL', subject_names: ['Subj1'], format: 'xlsx', custody: ['archived'], columns: ARCHIVE_COLUMNS },
+      })
+
+      expect(res.status).toBe(200)
+      const body = (await res.json()) as { data: string }
+      const ws = XLSX.read(Buffer.from(body.data, 'base64'), { type: 'buffer' }).Sheets['Containers']!
+      const rows = XLSX.utils.sheet_to_json<string[]>(ws, { header: 1, raw: true })
+      expect(rows[0]).toEqual(ARCHIVE_COLUMNS)
+      expect(rows[1]).toEqual([String(archivedId), 'Archived', 'Archived', '2026-11-30 12:00:00', 'damaged', 'Ada Archiver', '0042', '01'])
+      expect(ws['G2']).toMatchObject({ t: 's', v: '0042' })
+      expect(ws['H2']).toMatchObject({ t: 's', v: '01' })
     })
   })
 

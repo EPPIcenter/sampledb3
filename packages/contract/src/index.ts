@@ -165,11 +165,13 @@ export {
 } from './container-quantity'
 export {
   ARCHIVE_REASONS,
+  CUSTODY_STATUSES,
   archiveContainerRequestSchema,
   archiveReasonSchema,
   archiveZeroesRemainingQuantityByDefault,
   type ArchiveContainerRequest,
   type ArchiveReason,
+  type CustodyStatus,
 } from './container-custody'
 export { newCollectionName, type NewCollectionIdentifiers } from './collection-name'
 export { parseStoredTimestamp } from './stored-timestamp'

@@ -19,10 +19,17 @@ import {
   createTestStudySubject,
   createTestTag,
   createTestUnit,
+  createTestArchivedContainer,
 } from '../../../__tests__/helpers/factories'
 import type { Database } from '../../../db/client'
 import { specimen as specimenTable, storageContainerTag } from '../../../db/schema'
-import { runBarcodeContainerExportPost, runMultiStudyContainerExportPost } from '../container-export'
+import {
+  runBarcodeContainerExportPost,
+  runContainerExportCount,
+  runMultiStudyContainerExportPost,
+  runSingleStudyContainerExportGet,
+  runSingleStudyContainerExportPost,
+} from '../container-export'
 import type { MultiStudyExportSummary } from '../types'
 
 const columns = ['container_id', 'container_type', 'barcode', 'subject_name', 'study_code', 'control_batch_name']
@@ -334,6 +341,7 @@ describe('Container export executors', () => {
 
       expect(result.summary).toEqual({
         total_containers: 3,
+        archived_count: 0,
         barcodes_found: ['A1', 'B1', 'C1'],
         barcodes_not_found: ['NOPE'],
       })
@@ -349,8 +357,158 @@ describe('Container export executors', () => {
     it('returns an empty export when no barcode matches', async () => {
       const result = await runBarcodeContainerExportPost(db, { barcodes: ['NOPE'], format: 'json', columns })
 
-      expect(result.summary).toEqual({ total_containers: 0, barcodes_found: [], barcodes_not_found: ['NOPE'] })
+      expect(result.summary).toEqual({
+        total_containers: 0,
+        archived_count: 0,
+        barcodes_found: [],
+        barcodes_not_found: ['NOPE'],
+      })
       expect(result.data).toEqual([])
+    })
+  })
+
+  describe('Custody status (ADR 0011, ADR 0015)', () => {
+    /** One Study with a stored tube and an Archived tube for the same Subject. */
+    async function seedStoredAndArchived() {
+      const study = await createTestStudy(db, { title: 'Custody', shortCode: 'CUS' })
+      const subject = await createTestStudySubject(db, { studyId: study.id, name: 'S01' })
+      const specimen = await seedSpecimen({ studySubjectId: subject.id }, '2024-01-01')
+      const stored = await seedTube(specimen.id, 'STORED-1')
+      const archived = await createTestArchivedContainer(db, {
+        containerType: 'micronix_tube',
+        barcode: 'GONE-1',
+        specimenId: specimen.id,
+        unitId,
+        remainingQuantity: 5,
+        archiveReason: 'lost',
+      })
+      return { stored, archived }
+    }
+
+    const multiStudyEntries = [{ study_short_code: 'CUS', subject_name: 'S01' }]
+
+    it('Study export (GET) exports on-site Containers by default and includes or isolates Archived ones on request', async () => {
+      const { stored, archived } = await seedStoredAndArchived()
+      const run = async (custody?: ('on_site' | 'archived')[]) => {
+        const result = await runSingleStudyContainerExportGet(db, {
+          filters: { study: 'CUS', ...(custody ? { custody } : {}) },
+          format: 'json',
+          columns,
+        })
+        if (result.kind !== 'json') throw new Error('expected a JSON export')
+        return containerIds(result.json.containers)
+      }
+
+      expect(await run()).toEqual([stored.id])
+      expect(await run(['on_site', 'archived'])).toEqual([stored.id, archived.id])
+      expect(await run(['archived'])).toEqual([archived.id])
+    })
+
+    it('Study export (GET) with a Subject list follows the same custody default', async () => {
+      await seedStoredAndArchived()
+      const subject = (await db.query.studySubject.findFirst())!
+      const count = async (custody?: ('on_site' | 'archived')[]) => {
+        const result = await runSingleStudyContainerExportGet(db, {
+          filters: { study: 'CUS', subject_ids: [subject.id], ...(custody ? { custody } : {}) },
+          countOnly: true,
+        })
+        if (result.kind !== 'count') throw new Error('expected a count')
+        return result.count
+      }
+
+      expect(await count()).toBe(1)
+      expect(await count(['archived'])).toBe(1)
+      expect(await count(['on_site', 'archived'])).toBe(2)
+    })
+
+    it('Study export (POST subject list) exports on-site Containers by default and honours custody', async () => {
+      const { stored, archived } = await seedStoredAndArchived()
+      const run = async (custody?: ('on_site' | 'archived')[]) => {
+        const result = await runSingleStudyContainerExportPost(db, {
+          studyCode: 'CUS',
+          subjectNames: ['S01'],
+          filters: custody ? { custody } : {},
+          format: 'json',
+          columns,
+        })
+        if (!('data' in result)) throw new Error('expected an export envelope')
+        return containerIds(result.data)
+      }
+
+      expect(await run()).toEqual([stored.id])
+      expect(await run(['on_site', 'archived'])).toEqual([stored.id, archived.id])
+      expect(await run(['archived'])).toEqual([archived.id])
+    })
+
+    it('Multi-Study export exports on-site Containers by default and honours custody in count and export', async () => {
+      const { stored, archived } = await seedStoredAndArchived()
+
+      const byDefault = await runMultiStudyContainerExportPost(db, {
+        entries: multiStudyEntries,
+        filters: {},
+        format: 'json',
+        columns,
+      })
+      const archivedOnly = await runMultiStudyContainerExportPost(db, {
+        entries: multiStudyEntries,
+        filters: { custody: ['archived'] },
+        format: 'json',
+        columns,
+      })
+      const included = await runMultiStudyContainerExportPost(db, {
+        entries: multiStudyEntries,
+        filters: { custody: ['on_site', 'archived'] },
+        format: 'json',
+        countOnly: true,
+      })
+
+      if (!('data' in byDefault) || !('data' in archivedOnly)) throw new Error('expected export envelopes')
+      expect(containerIds(byDefault.data)).toEqual([stored.id])
+      expect(containerIds(archivedOnly.data)).toEqual([archived.id])
+      expect(included).toMatchObject({ count: 2 })
+    })
+
+    it('Barcode export always includes Archived containers and counts them in the summary', async () => {
+      const { stored, archived } = await seedStoredAndArchived()
+
+      const result = await runBarcodeContainerExportPost(db, {
+        barcodes: ['STORED-1', 'GONE-1', 'NOPE'],
+        format: 'json',
+        columns: ['container_id', 'status'],
+      })
+
+      expect({ ...result.summary, barcodes_found: [...result.summary.barcodes_found].sort() }).toEqual({
+        total_containers: 2,
+        archived_count: 1,
+        barcodes_found: ['GONE-1', 'STORED-1'],
+        barcodes_not_found: ['NOPE'],
+      })
+      const rows = result.data as ContainerExportData[]
+      expect(containerIds(rows)).toEqual([stored.id, archived.id])
+      expect(rows.find((row) => row.container_id === archived.id)?.status).toBe('Archived')
+    })
+
+    it('counts Archived containers in the barcode selection summary shared with MCP', async () => {
+      await seedStoredAndArchived()
+
+      const result = await runContainerExportCount(db, { kind: 'micronix_barcodes', barcodes: ['STORED-1', 'GONE-1'] })
+
+      expect(result.count).toBe(2)
+      expect(result.summary).toMatchObject({ kind: 'micronix_barcodes', archived_count: 1 })
+    })
+
+    it('the shared Study selection defaults to on-site Containers too', async () => {
+      await seedStoredAndArchived()
+
+      const byDefault = await runContainerExportCount(db, { kind: 'study', studyCode: 'CUS', filters: {} })
+      const included = await runContainerExportCount(db, {
+        kind: 'study',
+        studyCode: 'CUS',
+        filters: { custody: ['on_site', 'archived'] },
+      })
+
+      expect(byDefault.count).toBe(1)
+      expect(included.count).toBe(2)
     })
   })
 })

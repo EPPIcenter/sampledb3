@@ -6,7 +6,50 @@ import {
 } from '../container-projection'
 import { loadContainerReadViews } from '../container-read-view'
 import { formatUserAttributionName } from '../user-attribution'
+import type { UserAttributionWire } from '@sampledb/contract/wire'
 import type { ContainerExportData } from './types'
+
+/**
+ * The `status` column: `Archived` for an Archived container whatever its remaining quantity
+ * (ADR 0015), otherwise its Container quantity status.
+ */
+function exportStatus(container: StorageContainer): string {
+  if (container.archivedAt != null) return 'Archived'
+  if (container.remainingQuantity == null) return 'Unknown'
+  return container.remainingQuantity > 0 ? 'In Use' : 'Exhausted'
+}
+
+/**
+ * The opt-in archive columns (ADR 0015). `custody_status` is set on every row; the others only on
+ * an Archived container, from its archive record and last-placement snapshot.
+ */
+function archiveColumns(
+  container: StorageContainer,
+  archivedByUser: UserAttributionWire | undefined,
+): Pick<
+  ContainerExportData,
+  'custody_status' | 'archived_at' | 'archive_reason' | 'archived_by' | 'last_collection_name' | 'last_position'
+> {
+  // Every row carries every key: export column resolution reads the keys of the first row.
+  if (container.archivedAt == null) {
+    return {
+      custody_status: 'On-site',
+      archived_at: undefined,
+      archive_reason: undefined,
+      archived_by: undefined,
+      last_collection_name: undefined,
+      last_position: undefined,
+    }
+  }
+  return {
+    custody_status: 'Archived',
+    archived_at: container.archivedAt,
+    archive_reason: container.archiveReason ?? undefined,
+    archived_by: formatUserAttributionName(archivedByUser),
+    last_collection_name: container.archivedFromCollectionName ?? undefined,
+    last_position: container.archivedFromPosition ?? undefined,
+  }
+}
 
 /**
  * Container export rows for the selected Containers. Study fields come from each
@@ -53,12 +96,7 @@ export async function enrichContainerData(
       position,
       collection_name: collectionName,
       tags: tagNames.join(', '),
-      status:
-        container.remainingQuantity == null
-          ? 'Unknown'
-          : container.remainingQuantity > 0
-            ? 'In Use'
-            : 'Exhausted',
+      status: exportStatus(container),
       comment: container.comment || undefined,
       specimen_id: spec.id,
       specimen_type: view.specimen?.specimenType?.name || '',
@@ -83,6 +121,7 @@ export async function enrichContainerData(
       last_updated: container.lastUpdated,
       created_by: formatUserAttributionName(view.createdByUser),
       updated_by: formatUserAttributionName(view.updatedByUser),
+      ...archiveColumns(container, view.archivedByUser),
     })
   }
 

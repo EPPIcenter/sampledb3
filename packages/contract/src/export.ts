@@ -3,6 +3,8 @@
  * Types-only — runtime validation remains server-side in export routes.
  */
 
+import type { CustodyStatus } from './container-custody'
+
 export interface ExportFilters {
   study: string
   specimen_type_ids?: number[]
@@ -17,6 +19,11 @@ export interface ExportFilters {
   tag_ids?: number[]
   /** Containers stored in this Location or any Location under it. */
   location_id?: number
+  /**
+   * Custody statuses to export (ADR 0011, ADR 0015). Study and subject-list exports default to
+   * `['on_site']` when omitted; a micronix barcode export ignores it.
+   */
+  custody?: CustodyStatus[]
   subject_ids?: number[]
   /** Global tolerance for exact subject collection dates (defaults to 0). */
   date_tolerance?: number
@@ -70,4 +77,16 @@ export interface ContainerExportData {
   last_updated: string
   created_by?: string
   updated_by?: string
+  /** `On-site` or `Archived` (ADR 0015). */
+  custody_status?: string
+  /** Archived container only. */
+  archived_at?: string
+  /** Archive reason code (`consumed`, `discarded`, ...); Archived container only. */
+  archive_reason?: string
+  /** Display name of the user who archived the Container, when recorded. */
+  archived_by?: string
+  /** Last-known Collection name before archiving. */
+  last_collection_name?: string
+  /** Last-known Grid position before archiving. */
+  last_position?: string
 }

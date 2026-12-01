@@ -1,5 +1,7 @@
+import type { CustodyStatus } from '@sampledb/contract'
+
 /** Derived Container Custody status values (CONTEXT.md, ADR 0015). */
-export type CustodyStatus = 'on_site' | 'off_site' | 'archived'
+export type { CustodyStatus }
 
 /** UI choices for Custody status filtering on Statistics and Container export screens. */
 export type CustodyFilterMode = 'on_site' | 'include_archived' | 'archived_only'

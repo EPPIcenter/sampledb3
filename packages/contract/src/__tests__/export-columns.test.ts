@@ -41,6 +41,27 @@ describe('export column catalog', () => {
     expect(DEFAULT_TABLE_VIEW_COLUMN_KEYS).not.toContain('created_by')
     expect(DEFAULT_TABLE_VIEW_COLUMN_KEYS).not.toContain('updated_by')
   })
+
+  it('registers the six archive columns as opt-in, outside default exports and table views (ADR 0015)', () => {
+    const expectedKinds = {
+      custody_status: 'text',
+      archived_at: 'timestamp',
+      archive_reason: 'text',
+      archived_by: 'text',
+      last_collection_name: 'identifier',
+      last_position: 'identifier',
+    } as const
+    const keys = EXPORT_ENTRY_COLUMNS.map((c) => c.key)
+    for (const [key, kind] of Object.entries(expectedKinds)) {
+      expect(keys).toContain(key)
+      expect(getExportColumnKind(key)).toBe(kind)
+      expect(OPT_IN_EXPORT_COLUMN_KEYS.has(key)).toBe(true)
+      expect(DEFAULT_EXPORT_COLUMN_KEYS).not.toContain(key)
+      expect(DEFAULT_TABLE_VIEW_COLUMN_KEYS).not.toContain(key)
+    }
+    expect(formatExportCellValue('archived_at', '2026-03-04 05:06:07')).toBe('2026-03-04T05:06:07.000Z')
+    expect(formatExportCellValue('last_position', '01')).toBe('01')
+  })
 })
 
 describe('formatExportCellValue', () => {

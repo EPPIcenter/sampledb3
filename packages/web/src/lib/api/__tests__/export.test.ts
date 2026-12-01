@@ -1,6 +1,11 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import { exportApi } from '../export'
 import * as exportDownload from '../../export-download'
+import { api } from '../client'
+
+vi.mock('../client', () => ({
+  api: { get: vi.fn().mockResolvedValue({}), post: vi.fn().mockResolvedValue({}) },
+}))
 
 vi.mock('../../export-download', () => ({
   downloadPostExportEnvelope: vi.fn(),
@@ -47,5 +52,18 @@ describe('exportApi download helpers', () => {
       blob,
       filename: 'specimens.csv',
     })
+  })
+})
+
+describe('exportApi custody (ADR 0015)', () => {
+  it('sends custody on a Study export and its count, and leaves it out when unset', async () => {
+    await exportApi.containers({ study: 'ST1', custody: ['on_site', 'archived'] }, 'csv')
+    await exportApi.containersCount({ study: 'ST1', custody: ['archived'] })
+    await exportApi.containersCount({ study: 'ST1' })
+
+    const calls = vi.mocked(api.get).mock.calls
+    expect(calls[0]?.[1]?.params).toMatchObject({ study: 'ST1', custody: ['on_site', 'archived'] })
+    expect(calls[1]?.[1]?.params).toMatchObject({ study: 'ST1', custody: ['archived'], count_only: 'true' })
+    expect(calls[2]?.[1]?.params).not.toHaveProperty('custody')
   })
 })

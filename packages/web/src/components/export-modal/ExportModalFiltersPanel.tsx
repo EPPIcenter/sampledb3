@@ -1,6 +1,13 @@
 import type { Tag } from '../../lib/api/reference-data'
 import type { SpecimenType, StudySubject } from '../../lib/api/types'
 import type { ExportFilters } from '../../lib/api/export'
+import { SegmentedControl } from '@eppicenter/ui/react'
+import {
+  CUSTODY_FILTER_OPTIONS,
+  custodyFilterToMode,
+  custodyModeToFilter,
+  type CustodyFilterMode,
+} from '../../lib/custody'
 
 const CONTAINER_TYPES = [
   { value: 'micronix_tube', label: 'Micronix Tube' },
@@ -38,6 +45,17 @@ export default function ExportModalFiltersPanel({
 }: ExportModalFiltersPanelProps) {
   return (
     <div className="space-y-4 mb-6">
+      <div>
+        <span className="block text-sm font-medium text-app-text mb-2">Custody</span>
+        <SegmentedControl
+          size="sm"
+          label="Custody status"
+          value={custodyFilterToMode(filters.custody)}
+          onChange={(mode: CustodyFilterMode) => onUpdateFilter('custody', custodyModeToFilter(mode))}
+          options={CUSTODY_FILTER_OPTIONS}
+        />
+      </div>
+
       <div>
         <label className="block text-sm font-medium text-app-text mb-2">Specimen Types</label>
         <div className="grid grid-cols-2 md:grid-cols-3 gap-2 max-h-32 overflow-y-auto border border-app-border rounded p-2">

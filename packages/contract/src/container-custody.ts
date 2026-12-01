@@ -6,6 +6,14 @@ import { z } from 'zod'
  */
 export const ARCHIVE_REASONS = ['consumed', 'discarded', 'shipped', 'lost', 'damaged', 'other'] as const
 
+/**
+ * Custody status: where a Container is held, derived from its record rather than stored (ADR 0015).
+ * `off_site` is reserved for Containers under an External Location.
+ */
+export const CUSTODY_STATUSES = ['on_site', 'off_site', 'archived'] as const
+
+export type CustodyStatus = (typeof CUSTODY_STATUSES)[number]
+
 export const archiveReasonSchema = z.enum(ARCHIVE_REASONS)
 
 export type ArchiveReason = z.infer<typeof archiveReasonSchema>
