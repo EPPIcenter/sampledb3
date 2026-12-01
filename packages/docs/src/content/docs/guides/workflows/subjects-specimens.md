@@ -58,7 +58,7 @@ Statistics show specimen count, collection date range, and a breakdown by specim
 
 The page shows specimen type, collection date, source, study when the source is a subject, and who created and last updated the specimen. Older records with no stored creator show **Not recorded**. Deactivated accounts show `(deactivated)` after the name.
 
-For each container: type, barcode or sublabel, position for grid containers, collection, location, and status. Status is **In Use** when remaining quantity is greater than zero, and **Exhausted** when remaining quantity is zero. Container notes appear on each container card.
+For each container: type, barcode or sublabel, position for grid containers, collection, location, and status. Status is **Archived** when the container has left storage, **In Use** when in storage with remaining quantity greater than zero, and **Exhausted** when in storage with remaining quantity zero. Container notes appear on each container card.
 
 Derivation history is on the container detail page, not the specimen page. That page links to the parent container, derivation type, date, and protocol.
 

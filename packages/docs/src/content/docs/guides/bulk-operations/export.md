@@ -28,8 +28,9 @@ With only study and subject columns, the export includes all containers for thos
 
 ## Filters
 
-Leave a filter unchecked to include all values of that kind.
+Leave a filter unchecked to include all values of that kind (except **Custody**, which defaults to **On-site**).
 
+- **Custody.** Defaults to **On-site** (containers currently in storage). Switch to **Include archived** to include archived containers alongside on-site containers (useful for audit exports), or **Archived only** to export only archived containers. The study **Export Data** modal uses the same **Custody** control and defaults to **On-site**.
 - **Specimen Types.** One or more types.
 - **Container Types.** Micronix Tube, Cryovial Tube, Paper, Static Well. Unchecked means all types.
 - **Collection Date Range.** Applies to subjects with no dates in the CSV. A row with `collection_date` or `date_from`/`date_to` ignores this range.
@@ -50,7 +51,20 @@ On this page, the study export modal, and barcode export, you can override CSV d
 
 Older container export CSVs wrapped some columns as `="..."`. Current files use plain strings. See [Release notes](/docs/guides/troubleshooting/release-notes/) if you update scripts.
 
-Column presets are **Export Configurations** in [Application Settings](/docs/guides/advanced/settings/) under **Data Management → Export Configurations**. For paper containers, use `sublabel` and `sheet_name`, not `barcode`, for spot identifiers. Two optional columns, **Created By** (`created_by`) and **Updated By** (`updated_by`), export user names when recorded and stay blank on older records. They are off by default; add them to an Export configuration or Table view configuration when you want them.
+Column presets are **Export Configurations** in [Application Settings](/docs/guides/advanced/settings/) under **Data Management → Export Configurations**. For paper containers, use `sublabel` and `sheet_name`, not `barcode`, for spot identifiers.
+
+In the `status` column, on-site containers export `In Use` or `Exhausted` based on remaining quantity, while archived containers always export `Archived` regardless of remaining quantity. Archived rows leave current placement columns (`collection_name`, `position`, `location_path`, `sheet_name`) blank because they are no longer in storage.
+
+Several optional columns are off by default; add them to an **Export Configuration** when you want them:
+
+- **Record authorship:** **Created By** (`created_by`) and **Updated By** (`updated_by`) export user names when recorded and stay blank on older records.
+- **Container archiving and custody:**
+  - **Custody Status** (`custody_status`): `On-site` or `Archived` on every row.
+  - **Archived At** (`archived_at`): UTC timestamp when the container was archived (blank for on-site containers).
+  - **Archive Reason** (`archive_reason`): optional reason recorded when archived (`consumed`, `discarded`, `shipped`, `lost`, `damaged`, or `other`).
+  - **Archived By** (`archived_by`): user who archived the container (shows `(deactivated)` if the account was deactivated; blank if not recorded).
+  - **Last Collection Name** (`last_collection_name`): collection the container left when archived.
+  - **Last Position** (`last_position`): grid position the container held when archived (blank for unplaced tubes or papers).
 
 Collection **Table** views use **Table View Configurations** (administrators create presets; lab staff pick them from **Columns**). **Export CSV** on a collection table is a snapshot of the rows on screen. It does not use export configurations and does not offer XLSX or JSON.
 
@@ -66,6 +80,6 @@ Invalid study codes are listed separately.
 
 ## Empty or incomplete exports
 
-Check the summary first. If every subject is **No Results**, filters or dates may be excluding everything. If some names are **Not Found**, fix spelling. Invalid study codes block the export until you correct the CSV and upload again.
+Check the summary first. If every subject is **No Results**, filters, dates, or **Custody** may be excluding everything—if a subject's containers have all been archived, switch **Custody** from **On-site** to **Include archived** or **Archived only**. If some names are **Not Found**, fix spelling. Invalid study codes block the export until you correct the CSV and upload again.
 
 If your administrator has enabled Connected apps, you can also run container exports from Claude Code, including filtering by storage location, as well as specimen and inventory exports. For setup and workflow details, see [Use SampleDB from Claude Code](/docs/guides/features/claude-code/).
