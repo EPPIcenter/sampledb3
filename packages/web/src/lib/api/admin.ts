@@ -149,6 +149,33 @@ export interface SpecimenCollectionDateItem {
   collectionDate: string
 }
 
+export interface ArchivedContainerWithPlacementItem {
+  id: number
+  containerType: 'micronix_tube' | 'cryovial_tube' | 'paper' | 'static_well'
+  archivedAt: string
+  collectionId?: number
+  position?: string
+}
+
+export interface UnarchivedContainerWithoutCollectionItem {
+  id: number
+  containerType: 'micronix_tube' | 'cryovial_tube' | 'paper' | 'static_well'
+}
+
+export type ArchiveMetadataField =
+  | 'archived_by'
+  | 'archive_reason'
+  | 'archived_from_collection_type'
+  | 'archived_from_collection_id'
+  | 'archived_from_collection_name'
+  | 'archived_from_position'
+  | 'archived_from_location_path'
+
+export interface UnarchivedContainerWithArchiveMetadataItem {
+  id: number
+  populatedFields: ArchiveMetadataField[]
+}
+
 export interface IntegrityReport {
   emptyCollections: EmptyCollectionItem[]
   collectionsWithMissingLocation: CollectionWithMissingLocationItem[]
@@ -171,6 +198,9 @@ export interface IntegrityReport {
   exhaustedContainersWithRemainingQuantity: ExhaustedContainerWithRemainingQuantityItem[]
   specimensWithPlaceholderCollectionDate: SpecimenCollectionDateItem[]
   specimensWithFutureCollectionDate: SpecimenCollectionDateItem[]
+  archivedContainersWithPlacement: ArchivedContainerWithPlacementItem[]
+  unarchivedContainersWithoutCollection: UnarchivedContainerWithoutCollectionItem[]
+  unarchivedContainersWithArchiveMetadata: UnarchivedContainerWithArchiveMetadataItem[]
 }
 
 export interface CollectionWithMissingLocationItem {

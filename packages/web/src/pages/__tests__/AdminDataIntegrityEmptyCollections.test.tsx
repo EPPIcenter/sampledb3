@@ -26,6 +26,9 @@ function emptyIntegrityReport() {
     exhaustedContainersWithRemainingQuantity: [],
     specimensWithPlaceholderCollectionDate: [],
     specimensWithFutureCollectionDate: [],
+    archivedContainersWithPlacement: [],
+    unarchivedContainersWithoutCollection: [],
+    unarchivedContainersWithArchiveMetadata: [],
   }
 }
 
