@@ -384,6 +384,7 @@ export async function createTestLocation(db: Database, data: {
   canContainCollections?: boolean
   path?: string
   createdBy?: number
+  isExternal?: boolean
 }) {
   const now = utcNow()
   const parentId = data.parentId ?? null
@@ -396,6 +397,7 @@ export async function createTestLocation(db: Database, data: {
     description: data.description,
     canContainCollections: data.canContainCollections ?? false,
     path: materializedPath ?? data.name,
+    isExternal: data.isExternal ?? false,
     createdBy: data.createdBy,
     created: now,
     lastUpdated: now,

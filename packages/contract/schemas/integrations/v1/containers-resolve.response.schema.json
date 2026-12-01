@@ -161,6 +161,9 @@
                               },
                               "path": {
                                 "type": "string"
+                              },
+                              "effectiveIsExternal": {
+                                "type": "boolean"
                               }
                             },
                             "required": [
@@ -343,6 +346,9 @@
                               },
                               "path": {
                                 "type": "string"
+                              },
+                              "effectiveIsExternal": {
+                                "type": "boolean"
                               }
                             },
                             "required": [
@@ -524,6 +530,9 @@
                               },
                               "path": {
                                 "type": "string"
+                              },
+                              "effectiveIsExternal": {
+                                "type": "boolean"
                               }
                             },
                             "required": [
@@ -702,6 +711,9 @@
                               },
                               "path": {
                                 "type": "string"
+                              },
+                              "effectiveIsExternal": {
+                                "type": "boolean"
                               }
                             },
                             "required": [
@@ -880,6 +892,9 @@
                               },
                               "path": {
                                 "type": "string"
+                              },
+                              "effectiveIsExternal": {
+                                "type": "boolean"
                               }
                             },
                             "required": [
@@ -1488,6 +1503,9 @@
                                 },
                                 "path": {
                                   "type": "string"
+                                },
+                                "effectiveIsExternal": {
+                                  "type": "boolean"
                                 }
                               },
                               "required": [
@@ -1670,6 +1688,9 @@
                                 },
                                 "path": {
                                   "type": "string"
+                                },
+                                "effectiveIsExternal": {
+                                  "type": "boolean"
                                 }
                               },
                               "required": [
@@ -1851,6 +1872,9 @@
                                 },
                                 "path": {
                                   "type": "string"
+                                },
+                                "effectiveIsExternal": {
+                                  "type": "boolean"
                                 }
                               },
                               "required": [
@@ -2029,6 +2053,9 @@
                                 },
                                 "path": {
                                   "type": "string"
+                                },
+                                "effectiveIsExternal": {
+                                  "type": "boolean"
                                 }
                               },
                               "required": [
@@ -2207,6 +2234,9 @@
                                 },
                                 "path": {
                                   "type": "string"
+                                },
+                                "effectiveIsExternal": {
+                                  "type": "boolean"
                                 }
                               },
                               "required": [

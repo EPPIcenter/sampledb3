@@ -259,6 +259,7 @@ describe('Locations page: what each role can do (#141)', () => {
           canContainCollections: false,
           parentId: null,
           storageTypeId: '7',
+          isExternal: false,
         })
       })
     })
@@ -406,5 +407,55 @@ describe('Locations page: what each role can do (#141)', () => {
       expect(screen.getAllByRole('button', { name: 'Edit location' })).toHaveLength(2)
       expect(screen.getAllByRole('button', { name: 'Delete location' })).toHaveLength(2)
     })
+  })
+})
+
+describe('Locations page: External Locations (#200)', () => {
+  const shipped = {
+    id: 10, name: 'Shipped', parentId: null, storageTypeId: '7', path: 'Shipped',
+    canContainCollections: false, isExternal: true, effectiveIsExternal: true, created: '', lastUpdated: '',
+  }
+  const collaborator = {
+    id: 11, name: 'Collaborator X', parentId: 10, storageTypeId: null, path: 'Shipped → Collaborator X',
+    canContainCollections: true, isExternal: false, effectiveIsExternal: true, created: '', lastUpdated: '',
+  }
+  const freezer = {
+    id: 12, name: 'Freezer A', parentId: null, storageTypeId: '7', path: 'Freezer A',
+    canContainCollections: true, isExternal: false, effectiveIsExternal: false, created: '', lastUpdated: '',
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    signInAs('viewer')
+    vi.mocked(locationsApi.list).mockResolvedValue({ locations: [shipped, collaborator, freezer] })
+  })
+
+  it('marks an External root and the Locations under it Off-site in the tree, and leaves on-site ones unmarked', async () => {
+    vi.mocked(locationsApi.get).mockResolvedValue({
+      location: shipped,
+      contents: { micronixPlates: [], cryovialBoxes: [], boxes: [], bags: [] },
+    } as unknown as Awaited<ReturnType<typeof locationsApi.get>>)
+    const user = userEvent.setup()
+    await render(<Locations />)
+
+    await user.click(await screen.findByRole('button', { name: 'Expand Shipped' }))
+
+    expect(within(await screen.findByRole('button', { name: /^Shipped/ })).getByText('Off-site')).toBeInTheDocument()
+    expect(within(await screen.findByRole('button', { name: /^Collaborator X/ })).getByText('Off-site')).toBeInTheDocument()
+    expect(within(screen.getByRole('button', { name: /^Freezer A/ })).queryByText('Off-site')).not.toBeInTheDocument()
+  })
+
+  it('marks the selected Location Off-site in its preview', async () => {
+    vi.mocked(locationsApi.get).mockResolvedValue({
+      location: collaborator,
+      contents: { micronixPlates: [], cryovialBoxes: [], boxes: [], bags: [] },
+    } as unknown as Awaited<ReturnType<typeof locationsApi.get>>)
+    const user = userEvent.setup()
+    await render(<Locations />)
+    await user.click(await screen.findByRole('button', { name: 'Expand Shipped' }))
+    await user.click(await screen.findByRole('button', { name: /^Collaborator X/ }))
+
+    const preview = (await screen.findByRole('heading', { name: 'Location preview' })).parentElement!
+    expect(within(preview).getByText('Off-site')).toBeInTheDocument()
   })
 })

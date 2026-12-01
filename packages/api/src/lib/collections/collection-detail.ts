@@ -21,6 +21,14 @@ import {
   withUserAttribution,
 } from '../user-attribution'
 import { enrichPaperContainers, enrichStorageContainers } from './container-detail'
+import { loadEffectiveIsExternal } from '../locations/location-read'
+
+/** A Collection's Location for detail views, marked off-site when its root is an External Location. */
+async function projectCollectionLocation(database: Database, loc: typeof location.$inferSelect | null | undefined) {
+  if (!loc) return null
+  const effectiveIsExternal = (await loadEffectiveIsExternal(database, [loc.id])).get(loc.id) ?? false
+  return { ...stripRawAuditColumns(loc), effectiveIsExternal }
+}
 
 const naturalOrder = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
 
@@ -84,7 +92,7 @@ export async function getMicronixPlateDetail(database: Database, id: number) {
   return {
     plate: {
       ...withUserAttribution(plate, userMap),
-      location: loc ? stripRawAuditColumns(loc) : null,
+      location: await projectCollectionLocation(database, loc),
       locationPath: formatLocationPath(loc),
     },
     wells: wellsByPosition,
@@ -122,7 +130,7 @@ export async function getCryovialBoxDetail(database: Database, id: number) {
   return {
     box: {
       ...withUserAttribution(boxRecord, userMap),
-      location: loc ? stripRawAuditColumns(loc) : null,
+      location: await projectCollectionLocation(database, loc),
       locationPath: formatLocationPath(loc),
     },
     positions,
@@ -179,7 +187,7 @@ export async function getGenericBoxDetail(database: Database, id: number) {
   return {
     box: {
       ...withUserAttribution(boxRecord, userMap),
-      location: loc ? stripRawAuditColumns(loc) : null,
+      location: await projectCollectionLocation(database, loc),
       locationPath: formatLocationPath(loc),
     },
     contents: { sheets: sheetContents },
@@ -198,7 +206,7 @@ export async function getBagDetail(database: Database, id: number) {
   return {
     bag: {
       ...withUserAttribution(bagRecord, userMap),
-      location: loc ? stripRawAuditColumns(loc) : null,
+      location: await projectCollectionLocation(database, loc),
       locationPath: formatLocationPath(loc),
     },
     contents: { sheets: contents },
@@ -246,7 +254,7 @@ export async function getSheetDetail(database: Database, id: number) {
   return {
     sheet: {
       ...withUserAttribution(sheetRecord, userMap),
-      location: locationInfo ? stripRawAuditColumns(locationInfo) : null,
+      location: await projectCollectionLocation(database, locationInfo),
       locationPath,
       box: parentBox,
       bag: parentBag,

@@ -54,7 +54,13 @@ const sharedContainerFieldsSchema = {
 const tagWireSchema = z.object({ id: z.number(), name: z.string() })
 const unitWireSchema = z.object({ id: z.number(), symbol: z.string(), name: z.string() }).passthrough()
 const locationWireSchema = z
-  .object({ id: z.number(), name: z.string(), path: z.string().optional() })
+  .object({
+    id: z.number(),
+    name: z.string(),
+    path: z.string().optional(),
+    /** True when the Location's root is an External Location, so the Container is off-site. */
+    effectiveIsExternal: z.boolean().optional(),
+  })
   .passthrough()
 
 const sharedEnrichmentSchema = {

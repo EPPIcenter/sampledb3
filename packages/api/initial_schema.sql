@@ -197,6 +197,7 @@ CREATE TABLE IF NOT EXISTS location (
   last_updated TEXT NOT NULL DEFAULT (datetime('now')),
   created_by INTEGER REFERENCES users(id),
   updated_by INTEGER REFERENCES users(id),
+  is_external INTEGER NOT NULL DEFAULT 0,
   UNIQUE (parent_id, name),
   CHECK ((parent_id IS NULL AND storage_type_id IS NOT NULL) OR
          (parent_id IS NOT NULL AND storage_type_id IS NULL))
@@ -309,7 +310,7 @@ CREATE TABLE IF NOT EXISTS storage_type (
 CREATE TABLE IF NOT EXISTS schema_version (
   version INTEGER NOT NULL
 );--> statement-breakpoint
-INSERT INTO schema_version (version) VALUES (18);--> statement-breakpoint
+INSERT INTO schema_version (version) VALUES (19);--> statement-breakpoint
 CREATE TABLE IF NOT EXISTS settings (
   key TEXT NOT NULL,
   user_id INTEGER REFERENCES users(id),

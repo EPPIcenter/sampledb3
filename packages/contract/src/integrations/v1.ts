@@ -150,6 +150,8 @@ const integrationLocationWireSchema = z
     id: integrationEntityIdSchema,
     name: z.string(),
     path: z.string().optional(),
+    /** True when the Location's root is an External Location, so the Container is off-site. */
+    effectiveIsExternal: z.boolean().optional(),
   })
   .passthrough()
 

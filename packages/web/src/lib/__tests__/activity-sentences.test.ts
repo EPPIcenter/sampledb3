@@ -129,6 +129,25 @@ describe('activity-sentences', () => {
     ).toBe('Added Tag QC')
   })
 
+  it('names External Locations in location.created and location.updated sentences (#200)', () => {
+    expect(
+      formatActivitySentence(
+        makeEvent({ action: 'location.created', summary: { path: 'Shipped', isExternal: true, createdCount: 1 } }),
+      ),
+    ).toBe('Created External Location Shipped')
+    expect(
+      formatActivitySentence(makeEvent({ action: 'location.created', summary: { path: 'Freezer 1', createdCount: 1 } })),
+    ).toBe('Created Location Freezer 1')
+    expect(
+      formatActivitySentence(
+        makeEvent({
+          action: 'location.updated',
+          summary: { path: 'Shipped', changes: { isExternal: { from: false, to: true } } },
+        }),
+      ),
+    ).toBe('Updated Location Shipped (external / off-site no → yes)')
+  })
+
   it('falls back gracefully for unknown future actions', () => {
     const sentence = formatActivitySentence(
       makeEvent({

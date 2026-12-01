@@ -205,6 +205,43 @@ describe('Collections API', () => {
     })
   })
 
+  describe('effectiveIsExternal on Collection detail (#200)', () => {
+    async function locations() {
+      const shipment = await createTestStorageType(ctx.db, { name: 'Shipment' })
+      const freezerType = await createTestStorageType(ctx.db, { name: 'Freezer' })
+      const shipped = await createTestLocation(ctx.db, { name: 'Shipped', storageTypeId: String(shipment.id), isExternal: true })
+      const collaborator = await createTestLocation(ctx.db, { name: 'Collaborator X', parentId: shipped.id, canContainCollections: true })
+      const freezer = await createTestLocation(ctx.db, { name: 'Freezer 1', storageTypeId: String(freezerType.id), canContainCollections: true })
+      return { offSite: collaborator.id, onSite: freezer.id }
+    }
+
+    const cases: Array<[string, (locationId: number) => Promise<string>, string]> = [
+      ['micronix plate', async (locationId) => `plates/micronix/${(await createTestMicronixPlate(ctx.db, { name: `P-${locationId}`, locationId })).id}`, 'plate'],
+      ['cryovial box', async (locationId) => `boxes/cryovial/${(await createTestCryovialBox(ctx.db, { name: `CB-${locationId}`, locationId })).id}`, 'box'],
+      ['box', async (locationId) => `boxes/${(await createTestBox(ctx.db, { name: `B-${locationId}`, locationId })).id}`, 'box'],
+      ['bag', async (locationId) => `bags/${(await createTestBag(ctx.db, { name: `G-${locationId}`, locationId })).id}`, 'bag'],
+      [
+        'sheet',
+        async (locationId) => {
+          const parent = await createTestBox(ctx.db, { name: `SB-${locationId}`, locationId })
+          return `sheets/${(await createTestSheet(ctx.db, { name: 'S1', boxId: parent.id })).id}`
+        },
+        'sheet',
+      ],
+    ]
+
+    it.each(cases)('marks a %s under an External root off-site, and one on-site not', async (_kind, create, key) => {
+      const { offSite, onSite } = await locations()
+
+      for (const [locationId, expected] of [[offSite, true], [onSite, false]] as const) {
+        const res = await ctx.request(`/api/collections/${await create(locationId)}`)
+        expect(res.status).toBe(200)
+        const body = (await res.json()) as Record<string, { location: Record<string, unknown> }>
+        expect(body[key]?.location).toMatchObject({ id: locationId, effectiveIsExternal: expected })
+      }
+    })
+  })
+
   describe('POST /api/collections/check', () => {
     it('returns 200 and results for check request', async () => {
       const res = await ctx.request('/api/collections/check', {

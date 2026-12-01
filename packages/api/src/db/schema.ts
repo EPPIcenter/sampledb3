@@ -293,6 +293,8 @@ const locationTable = sqliteTable('location', {
   lastUpdated: text('last_updated').notNull().default(sql`current_timestamp`),
   createdBy: integer('created_by').references(() => users.id),
   updatedBy: integer('updated_by').references(() => users.id),
+  // External Location (#185): set only on a root Location; descendants inherit it.
+  isExternal: integer('is_external', { mode: 'boolean' }).notNull().default(false),
 }, (table) => ({
   parentNameUnique: unique().on(table.parentId, table.name),
   parentIdIdx: index('idx_location_parent_id').on(table.parentId),
