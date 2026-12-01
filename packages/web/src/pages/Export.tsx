@@ -8,19 +8,15 @@ import {
   type ExportCsvRow,
   type ExportMultiStudyFilters,
 } from '../hooks/useExportWorkflow'
-import { Pill, SegmentedControl } from '@eppicenter/ui/react'
+import { Pill } from '@eppicenter/ui/react'
 import { PageError } from '../ui'
 import {
   formatExportConfigId,
   getExportColumnsForConfigId,
 } from '../lib/export-config-selection'
 import { toggleArrayFilterValue } from '../lib/filter-array-toggle'
-import {
-  CUSTODY_FILTER_OPTIONS,
-  custodyFilterToMode,
-  custodyModeToFilter,
-  type CustodyFilterMode,
-} from '../lib/custody'
+import type { CustodyStatus } from '../lib/custody'
+import CustodyStatusToggle from '../components/CustodyStatusToggle'
 import '../styles/storage.css'
 
 const CONTAINER_TYPES = [
@@ -131,8 +127,8 @@ export default function Export() {
     setFilters({})
   }
 
-  const handleCustodyChange = (mode: CustodyFilterMode) => {
-    updateFilter('custody', custodyModeToFilter(mode))
+  const handleCustodyChange = (custody: CustodyStatus[] | undefined) => {
+    updateFilter('custody', custody)
   }
 
   const hasActiveFilters = () => {
@@ -270,15 +266,10 @@ export default function Export() {
             {/* Custody */}
             <div>
               <span className="block text-sm font-medium text-app-text mb-2">Custody</span>
-              <SegmentedControl
-                size="sm"
-                label="Custody status"
-                value={custodyFilterToMode(filters.custody)}
-                onChange={handleCustodyChange}
-                options={CUSTODY_FILTER_OPTIONS}
-              />
+              <CustodyStatusToggle value={filters.custody} onChange={handleCustodyChange} />
               <p className="mt-1 text-xs text-app-text-muted">
-                On-site exports Containers in storage. Include archived Containers for audit exports.
+                On-site exports Containers in lab storage. Add Off-site for Collections at an External Location, or
+                Archived for Containers that have left storage.
               </p>
             </div>
 

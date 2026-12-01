@@ -11,7 +11,7 @@ export const MCP_SERVER_INSTRUCTIONS = [
   '- Collection: a group of Containers (plate, cryovial box, box, bag, or Sheet). Boxes and bags sit at a Location and cannot hold each other.',
   '- Location: storage hierarchy ("Root → Child"); only Locations with canContainCollections=true hold Collections.',
   '- Reference data: specimen types, units, Tags, storage types. Multiple Tags match Containers carrying all of them.',
-  '- Custody status: an Archived container has left storage (no Collection). Container selections default to custody on_site; filters.custody can add archived. Barcode lists include them (summary.archivedCount).',
+  '- Custody status: Archived containers left storage (no Collection); off_site ones sit in a Collection under an External Location. Selections default to on_site; filters.custody can add off_site or archived. Barcode lists include all (summary.archivedCount).',
   '- Record authorship & Activity log: to answer who created, imported, moved, or changed records (or what happened to a plate or barcode), call list_activity filtered by person, studyShortCode, collectionName, containerBarcode, action, or date. For older records from before trackingStartedAt, use find_collections, list_studies, or opt-in Container export columns (created_by, updated_by); when a creator or updater is omitted, report it as "not recorded" and never guess.',
   '- Tools take names (Study short codes, specimen types, Tags, Location paths, Collection names, person names), not numeric ids. Unknown names fail with closest matches.',
   '',

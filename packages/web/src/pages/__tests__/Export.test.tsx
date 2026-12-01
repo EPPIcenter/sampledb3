@@ -110,24 +110,37 @@ describe('Export', () => {
     })
     await render(<Export />)
 
-    const custodyGroup = await screen.findByRole('radiogroup', { name: 'Custody status' })
-    expect(within(custodyGroup).getByRole('radio', { name: 'On-site' })).toHaveAttribute('aria-checked', 'true')
+    const custodyGroup = await screen.findByRole('group', { name: 'Custody status' })
+    const toggle = (name: string) => within(custodyGroup).getByRole('button', { name })
+    expect(toggle('On-site')).toHaveAttribute('aria-pressed', 'true')
+    expect(toggle('Off-site')).toHaveAttribute('aria-pressed', 'false')
+    expect(toggle('Archived')).toHaveAttribute('aria-pressed', 'false')
 
     const fileInput = document.querySelector('input[type="file"][accept=".csv"]') as HTMLInputElement
     await user.upload(fileInput, new File(['study_short_code,subject_name\nST1,Alice'], 'entries.csv', { type: 'text/csv' }))
     await waitFor(() => expect(exportApi.containersCountByNamesMultiStudy).toHaveBeenCalled(), { timeout: 2000 })
     expect(vi.mocked(exportApi.containersCountByNamesMultiStudy).mock.lastCall?.[0].custody).toBeUndefined()
 
-    await user.click(within(custodyGroup).getByRole('radio', { name: 'Archived only' }))
-    await waitFor(() => {
-      expect(vi.mocked(exportApi.containersCountByNamesMultiStudy).mock.lastCall?.[0]).toMatchObject({ custody: ['archived'] })
-    }, { timeout: 2000 })
-
-    await user.click(within(custodyGroup).getByRole('radio', { name: 'Include archived' }))
+    await user.click(toggle('Off-site'))
     await waitFor(() => {
       expect(vi.mocked(exportApi.containersCountByNamesMultiStudy).mock.lastCall?.[0]).toMatchObject({
-        custody: ['on_site', 'archived'],
+        custody: ['on_site', 'off_site'],
       })
+    }, { timeout: 2000 })
+
+    await user.click(toggle('Archived'))
+    await user.click(toggle('On-site'))
+    await waitFor(() => {
+      expect(vi.mocked(exportApi.containersCountByNamesMultiStudy).mock.lastCall?.[0]).toMatchObject({
+        custody: ['off_site', 'archived'],
+      })
+    }, { timeout: 2000 })
+
+    await user.click(toggle('Off-site'))
+    await user.click(toggle('On-site'))
+    await user.click(toggle('Archived'))
+    await waitFor(() => {
+      expect(vi.mocked(exportApi.containersCountByNamesMultiStudy).mock.lastCall?.[0].custody).toBeUndefined()
     }, { timeout: 2000 })
   })
 })

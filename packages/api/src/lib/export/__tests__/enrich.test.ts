@@ -334,5 +334,33 @@ describe('enrichContainerData', () => {
         expect(row?.[key]).toBeUndefined()
       }
     })
+
+    it('reports a Container under an External Location as Off-site with no archive columns', async () => {
+      const study = await createTestStudy(testDb, { title: 'Shipped', shortCode: 'SHP1', leadPerson: 'Lead' })
+      const subject = await createTestStudySubject(testDb, { studyId: study.id, name: 'Shipped-Subj' })
+      const specimenType = await createTestSpecimenType(testDb, { name: 'Blood' })
+      const spec = await createTestSpecimen(testDb, specimenType.id, { studySubjectId: subject.id })
+      const storageType = await createTestStorageType(testDb, { name: 'Shipping' })
+      const shipped = await createTestLocation(testDb, {
+        name: 'Shipped',
+        storageTypeId: String(storageType.id),
+        isExternal: true,
+      })
+      const collaborator = await createTestLocation(testDb, {
+        name: 'Collaborator X',
+        parentId: shipped.id,
+        canContainCollections: true,
+      })
+      const plate = await createTestMicronixPlate(testDb, { name: 'Plate-Away', locationId: collaborator.id })
+      const container = await createMicronixContainer(testDb, spec.id, plate, 'MT-AWAY', 'A01')
+
+      const [row] = await enrichContainerData(testDb, [container])
+
+      expect(row?.custody_status).toBe('Off-site')
+      expect(row?.status).toBe('In Use')
+      for (const key of ['archived_at', 'archive_reason', 'archived_by', 'last_collection_name', 'last_position'] as const) {
+        expect(row?.[key]).toBeUndefined()
+      }
+    })
   })
 })

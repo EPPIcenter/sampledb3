@@ -37,17 +37,14 @@ export const mcpContainerTypeFilterSchema = z.enum([
   'static_well',
 ])
 
-/**
- * Custody statuses a Connected app may filter Containers by (ADR 0015). `off_site` joins once
- * External Locations feed Container selection.
- */
-export const MCP_CUSTODY_STATUSES = ['on_site', 'archived'] as const satisfies readonly CustodyStatus[]
+/** Custody statuses a Connected app may filter Containers by (ADR 0015, #185). */
+export const MCP_CUSTODY_STATUSES = ['on_site', 'off_site', 'archived'] as const satisfies readonly CustodyStatus[]
 
 export const mcpCustodyStatusSchema = z.enum(MCP_CUSTODY_STATUSES)
 
 /** Custody behaviour shared by the count, preview, and export Container tool descriptions. */
 export const MCP_CONTAINER_CUSTODY_NOTE =
-  'Study and Subject list selections include on-site Containers only unless filters.custody lists "archived" (summary.custody names the statuses applied). A micronix barcode list includes Archived containers and reports them in summary.archivedCount; Archived rows have status "Archived".'
+  'Study and Subject list selections include on-site Containers only unless filters.custody lists "off_site" or "archived" (summary.custody names the statuses applied). A micronix barcode list includes off-site and Archived containers and reports Archived ones in summary.archivedCount; Archived rows have status "Archived", and the custody_status column reads On-site, Off-site or Archived.'
 
 export const containerSelectionFiltersInputSchema = z
   .strictObject({
@@ -56,7 +53,7 @@ export const containerSelectionFiltersInputSchema = z
       .min(1)
       .optional()
       .describe(
-        'Custody statuses to include: on_site (in a Collection in storage) and/or archived (Archived containers: left storage, record kept, no Collection). Omitted means ["on_site"], so Archived containers are excluded unless listed.',
+        'Custody statuses to include: on_site (in a Collection in on-site storage), off_site (in a Collection under an External Location, such as a plate shipped to a collaborator), and/or archived (Archived containers: left storage, record kept, no Collection). Omitted means ["on_site"], so off-site and Archived containers are excluded unless listed.',
       ),
     specimenTypes: z
       .array(z.string().min(1))

@@ -8,7 +8,8 @@ import {
   paper,
   staticWell,
 } from '../../db/schema'
-import { eq, isNull, sql, type SQL } from 'drizzle-orm'
+import { eq, sql, type SQL } from 'drizzle-orm'
+import { containerOnSite } from '../container-selection'
 
 export type ControlInventoryCountGroupBy = 'batch' | 'definition'
 export type ControlInventoryCountScope = 'all' | 'in_stock'
@@ -24,21 +25,21 @@ const TUBE_TYPE_EXISTS = sql`EXISTS (SELECT 1 FROM micronix_tube WHERE micronix_
 
 function spotStockFilter(countScope: ControlInventoryCountScope): SQL | undefined {
   if (countScope === 'in_stock') {
-    return isNull(storageContainer.archivedAt)
+    return containerOnSite()
   }
   return undefined
 }
 
 function tubeStockFilter(countScope: ControlInventoryCountScope): SQL | undefined {
   if (countScope === 'in_stock') {
-    return sql`${storageContainer.archivedAt} IS NULL AND ${storageContainer.remainingQuantity} > 0`
+    return sql`${containerOnSite()} AND ${storageContainer.remainingQuantity} > 0`
   }
   return undefined
 }
 
 function tubeCountWhere(countScope: ControlInventoryCountScope): SQL {
   if (countScope === 'in_stock') {
-    return sql`(${TUBE_TYPE_EXISTS}) AND ${storageContainer.archivedAt} IS NULL AND ${storageContainer.remainingQuantity} > 0`
+    return sql`(${TUBE_TYPE_EXISTS}) AND ${containerOnSite()} AND ${storageContainer.remainingQuantity} > 0`
   }
   return TUBE_TYPE_EXISTS
 }

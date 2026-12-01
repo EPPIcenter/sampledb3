@@ -28,7 +28,7 @@ import {
   createTestUnit,
 } from '../../../__tests__/helpers/factories'
 import type { Database } from '../../../db/client'
-import { storageContainer as storageContainerTable } from '../../../db/schema'
+import { sheet as sheetTable, storageContainer as storageContainerTable } from '../../../db/schema'
 import {
   containerHasAllTags,
   containerHasCustody,
@@ -431,6 +431,85 @@ describe('selectContainers', () => {
       expect(ids(archivedVials.specimens)).toEqual([archivedVialSpecimen.id])
       expect(archivedVials.hasContainerLevelFilter).toBe(true)
     })
+
+    it('partitions Containers into on-site, off-site and Archived by whether their Collection sits under an External Location', async () => {
+      const study = await createTestStudy(db, { title: 'Study', shortCode: 'S1' })
+      const subject = await seedSubject(study.id, 'P1')
+      const shipped = await createTestLocation(db, { name: 'Shipped', storageTypeId, isExternal: true, canContainCollections: true })
+      const collaborator = await createTestLocation(db, {
+        name: 'Collaborator X',
+        parentId: shipped.id,
+        canContainCollections: true,
+      })
+      // Only a root Location holds the flag: a child flagged directly under an on-site root is not External.
+      const room = await createTestLocation(db, { name: 'Room', storageTypeId })
+      const strayFlag = await createTestLocation(db, {
+        name: 'Stray flag',
+        parentId: room.id,
+        isExternal: true,
+        canContainCollections: true,
+      })
+      const shippedPlate = (await createTestMicronixPlate(db, { name: 'Shipped plate', locationId: collaborator.id })).id
+      const shippedBox = (await createTestCryovialBox(db, { name: 'Shipped box', locationId: shipped.id })).id
+      const boxedSheet = (
+        await createTestSheet(db, { name: 'Boxed sheet', boxId: (await createTestBox(db, { name: 'Card box', locationId: collaborator.id })).id })
+      ).id
+      const baggedSheet = (
+        await createTestSheet(db, { name: 'Bagged sheet', bagId: (await createTestBag(db, { name: 'Bag', locationId: shipped.id })).id })
+      ).id
+      const [legacySheet] = await db.insert(sheetTable).values({ name: 'Legacy sheet' }).returning()
+      const strayPlate = (await createTestMicronixPlate(db, { name: 'Stray plate', locationId: strayFlag.id })).id
+
+      const specimen = await seedSpecimen({ studySubjectId: subject.id })
+      const onSiteTube = await seedContainer(specimen.id)
+      const offSiteTube = await seedContainer(specimen.id, { collectionId: shippedPlate })
+      const offSiteVial = await seedContainer(specimen.id, { kind: 'cryovial_tube', collectionId: shippedBox })
+      const offSiteWell = await seedContainer(specimen.id, { kind: 'unknown' })
+      await createTestStaticWell(db, { containerId: offSiteWell.id, collectionId: shippedPlate })
+      const offSiteBoxedPaper = await seedContainer(specimen.id, { kind: 'unknown' })
+      await createTestPaper(db, { containerId: offSiteBoxedPaper.id, sheetId: boxedSheet })
+      const offSiteBaggedPaper = await seedContainer(specimen.id, { kind: 'unknown' })
+      await createTestPaper(db, { containerId: offSiteBaggedPaper.id, sheetId: baggedSheet })
+      const legacyPaper = await seedContainer(specimen.id, { kind: 'unknown' })
+      await createTestPaper(db, { containerId: legacyPaper.id, sheetId: legacySheet!.id })
+      const strayTube = await seedContainer(specimen.id, { collectionId: strayPlate })
+      const untyped = await seedContainer(specimen.id, { kind: 'unknown' })
+      const archived = await createTestArchivedContainer(db, {
+        containerType: 'micronix_tube',
+        specimenId: specimen.id,
+        unitId,
+        archiveReason: 'shipped',
+      })
+      const emptySpecimen = await seedSpecimen({ studySubjectId: subject.id })
+
+      const onSiteIds = [onSiteTube.id, legacyPaper.id, strayTube.id, untyped.id]
+      const offSiteIds = [offSiteTube.id, offSiteVial.id, offSiteWell.id, offSiteBoxedPaper.id, offSiteBaggedPaper.id]
+      const sorted = (...lists: number[][]) => lists.flat().sort((a, b) => a - b)
+      const run = (filters: ContainerSelectionFilters) => selectContainers(db, select(study.id, subject.id, filters))
+
+      const expectations: Array<[ContainerSelectionFilters['custody'], number[]]> = [
+        [['on_site'], onSiteIds],
+        [['off_site'], offSiteIds],
+        [['archived'], [archived.id]],
+        [['on_site', 'off_site'], sorted(onSiteIds, offSiteIds)],
+        [['on_site', 'archived'], sorted(onSiteIds, [archived.id])],
+        [['off_site', 'archived'], sorted(offSiteIds, [archived.id])],
+        [['on_site', 'off_site', 'archived'], sorted(onSiteIds, offSiteIds, [archived.id])],
+      ]
+      for (const [custody, expected] of expectations) {
+        const result = await run({ custody })
+        expect(ids(result.containers), String(custody)).toEqual(expected)
+        expect(ids(result.specimens), String(custody)).toEqual([specimen.id, emptySpecimen.id])
+        expect(result.hasContainerLevelFilter, String(custody)).toBe(false)
+      }
+      expect(await run({})).toEqual(await run({ custody: ['on_site', 'off_site', 'archived'] }))
+
+      const offSiteUnderShipped = await run({ locationId: shipped.id, custody: ['off_site'] })
+      const onSiteUnderShipped = await run({ locationId: shipped.id, custody: ['on_site'] })
+      expect(ids(offSiteUnderShipped.containers)).toEqual(offSiteIds)
+      expect(ids(offSiteUnderShipped.specimens)).toEqual([specimen.id])
+      expect(onSiteUnderShipped).toEqual({ containers: [], specimens: [], containerTypes: new Map(), hasContainerLevelFilter: true })
+    })
   })
 
   describe('subject-list selection', () => {
@@ -768,6 +847,19 @@ describe('selectContainers', () => {
   })
 
   describe('micronix barcode selection', () => {
+    it('includes off-site micronix tubes when listed by barcode', async () => {
+      const study = await createTestStudy(db, { title: 'Study', shortCode: 'S1' })
+      const specimen = await seedSpecimen({ studySubjectId: (await seedSubject(study.id, 'P1')).id })
+      const shipped = await createTestLocation(db, { name: 'Shipped', storageTypeId, isExternal: true, canContainCollections: true })
+      const shippedPlate = (await createTestMicronixPlate(db, { name: 'Shipped plate', locationId: shipped.id })).id
+      const onSiteTube = await seedContainer(specimen.id, { barcode: 'ON-1' })
+      const offSiteTube = await seedContainer(specimen.id, { barcode: 'OFF-1', collectionId: shippedPlate })
+
+      const result = await selectContainers(db, { kind: 'micronixBarcodes', barcodes: ['ON-1', 'OFF-1'] })
+
+      expect(ids(result.containers)).toEqual([onSiteTube.id, offSiteTube.id])
+    })
+
     it('includes Archived micronix tubes when listed by barcode', async () => {
       const study = await createTestStudy(db, { title: 'Study', shortCode: 'S1' })
       const subject = await seedSubject(study.id, 'P1')
@@ -896,6 +988,29 @@ describe('selectContainers', () => {
       expect(archived).toEqual({ specimenTypeIds: [specimenTypeId, plasma, serum], containerTypes: ['cryovial_tube'] })
       expect(onSiteVials).toEqual({ specimenTypeIds: [], containerTypes: [] })
     })
+
+    it('applies off-site custody to container types', async () => {
+      const study = await createTestStudy(db, { title: 'Study', shortCode: 'S1' })
+      const subject = await seedSubject(study.id, 'P1')
+      const plasma = (await createTestSpecimenType(db, { name: 'Plasma' })).id
+      const shipped = await createTestLocation(db, { name: 'Shipped', storageTypeId, isExternal: true, canContainCollections: true })
+      const shippedBox = (await createTestCryovialBox(db, { name: 'Shipped box', locationId: shipped.id })).id
+      await seedContainer((await seedSpecimen({ studySubjectId: subject.id })).id, { kind: 'micronix_tube' })
+      await seedContainer((await seedSpecimen({ studySubjectId: subject.id }, { specimenTypeId: plasma })).id, {
+        kind: 'cryovial_tube',
+        collectionId: shippedBox,
+      })
+
+      const types = (custody: ContainerSelectionFilters['custody']) =>
+        selectContainerSelectionTypes(db, { kind: 'study', studyId: study.id, filters: { custody } })
+
+      expect(await types(['on_site'])).toEqual({ specimenTypeIds: [specimenTypeId, plasma], containerTypes: ['micronix_tube'] })
+      expect(await types(['off_site'])).toEqual({ specimenTypeIds: [specimenTypeId, plasma], containerTypes: ['cryovial_tube'] })
+      expect(await types(['on_site', 'off_site'])).toEqual({
+        specimenTypeIds: [specimenTypeId, plasma],
+        containerTypes: ['micronix_tube', 'cryovial_tube'],
+      })
+    })
   })
 })
 
@@ -936,6 +1051,38 @@ describe('containerHasCustody', () => {
     expect(await queryIds(['on_site', 'off_site'])).toEqual([onSite1.id, onSite2.id])
     expect(await queryIds(['archived', 'off_site'])).toEqual([archived1.id, archived2.id])
     expect(await queryIds([])).toEqual([])
+  })
+
+  it('filters a paginated Container query by off-site custody', async () => {
+    const unitId = (await createTestUnit(db, { symbol: 'uL', name: 'microliter', category: 'volume' })).id as number
+    const specimenTypeId = (await createTestSpecimenType(db, { name: 'Blood' })).id
+    const specimenId = (await createTestSpecimen(db, specimenTypeId)).id
+    const storageTypeId = String((await createTestStorageType(db, { name: 'Freezer -80' })).id)
+    const freezer = await createTestLocation(db, { name: 'Freezer', storageTypeId, canContainCollections: true })
+    const shipped = await createTestLocation(db, { name: 'Shipped', storageTypeId, isExternal: true })
+    const collaborator = await createTestLocation(db, { name: 'Collaborator', parentId: shipped.id, canContainCollections: true })
+    const onSitePlate = await createTestMicronixPlate(db, { name: 'Home plate', locationId: freezer.id })
+    const offSitePlate = await createTestMicronixPlate(db, { name: 'Away plate', locationId: collaborator.id })
+    const onSite = await createTestStorageContainer(db, { specimenId, unitId })
+    await createTestMicronixTube(db, { containerId: onSite.id, collectionId: onSitePlate.id, barcode: 'HOME-1' })
+    const offSite = await createTestStorageContainer(db, { specimenId, unitId })
+    await createTestMicronixTube(db, { containerId: offSite.id, collectionId: offSitePlate.id, barcode: 'AWAY-1' })
+    const archived = await createTestArchivedContainer(db, { containerType: 'micronix_tube', specimenId, unitId })
+
+    const queryIds = async (custody: Parameters<typeof containerHasCustody>[0]) => {
+      const where = containerHasCustody(custody)
+      const query = db.select({ id: storageContainerTable.id }).from(storageContainerTable)
+      const rows = await (where ? query.where(where) : query).orderBy(storageContainerTable.id).limit(10).offset(0)
+      return rows.map((r) => r.id)
+    }
+
+    expect(await queryIds(['on_site'])).toEqual([onSite.id])
+    expect(await queryIds(['off_site'])).toEqual([offSite.id])
+    expect(await queryIds(['archived'])).toEqual([archived.id])
+    expect(await queryIds(['on_site', 'off_site'])).toEqual([onSite.id, offSite.id])
+    expect(await queryIds(['on_site', 'archived'])).toEqual([onSite.id, archived.id])
+    expect(await queryIds(['off_site', 'archived'])).toEqual([offSite.id, archived.id])
+    expect(await queryIds(['on_site', 'off_site', 'archived'])).toEqual([onSite.id, offSite.id, archived.id])
   })
 })
 

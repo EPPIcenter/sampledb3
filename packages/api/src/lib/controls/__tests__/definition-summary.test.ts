@@ -176,4 +176,46 @@ describe('definition-summary', () => {
       inventory: [],
     })
   })
+
+  it('excludes off-site containers under an External Location from definition and batch in-stock counts and inventory', async () => {
+    const definition = await createTestControlDefinition(testDb, {
+      name: 'Off-site Def',
+      controlType: 'blood',
+      properties: { strains: [], targetDensity: 500 },
+    })
+    const batch = await createTestControlBatch(testDb, definition.id, {
+      name: 'Off-site Batch',
+      productionDate: '2025-01-01',
+    })
+    const specimenType = await createTestSpecimenType(testDb, { name: 'Control' })
+    const spec = await createTestSpecimen(testDb, specimenType.id, { controlBatchId: batch.id })
+    const unit = await createTestUnit(testDb, {
+      symbol: `uL-offdef-${Date.now()}`,
+      name: 'microliter',
+      category: 'volume',
+    })
+    const storageType = await createTestStorageType(testDb, { name: 'Shipping' })
+    const shipped = await createTestLocation(testDb, {
+      name: 'Shipped',
+      storageTypeId: String(storageType.id),
+      isExternal: true,
+      canContainCollections: true,
+    })
+    const plate = await createTestMicronixPlate(testDb, { name: 'Shipped plate', locationId: shipped.id })
+    const container = await createTestStorageContainer(testDb, { specimenId: spec.id, unitId: unit.id, remainingQuantity: 7 })
+    const now = utcNow()
+    await testDb.insert(micronixTube).values({
+      id: container.id,
+      collectionId: plate.id,
+      barcode: 'DEF-OFF-1',
+      position: 'A01',
+      created: now,
+      lastUpdated: now,
+    })
+
+    const result = await getBloodControlDefinitionSummary(testDb, definition.id)
+
+    expect(result.stats).toMatchObject({ totalMicronix: 0, totalTubes: 0, inStockBatchesCount: 0 })
+    expect(result.batches[0]).toMatchObject({ id: batch.id, micronixCount: 0, tubeCount: 0, inventoryTotal: 0, inventory: [] })
+  })
 })

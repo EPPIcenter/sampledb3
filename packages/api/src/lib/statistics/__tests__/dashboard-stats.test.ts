@@ -227,6 +227,48 @@ describe('dashboard-stats', () => {
     expect(offSiteOnly.containers.total).toBe(0)
   })
 
+  it('excludes off-site Containers under an External Location by default and includes or isolates them on request', async () => {
+    const storageType = await createTestStorageType(testDb, { name: 'Stats Off-site Storage' })
+    const freezer = await createTestLocation(testDb, {
+      name: 'Stats Freezer',
+      storageTypeId: String(storageType.id),
+      canContainCollections: true,
+    })
+    const shipped = await createTestLocation(testDb, {
+      name: 'Shipped',
+      storageTypeId: String(storageType.id),
+      isExternal: true,
+    })
+    const collaborator = await createTestLocation(testDb, {
+      name: 'Collaborator X',
+      parentId: shipped.id,
+      canContainCollections: true,
+    })
+    const homePlate = await createTestMicronixPlate(testDb, { name: 'Home Plate', locationId: freezer.id })
+    const awayPlate = await createTestMicronixPlate(testDb, { name: 'Away Plate', locationId: collaborator.id })
+    const type = await createTestSpecimenType(testDb, { name: 'Blood' })
+    const unit = await createTestUnit(testDb, { symbol: 'uL', name: 'microliter', category: 'volume' })
+
+    const homeSpecimen = await createTestSpecimen(testDb, type.id)
+    const home = await createTestStorageContainer(testDb, { specimenId: homeSpecimen.id, unitId: unit.id })
+    await testDb.insert(micronixTube).values({ id: home.id, collectionId: homePlate.id, barcode: 'MX-HOME', position: 'A01' })
+    const awaySpecimen = await createTestSpecimen(testDb, type.id)
+    const away = await createTestStorageContainer(testDb, { specimenId: awaySpecimen.id, unitId: unit.id })
+    await testDb.insert(micronixTube).values({ id: away.id, collectionId: awayPlate.id, barcode: 'MX-AWAY', position: 'A01' })
+
+    const defaultStats = await getDashboardStatistics(testDb, {})
+    expect(defaultStats.specimens.total).toBe(2)
+    expect(defaultStats.containers.total).toBe(1)
+
+    const withOffSite = await getDashboardStatistics(testDb, { custody: ['on_site', 'off_site'] })
+    expect(withOffSite.specimens.total).toBe(2)
+    expect(withOffSite.containers.total).toBe(2)
+
+    const offSiteOnly = await getDashboardStatistics(testDb, { custody: ['off_site'] })
+    expect(offSiteOnly.specimens.total).toBe(2)
+    expect(offSiteOnly.containers.total).toBe(1)
+  })
+
   it('filters by a study with more subjects than SQLite allows as bound parameters', async () => {
     const study = await createTestStudy(testDb, { title: 'Big Study', shortCode: 'BIG' })
     const type = await createTestSpecimenType(testDb, { name: 'DBS' })

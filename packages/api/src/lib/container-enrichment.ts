@@ -24,6 +24,8 @@ export type StorageContainerSummaryRow = {
   archivedFromCollectionName?: string | null
   archivedFromPosition?: string | null
   archivedFromLocationPath?: string | null
+  /** Stored under an External Location (#185): counted, but not in-stock inventory. */
+  offSite?: boolean | null
 }
 
 export type SpecimenSummaryInput = {
@@ -106,6 +108,11 @@ function lastPlacementFromSummaryRow(row: StorageContainerSummaryRow): Container
   }
 }
 
+/** On-site stock: neither Archived (ADR 0015) nor under an External Location (#185). */
+function isInStock(container: StorageContainerSummaryRow): boolean {
+  return container.archivedAt == null && container.offSite !== true
+}
+
 /** Build per-specimen container breakdown from storage rows and placement info. */
 export function enrichSpecimensWithContainers(
   specimens: SpecimenSummaryInput[],
@@ -174,7 +181,10 @@ export function enrichSpecimensWithContainers(
   })
 }
 
-/** Aggregate inventory by container type and unit, excluding Archived containers (ADR 0015). */
+/**
+ * Aggregate inventory by container type and unit, excluding Archived containers (ADR 0015) and
+ * off-site Containers under an External Location (#185).
+ */
 export function buildInventoryBreakdown(
   containers: StorageContainerSummaryRow[],
   placementMap: Map<number, ContainerPlacement>,
@@ -188,7 +198,7 @@ export function buildInventoryBreakdown(
   }>()
 
   for (const container of containers) {
-    if (container.archivedAt != null) continue
+    if (!isInStock(container)) continue
     const placement = placementMap.get(container.id)!
     const unitSymbol = container.unitSymbol || 'units'
     const key = `${placement.containerType}|${unitSymbol}`
@@ -276,9 +286,9 @@ export function buildSpecimenCollectionSummary(
   }
 
   if (options?.includeInventory) {
-    const storedContainers = containers.filter((c) => c.archivedAt == null)
-    summary.totalRemainingQuantity = storedContainers.reduce((sum, c) => sum + (c.remainingQuantity || 0), 0)
-    summary.inventory = buildInventoryBreakdown(storedContainers, placementMap)
+    const inStockContainers = containers.filter(isInStock)
+    summary.totalRemainingQuantity = inStockContainers.reduce((sum, c) => sum + (c.remainingQuantity || 0), 0)
+    summary.inventory = buildInventoryBreakdown(inStockContainers, placementMap)
   }
 
   return summary

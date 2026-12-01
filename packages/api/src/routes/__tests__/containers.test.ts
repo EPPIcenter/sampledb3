@@ -273,6 +273,41 @@ describe('Containers API', () => {
       expect(await fetchIds('?custody=off_site')).toEqual({ ids: [], total: 0 })
     })
 
+    it('filters by off_site for Containers under an External Location', async () => {
+      const storageType = await createTestStorageType(ctx.db, { name: 'Freezer', description: 'Test' })
+      const freezer = await createTestLocation(ctx.db, {
+        name: 'Freezer Home',
+        storageTypeId: String(storageType.id),
+        canContainCollections: true,
+      })
+      const shipped = await createTestLocation(ctx.db, {
+        name: 'Shipped',
+        storageTypeId: String(storageType.id),
+        isExternal: true,
+        canContainCollections: true,
+      })
+      const homePlate = await createTestMicronixPlate(ctx.db, { name: 'Plate Home', locationId: freezer.id })
+      const awayPlate = await createTestMicronixPlate(ctx.db, { name: 'Plate Away', locationId: shipped.id })
+      const unit = await createTestUnit(ctx.db, { symbol: 'uL', name: 'microliter', category: 'volume' })
+      const specimenType = await createTestSpecimenType(ctx.db, { name: 'Blood' })
+      const specimenId = (await createTestSpecimen(ctx.db, specimenType.id)).id
+      const home = await createTestStorageContainer(ctx.db, { specimenId, unitId: unit.id })
+      await createTestMicronixTube(ctx.db, { containerId: home.id, collectionId: homePlate.id, barcode: 'HOME-1', position: 'A01' })
+      const away = await createTestStorageContainer(ctx.db, { specimenId, unitId: unit.id })
+      await createTestMicronixTube(ctx.db, { containerId: away.id, collectionId: awayPlate.id, barcode: 'AWAY-1', position: 'A01' })
+
+      const fetchIds = async (query: string) => {
+        const res = await ctx.request(`/api/containers${query}`)
+        expect(res.status).toBe(200)
+        const data = (await res.json()) as { containers: Array<{ id: number }>; pagination: { total: number } }
+        return { ids: data.containers.map((c) => c.id).sort((a, b) => a - b), total: data.pagination.total }
+      }
+
+      expect(await fetchIds('?custody=off_site')).toEqual({ ids: [away.id], total: 1 })
+      expect(await fetchIds('?custody=on_site')).toEqual({ ids: [home.id], total: 1 })
+      expect(await fetchIds('?custody=on_site,off_site')).toEqual({ ids: [home.id, away.id], total: 2 })
+    })
+
     it('returns 400 for an invalid custody value', async () => {
       const res = await ctx.request('/api/containers?custody=unknown_status')
       expect(res.status).toBe(400)

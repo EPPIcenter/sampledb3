@@ -20,12 +20,14 @@ function exportStatus(container: StorageContainer): string {
 }
 
 /**
- * The opt-in archive columns (ADR 0015). `custody_status` is set on every row; the others only on
- * an Archived container, from its archive record and last-placement snapshot.
+ * The opt-in archive columns (ADR 0015). `custody_status` is set on every row: `Archived`,
+ * `Off-site` for a Container under an External Location (#185), or `On-site`. The others are set
+ * only on an Archived container, from its archive record and last-placement snapshot.
  */
 function archiveColumns(
   container: StorageContainer,
   archivedByUser: UserAttributionWire | undefined,
+  offSite: boolean,
 ): Pick<
   ContainerExportData,
   'custody_status' | 'archived_at' | 'archive_reason' | 'archived_by' | 'last_collection_name' | 'last_position'
@@ -33,7 +35,7 @@ function archiveColumns(
   // Every row carries every key: export column resolution reads the keys of the first row.
   if (container.archivedAt == null) {
     return {
-      custody_status: 'On-site',
+      custody_status: offSite ? 'Off-site' : 'On-site',
       archived_at: undefined,
       archive_reason: undefined,
       archived_by: undefined,
@@ -121,7 +123,7 @@ export async function enrichContainerData(
       last_updated: container.lastUpdated,
       created_by: formatUserAttributionName(view.createdByUser),
       updated_by: formatUserAttributionName(view.updatedByUser),
-      ...archiveColumns(container, view.archivedByUser),
+      ...archiveColumns(container, view.archivedByUser, view.location?.effectiveIsExternal === true),
     })
   }
 
