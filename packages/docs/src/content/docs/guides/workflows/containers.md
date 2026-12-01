@@ -52,36 +52,72 @@ On the specimen detail page, in **Containers**, click **Add container**. Choose 
 
 ## Container detail page
 
-Shows type, barcode or sublabel, grid position or sheet, collection, location, and status. Status is **In Use** when remaining quantity is greater than zero, and **Exhausted** when it is zero. Notes appear here and on the specimen and subject pages.
+Shows type, barcode or sublabel, grid position or sheet, collection, location, and status. Notes appear here and on the specimen and subject pages.
+
+SampleDB separates **Container quantity status** from **Custody status**:
+
+- **In Use** and **Exhausted** reflect remaining quantity while a container is in storage (`> 0` is **In Use**; `0` is **Exhausted**). An exhausted container is still physically in its collection.
+- **Archived** means the physical container is no longer in tracked storage (consumed, discarded, shipped loose, lost, or damaged). Its record, barcode or sublabel, specimen, derivations, qPCR links, tags, and notes are kept, and its status pill shows **Archived** rather than **In Use** or **Exhausted** even if remaining quantity is still above zero.
+- **Unplaced** is different from archived: an **Unplaced container** still belongs to a plate or cryovial box, just without a valid grid position.
+- An **Archived** status comes from archiving, not from a user-defined `Archived` tag.
 
 The footer shows who created and last updated the container (`Created <date> by <name> · Updated <date> by <name>`). Older records created before SampleDB recorded creators show **Not recorded**. Deactivated accounts show `(deactivated)` after the user's name.
 
-### Archive a container
+## Archiving containers
 
-When a tube, well, or paper spot is no longer in storage (used up, discarded, shipped loose, lost, or damaged), archive it instead of leaving it on its plate, box, or sheet. Archiving keeps the container's record: its barcode or sublabel, specimen, derivations, qPCR links, tags, and notes.
+When a tube, well, or paper spot leaves tracked storage, archive it instead of leaving it on its plate, box, or sheet. Archiving detaches the container from its collection and grid position, freeing the cell or sheet slot, and removes it from plate/box grids, **Unplaced** lists, expected [Validate Plate Scan](/docs/guides/features/plate-scan-validation/) tubes, location contents, control inventory counts, and default on-site [Statistics](/docs/guides/advanced/statistics/) and study exports.
+
+Archived containers stay searchable in global search (with an **Archived** badge and last placement), remain reachable by barcode or ID on their detail page, keep all derivation and qPCR links (you can still create derivations from an archived parent container), and are always included in [Micronix Barcode Export](/docs/guides/advanced/barcode-export/). A [Scan move](/docs/guides/bulk-operations/container-movement/) refuses archived containers; use **Return to storage** first.
+
+### Archive a single container
 
 1. On the container detail page, click **Archive**. Members and administrators see this button; viewers don't.
-2. Optional: choose a reason: **Consumed**, **Discarded**, **Shipped**, **Lost**, **Damaged**, or **Other**.
-3. Choose whether to set the remaining quantity to 0. Choosing **Consumed** selects it; choosing **Shipped**, **Lost**, or **Damaged** clears it, so the recorded quantity is kept. You can change the choice.
+2. Optional: choose a **Reason**: **Consumed**, **Discarded**, **Shipped**, **Lost**, **Damaged**, or **Other** (or leave **No reason**).
+3. Choose whether to check **Set remaining quantity to 0**. Picking **Consumed** checks it by default; picking **Shipped**, **Lost**, or **Damaged** clears it so the recorded quantity is kept. You can change the checkbox before confirming.
 4. Click **Archive container**.
 
-The container leaves its collection and grid position, so its cell or sheet slot is free again. Its status becomes **Archived**, never **In Use**, even if quantity remains. A banner shows when and by whom it was archived, the reason, and its last collection, position, and location. You can still edit an archived container's notes, tags, quantity, unit, and barcode or sublabel with **Edit**. The archive appears in the record history of the container and of the collection it left.
+The container leaves its collection and grid position. An **Archived container** banner on its detail page shows when and by whom it was archived, the reason, and its **Last placement** (collection, position, and location path). You can still edit an archived container's notes, tags, quantity, unit, and barcode or sublabel with **Edit**. The archive is recorded in the record history of both the container and the collection it left.
 
-An **Archived** status comes from archiving, not from a tag named `Archived`.
+### Return an archived container to storage
 
-### Archive containers in bulk
+Archiving is reversible. If an archived tube, well, or paper spot was archived by mistake or returned to the lab, place it back into storage:
 
-To retire a spent plate, a box of discarded cryovials, or a sheet of used spots, archive its containers together from the micronix plate, cryovial box, or sheet detail page. Members and administrators see these buttons; viewers don't.
+1. Open the archived container's detail page (from search, its specimen or subject page, or a derivation link).
+2. In the **Archived container** banner, click **Return to storage**. Members and administrators see this button; viewers don't.
+3. Select an existing compatible collection (**Micronix plate** for micronix tubes and static wells, **Cryovial box** for cryovial tubes, or **Sheet** for papers). This dialog does not create a new collection—create one first if needed. The dialog shows the container's **Last placement** for reference.
+4. For plates and cryovial boxes, optionally enter a free **Position** (for example `A01`, within `A01`–`H12` for plates or `A01`–`J10` for cryovial boxes). Leave blank to place the container in the collection as **Unplaced**. Papers do not have grid positions.
+5. Optional: adjust **Remaining quantity** (prefilled with the container's current remaining quantity).
+6. Click **Return to storage**.
 
-- **Archive all containers** archives every container in the collection, including Unplaced containers.
-- **Archive Unplaced** (plates and cryovial boxes) archives only the containers listed under **Unplaced**.
-- **Archive selected** archives the rows you tick in **Table** view.
+The container rejoins the chosen collection, its archive metadata and last-placement snapshot are cleared, its status returns to **In Use** or **Exhausted** based on remaining quantity, and the return is recorded in the record history of both the container and the destination collection.
 
-1. Click one of the buttons. SampleDB previews the archive: how many containers leave storage, the collections they leave, and any selected container it will skip, such as one that is already archived.
-2. Optional: choose a reason and whether to set the remaining quantity to 0, as for a single container.
+### Bulk archive from a collection
+
+To retire a spent plate, a box of discarded cryovials, or a sheet of used spots, archive containers together from a micronix plate, cryovial box, or sheet detail page. Members and administrators see these buttons; viewers don't.
+
+- **Archive all containers…** archives every container in the collection, including Unplaced containers.
+- **Archive Unplaced (_N_)…** (plates and cryovial boxes, shown when unplaced containers exist) archives only the containers listed under **Unplaced**.
+- **Archive selected (_N_)…** archives the rows you check in **Table** view.
+
+1. Click one of the buttons. SampleDB previews the archive: how many containers will leave storage, the collections they will leave, and any selected items it will skip (such as containers that are already archived).
+2. Optional: choose a **Reason** and whether to check **Set remaining quantity to 0**, as for a single container.
 3. Click **Archive _N_ containers**.
 
-Every container is archived in one step: if any of them fails, none is archived. The archive appears once in the record history of the collection and of each container. When you archive every container on a plate or cryovial box, the collection is empty, so a member can delete it with **Delete collection**.
+Every archivable container is archived in one transaction: if any write fails, none is archived. The operation writes one event to the record history of the collection and of each archived container. When you archive every container on a plate or cryovial box, the collection becomes empty and any member can delete it with **Delete collection…**.
+
+### Bulk archive by barcode CSV or pasted list
+
+To archive micronix or cryovial tubes across one or more collections by barcode, open **Operations → Archive Containers** in the sidebar (or press **Ctrl+Shift+K** / **Cmd+Shift+K** and run **Archive Containers**). This page is available to members and administrators only and accepts up to 2,000 barcodes at once.
+
+1. Under **1. Select tubes by barcode**, provide the barcodes using either input:
+   - **Upload barcode CSV**: select a `.csv` file with a `barcode`, `container_barcode`, or `container barcode` column (header matching is case-insensitive).
+   - **Or paste barcodes**: paste tube barcodes separated by new lines, commas, semicolons, or tabs (a leading header like `barcode` is ignored automatically). Duplicates are removed automatically.
+2. Click **Preview archive**.
+3. Under **2. Review & confirm**, check the matched count, **Collections they leave**, and the **Matched tubes** table (showing Barcode, Type, Collection, and Position with links to each container). Any barcodes that cannot be archived are listed as skipped items with a badge (**Already archived**, **Unknown barcode**, **Ambiguous barcode**, **Not found**, or **Untyped**); they are skipped on confirmation instead of blocking the rest. If no matched containers can be archived, confirmation stays disabled.
+4. Optional: choose a **Reason** and whether to check **Set remaining quantity to 0**.
+5. Click **Archive _N_ containers**.
+
+All matched containers are archived together in one transaction and recorded as a single event across the containers and their source collections. The completion banner summarizes how many containers were archived and zeroed, **Collections updated**, and any **Skipped items**, with a **Start another archive** button.
 
 ## Position and barcode rules
 
