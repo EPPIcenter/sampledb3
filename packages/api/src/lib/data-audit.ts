@@ -21,7 +21,7 @@ import {
   specimenType,
   specimenTypeContainerType,
 } from '../db/schema'
-import { and, asc, eq, gt, inArray, isNotNull, sql } from 'drizzle-orm'
+import { and, asc, eq, gt, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm'
 import { isIsoCalendarDate } from './date-filters'
 import { foldNameCase, localToday, subjectNameKey } from './validation'
 import { isStoredGridPosition, type GridCollectionType } from '@sampledb/contract'
@@ -472,6 +472,36 @@ export interface SpecimenCollectionDateItem {
   collectionDate: string
 }
 
+/** Archived Containers (`archived_at` set) that still have a Collection or Grid position (ADR 0015). */
+export interface ArchivedContainerWithPlacementItem {
+  id: number
+  containerType: ContainerType
+  archivedAt: string
+  collectionId?: number
+  position?: string
+}
+
+/** Non-archived typed Containers (`archived_at` null) whose subtype row has no Collection (ADR 0015). */
+export interface UnarchivedContainerWithoutCollectionItem {
+  id: number
+  containerType: ContainerType
+}
+
+export type ArchiveMetadataField =
+  | 'archived_by'
+  | 'archive_reason'
+  | 'archived_from_collection_type'
+  | 'archived_from_collection_id'
+  | 'archived_from_collection_name'
+  | 'archived_from_position'
+  | 'archived_from_location_path'
+
+/** Non-archived Containers (`archived_at` null) that still carry archive metadata or snapshot fields (ADR 0015). */
+export interface UnarchivedContainerWithArchiveMetadataItem {
+  id: number
+  populatedFields: ArchiveMetadataField[]
+}
+
 export interface IntegrityReport {
   emptyCollections: EmptyCollectionItem[]
   collectionsWithMissingLocation: CollectionWithMissingLocationItem[]
@@ -494,6 +524,9 @@ export interface IntegrityReport {
   exhaustedContainersWithRemainingQuantity: ExhaustedContainerWithRemainingQuantityItem[]
   specimensWithPlaceholderCollectionDate: SpecimenCollectionDateItem[]
   specimensWithFutureCollectionDate: SpecimenCollectionDateItem[]
+  archivedContainersWithPlacement: ArchivedContainerWithPlacementItem[]
+  unarchivedContainersWithoutCollection: UnarchivedContainerWithoutCollectionItem[]
+  unarchivedContainersWithArchiveMetadata: UnarchivedContainerWithArchiveMetadataItem[]
 }
 
 /** Collections (plates, boxes, bags) whose locationId does not exist in location. */
@@ -666,25 +699,50 @@ export async function listLocationPathInconsistencies(db: Database): Promise<Loc
 
 /**
  * Tube or well Containers in a Collection with no grid position. Informational — not a constraint violation.
- * A Container with no Collection (an Archived container, ADR 0015) is not in one, so it is not listed.
+ * An Archived container (ADR 0015) is not flagged here even if its custody state is corrupted
+ * (that violation is reported under `archivedContainersWithPlacement`).
  */
 export async function listContainersWithNoGridPosition(db: Database): Promise<ContainerWithNoGridPositionItem[]> {
   const results: ContainerWithNoGridPositionItem[] = []
-  const micronix = await db.select({ id: micronixTube.id, collectionId: micronixTube.collectionId, position: micronixTube.position }).from(micronixTube)
+  const micronix = await db
+    .select({
+      id: micronixTube.id,
+      collectionId: micronixTube.collectionId,
+      position: micronixTube.position,
+      archivedAt: storageContainer.archivedAt,
+    })
+    .from(micronixTube)
+    .leftJoin(storageContainer, eq(storageContainer.id, micronixTube.id))
   for (const row of micronix) {
-    if (row.collectionId != null && (row.position == null || row.position.trim() === '')) {
+    if (row.archivedAt == null && row.collectionId != null && (row.position == null || row.position.trim() === '')) {
       results.push({ id: row.id, containerType: 'micronix_tube', collectionId: row.collectionId })
     }
   }
-  const cryovial = await db.select({ id: cryovialTube.id, collectionId: cryovialTube.collectionId, position: cryovialTube.position }).from(cryovialTube)
+  const cryovial = await db
+    .select({
+      id: cryovialTube.id,
+      collectionId: cryovialTube.collectionId,
+      position: cryovialTube.position,
+      archivedAt: storageContainer.archivedAt,
+    })
+    .from(cryovialTube)
+    .leftJoin(storageContainer, eq(storageContainer.id, cryovialTube.id))
   for (const row of cryovial) {
-    if (row.collectionId != null && (row.position == null || row.position.trim() === '')) {
+    if (row.archivedAt == null && row.collectionId != null && (row.position == null || row.position.trim() === '')) {
       results.push({ id: row.id, containerType: 'cryovial_tube', collectionId: row.collectionId })
     }
   }
-  const wells = await db.select({ id: staticWell.id, collectionId: staticWell.collectionId, position: staticWell.position }).from(staticWell)
+  const wells = await db
+    .select({
+      id: staticWell.id,
+      collectionId: staticWell.collectionId,
+      position: staticWell.position,
+      archivedAt: storageContainer.archivedAt,
+    })
+    .from(staticWell)
+    .leftJoin(storageContainer, eq(storageContainer.id, staticWell.id))
   for (const row of wells) {
-    if (row.collectionId != null && (row.position == null || row.position.trim() === '')) {
+    if (row.archivedAt == null && row.collectionId != null && (row.position == null || row.position.trim() === '')) {
       results.push({ id: row.id, containerType: 'static_well', collectionId: row.collectionId })
     }
   }
@@ -905,6 +963,143 @@ export async function listSpecimensWithFutureCollectionDate(db: Database): Promi
   return rows.map((row) => ({ id: row.id, collectionDate: String(row.collectionDate) }))
 }
 
+/**
+ * Archived Containers (`archived_at` set) that still reference a Collection or Grid position (ADR 0015).
+ */
+export async function listArchivedContainersWithPlacement(db: Database): Promise<ArchivedContainerWithPlacementItem[]> {
+  const results: ArchivedContainerWithPlacementItem[] = []
+  const gridSources = [
+    { containerType: 'micronix_tube', table: micronixTube },
+    { containerType: 'cryovial_tube', table: cryovialTube },
+    { containerType: 'static_well', table: staticWell },
+  ] as const
+
+  for (const { containerType, table } of gridSources) {
+    const rows = await db
+      .select({
+        id: storageContainer.id,
+        archivedAt: storageContainer.archivedAt,
+        collectionId: table.collectionId,
+        position: table.position,
+      })
+      .from(table)
+      .innerJoin(storageContainer, eq(storageContainer.id, table.id))
+      .where(and(isNotNull(storageContainer.archivedAt), or(isNotNull(table.collectionId), isNotNull(table.position))))
+    for (const row of rows) {
+      results.push({
+        id: row.id,
+        containerType,
+        archivedAt: row.archivedAt!,
+        ...(row.collectionId != null ? { collectionId: row.collectionId } : {}),
+        ...(row.position != null ? { position: row.position } : {}),
+      })
+    }
+  }
+
+  const paperRows = await db
+    .select({
+      id: storageContainer.id,
+      archivedAt: storageContainer.archivedAt,
+      sheetId: paper.sheetId,
+    })
+    .from(paper)
+    .innerJoin(storageContainer, eq(storageContainer.id, paper.id))
+    .where(and(isNotNull(storageContainer.archivedAt), isNotNull(paper.sheetId)))
+  for (const row of paperRows) {
+    results.push({
+      id: row.id,
+      containerType: 'paper',
+      archivedAt: row.archivedAt!,
+      ...(row.sheetId != null ? { collectionId: row.sheetId } : {}),
+    })
+  }
+
+  return results.sort((a, b) => a.id - b.id)
+}
+
+/**
+ * Non-archived typed Containers (`archived_at` null) whose subtype row has no Collection (ADR 0015).
+ */
+export async function listUnarchivedContainersWithoutCollection(
+  db: Database,
+): Promise<UnarchivedContainerWithoutCollectionItem[]> {
+  const results: UnarchivedContainerWithoutCollectionItem[] = []
+  const gridSources = [
+    { containerType: 'micronix_tube', table: micronixTube },
+    { containerType: 'cryovial_tube', table: cryovialTube },
+    { containerType: 'static_well', table: staticWell },
+  ] as const
+
+  for (const { containerType, table } of gridSources) {
+    const rows = await db
+      .select({ id: storageContainer.id })
+      .from(table)
+      .innerJoin(storageContainer, eq(storageContainer.id, table.id))
+      .where(and(isNull(storageContainer.archivedAt), isNull(table.collectionId)))
+    for (const row of rows) {
+      results.push({ id: row.id, containerType })
+    }
+  }
+
+  const paperRows = await db
+    .select({ id: storageContainer.id })
+    .from(paper)
+    .innerJoin(storageContainer, eq(storageContainer.id, paper.id))
+    .where(and(isNull(storageContainer.archivedAt), isNull(paper.sheetId)))
+  for (const row of paperRows) {
+    results.push({ id: row.id, containerType: 'paper' })
+  }
+
+  return results.sort((a, b) => a.id - b.id)
+}
+
+/**
+ * Non-archived Containers (`archived_at` null) that still carry archive metadata or snapshot fields (ADR 0015).
+ */
+export async function listUnarchivedContainersWithArchiveMetadata(
+  db: Database,
+): Promise<UnarchivedContainerWithArchiveMetadataItem[]> {
+  const rows = await db
+    .select({
+      id: storageContainer.id,
+      archivedBy: storageContainer.archivedBy,
+      archiveReason: storageContainer.archiveReason,
+      archivedFromCollectionType: storageContainer.archivedFromCollectionType,
+      archivedFromCollectionId: storageContainer.archivedFromCollectionId,
+      archivedFromCollectionName: storageContainer.archivedFromCollectionName,
+      archivedFromPosition: storageContainer.archivedFromPosition,
+      archivedFromLocationPath: storageContainer.archivedFromLocationPath,
+    })
+    .from(storageContainer)
+    .where(
+      and(
+        isNull(storageContainer.archivedAt),
+        or(
+          isNotNull(storageContainer.archivedBy),
+          isNotNull(storageContainer.archiveReason),
+          isNotNull(storageContainer.archivedFromCollectionType),
+          isNotNull(storageContainer.archivedFromCollectionId),
+          isNotNull(storageContainer.archivedFromCollectionName),
+          isNotNull(storageContainer.archivedFromPosition),
+          isNotNull(storageContainer.archivedFromLocationPath),
+        ),
+      ),
+    )
+    .orderBy(storageContainer.id)
+
+  return rows.map((row) => {
+    const populatedFields: ArchiveMetadataField[] = []
+    if (row.archivedBy != null) populatedFields.push('archived_by')
+    if (row.archiveReason != null) populatedFields.push('archive_reason')
+    if (row.archivedFromCollectionType != null) populatedFields.push('archived_from_collection_type')
+    if (row.archivedFromCollectionId != null) populatedFields.push('archived_from_collection_id')
+    if (row.archivedFromCollectionName != null) populatedFields.push('archived_from_collection_name')
+    if (row.archivedFromPosition != null) populatedFields.push('archived_from_position')
+    if (row.archivedFromLocationPath != null) populatedFields.push('archived_from_location_path')
+    return { id: row.id, populatedFields }
+  })
+}
+
 /** Build full integrity report (all checks). */
 export async function getIntegrityReport(db: Database): Promise<IntegrityReport> {
   const [
@@ -929,6 +1124,9 @@ export async function getIntegrityReport(db: Database): Promise<IntegrityReport>
     exhaustedContainersWithRemainingQuantity,
     specimensWithPlaceholderCollectionDate,
     specimensWithFutureCollectionDate,
+    archivedContainersWithPlacement,
+    unarchivedContainersWithoutCollection,
+    unarchivedContainersWithArchiveMetadata,
   ] = await Promise.all([
     listEmptyCollections(db),
     listCollectionsWithMissingLocation(db),
@@ -951,6 +1149,9 @@ export async function getIntegrityReport(db: Database): Promise<IntegrityReport>
     listExhaustedContainersWithRemainingQuantity(db),
     listSpecimensWithPlaceholderCollectionDate(db),
     listSpecimensWithFutureCollectionDate(db),
+    listArchivedContainersWithPlacement(db),
+    listUnarchivedContainersWithoutCollection(db),
+    listUnarchivedContainersWithArchiveMetadata(db),
   ])
   return {
     emptyCollections,
@@ -974,5 +1175,8 @@ export async function getIntegrityReport(db: Database): Promise<IntegrityReport>
     exhaustedContainersWithRemainingQuantity,
     specimensWithPlaceholderCollectionDate,
     specimensWithFutureCollectionDate,
+    archivedContainersWithPlacement,
+    unarchivedContainersWithoutCollection,
+    unarchivedContainersWithArchiveMetadata,
   }
 }
