@@ -1,10 +1,9 @@
-import type { SubjectDateFilter } from '@sampledb/contract'
+import type { CustodyStatus, SubjectDateFilter } from '@sampledb/contract'
 import type { specimen, storageContainer } from '../../db/schema'
 import type { ContainerSubtype } from '../container-placement'
 
 /** Where a Container is held, derived from its record (CONTEXT.md, ADR 0015). */
-export const CUSTODY_STATUSES = ['on_site', 'off_site', 'archived'] as const
-export type CustodyStatus = (typeof CUSTODY_STATUSES)[number]
+export { CUSTODY_STATUSES, type CustodyStatus } from '@sampledb/contract'
 
 /** An inclusive date range. A bare `YYYY-MM-DD` upper bound includes that whole day. */
 export interface DateRange {

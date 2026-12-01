@@ -88,6 +88,7 @@ export function useSingleStudyExportWorkflow(options: {
               specimen_type_ids: filters.specimen_type_ids,
               container_types: filters.container_types,
               tag_ids: filters.tag_ids,
+              custody: filters.custody,
               date_from: filters.date_from,
               date_to: filters.date_to,
               created_from: filters.created_from,
@@ -209,7 +210,8 @@ export function useSingleStudyExportWorkflow(options: {
       filters.created_from ||
       filters.created_to ||
       filters.tag_ids?.length ||
-      filters.subject_ids?.length
+      filters.subject_ids?.length ||
+      filters.custody?.length
     )
   }, [filters])
 
@@ -231,6 +233,7 @@ export function useSingleStudyExportWorkflow(options: {
             specimen_type_ids: filters.specimen_type_ids,
             container_types: filters.container_types,
             tag_ids: filters.tag_ids,
+            custody: filters.custody,
             date_from: filters.date_from,
             date_to: filters.date_to,
             created_from: filters.created_from,

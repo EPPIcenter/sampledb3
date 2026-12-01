@@ -42,6 +42,12 @@ export const EXPORT_ENTRY_COLUMNS: ExportColumnDefinition[] = [
   { key: 'last_updated', label: 'Last Updated', kind: 'timestamp' },
   { key: 'created_by', label: 'Created By', kind: 'text' },
   { key: 'updated_by', label: 'Updated By', kind: 'text' },
+  { key: 'custody_status', label: 'Custody Status', kind: 'text' },
+  { key: 'archived_at', label: 'Archived At', kind: 'timestamp' },
+  { key: 'archive_reason', label: 'Archive Reason', kind: 'text' },
+  { key: 'archived_by', label: 'Archived By', kind: 'text' },
+  { key: 'last_collection_name', label: 'Last Collection Name', kind: 'identifier' },
+  { key: 'last_position', label: 'Last Position', kind: 'identifier' },
 ]
 
 /** Specimen, inventory, and other lightweight server CSV exports. */
@@ -60,8 +66,20 @@ COLUMN_KIND_BY_KEY.set('remaining_quantity', 'numeric')
 COLUMN_KIND_BY_KEY.set('location_id', 'identifier')
 COLUMN_KIND_BY_KEY.set('location_name', 'text')
 
-/** Opt-in catalog columns omitted from default exports and table views unless selected. */
-export const OPT_IN_EXPORT_COLUMN_KEYS = new Set<string>(['created_by', 'updated_by'])
+/**
+ * Opt-in catalog columns omitted from default exports and table views unless selected: Record
+ * authorship and the archive columns of an Archived container (ADR 0015).
+ */
+export const OPT_IN_EXPORT_COLUMN_KEYS = new Set<string>([
+  'created_by',
+  'updated_by',
+  'custody_status',
+  'archived_at',
+  'archive_reason',
+  'archived_by',
+  'last_collection_name',
+  'last_position',
+])
 
 export const DEFAULT_EXPORT_COLUMN_KEYS = EXPORT_ENTRY_COLUMNS
   .filter((col) => !OPT_IN_EXPORT_COLUMN_KEYS.has(col.key))

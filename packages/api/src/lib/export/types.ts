@@ -46,6 +46,8 @@ export interface StudyExportSummary {
 
 export interface BarcodeExportSummary {
   total_containers: number
+  /** Matched Containers that are Archived; a barcode export includes them whatever their custody. */
+  archived_count: number
   barcodes_found: string[]
   barcodes_not_found: string[]
 }

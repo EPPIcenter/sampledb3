@@ -14,6 +14,7 @@ import {
   containerTypesFilter,
   selectContainers,
   type ContainerSelection,
+  type CustodyStatus,
   type ContainerSelectionFilters,
   type SubjectSelectionEntry,
 } from '../container-selection'
@@ -124,13 +125,17 @@ async function requireLocationExists(database: Database, locationId: number | un
   }
 }
 
+/** Custody status a Study or subject-list export selects when the request names none (ADR 0011). */
+const DEFAULT_EXPORT_CUSTODY: readonly CustodyStatus[] = ['on_site']
+
 /**
  * Container selection filters for an export request (ADR 0011). Export's
  * `created_from`/`created_to` mean Container created; `specimen_created_from`/`specimen_created_to`
- * mean Specimen created.
+ * mean Specimen created. Omitted `custody` exports on-site Containers only (ADR 0015).
  */
 function exportSelectionFilters(filters: Omit<ExportFilters, 'study'>): ContainerSelectionFilters {
   return {
+    custody: filters.custody ?? DEFAULT_EXPORT_CUSTODY,
     specimenTypeIds: filters.specimen_type_ids,
     collectionDate: { from: filters.date_from, to: filters.date_to },
     specimenCreated: { from: filters.specimen_created_from, to: filters.specimen_created_to },
@@ -586,6 +591,10 @@ async function selectSubjectsForExport(
   }
 }
 
+/**
+ * A micronix barcode list takes no custody filter: Archived containers stay exportable by barcode,
+ * and the summary counts them (ADR 0015).
+ */
 async function selectBarcodesForExport(
   database: Database,
   barcodes: string[],
@@ -604,6 +613,7 @@ async function selectBarcodesForExport(
     containers: selected.containers,
     summary: {
       total_containers: selected.containers.length,
+      archived_count: selected.containers.filter((container) => container.archivedAt != null).length,
       barcodes_found: foundBarcodes,
       barcodes_not_found: barcodesNotFound,
     },
