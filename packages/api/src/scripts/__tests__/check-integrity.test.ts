@@ -1,8 +1,9 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
-import type { Database as SQLiteDatabase } from 'bun:sqlite'
+import { Database as SQLiteDatabase } from 'bun:sqlite'
 import type { Database as DrizzleDatabase } from '../../db/client'
 import { setupTestDatabase, cleanupTestDatabase } from '../../__tests__/helpers/db-setup'
 import { withForeignKeysDisabled } from '../../db/apply-initial-schema'
+import { migrateEmptyDatabaseToVersion } from '../../db/__tests__/fixtures/database-at-version'
 import { createTestUser } from '../../__tests__/helpers/auth-helpers'
 import {
   createTestArchivedContainer,
@@ -224,5 +225,41 @@ describe('checkDatabaseIntegrity', () => {
       staleSnap.id,
     ])
     expect(byKey.get('storage_container.archived_by')?.orphanedIds).toEqual([danglingArchivedBy.id])
+  })
+
+  it('reports non-root Locations with is_external = 1 and ignores root External Locations and valid children', async () => {
+    const storageType = await createTestStorageType(db, { name: 'ExtCI', description: '' })
+    const onSiteRoot = await createTestLocation(db, {
+      name: 'Freezer CI',
+      storageTypeId: String(storageType.id),
+      isExternal: false,
+    })
+    const externalRoot = await createTestLocation(db, {
+      name: 'Shipped CI',
+      storageTypeId: String(storageType.id),
+      isExternal: true,
+    })
+    await createTestLocation(db, { name: 'Valid Child OnSite', parentId: onSiteRoot.id, isExternal: false })
+    await createTestLocation(db, { name: 'Valid Child External', parentId: externalRoot.id, isExternal: false })
+
+    const badChild1 = await createTestLocation(db, { name: 'Bad Child 1', parentId: onSiteRoot.id, isExternal: true })
+    const badChild2 = await createTestLocation(db, { name: 'Bad Child 2', parentId: externalRoot.id, isExternal: true })
+
+    const report = checkDatabaseIntegrity(sqlite)
+    const byKey = new Map(report.issues.map((i) => [`${i.table}.${i.column}`, i]))
+    expect(byKey.get('location.non_root_is_external')?.orphanedIds).toEqual([badChild1.id, badChild2.id])
+    expect(byKey.get('location.non_root_is_external')?.orphanedCount).toBe(2)
+  })
+
+  it('gracefully skips the is_external check on a pre-v19 database', () => {
+    const v18 = new SQLiteDatabase(':memory:')
+    try {
+      migrateEmptyDatabaseToVersion(v18, 18)
+      const report = checkDatabaseIntegrity(v18)
+      expect(report.totalIssues).toBe(0)
+      expect(report.issues).toEqual([])
+    } finally {
+      v18.close()
+    }
   })
 })

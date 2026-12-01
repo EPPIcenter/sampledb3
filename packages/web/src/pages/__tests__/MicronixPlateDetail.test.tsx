@@ -479,4 +479,60 @@ describe('MicronixPlateDetail', () => {
       expect(collectionsApi.deletePreflight).toHaveBeenCalledWith({ collectionType: 'micronix_plate', id: 1 })
     })
   })
+
+  describe('Off-site badge (#202)', () => {
+    it('shows Off-site when the plate sits under an External Location', async () => {
+      vi.mocked(collectionsApi.getMicronixPlate).mockResolvedValue({
+        plate: {
+          ...mockPlate,
+          locationPath: 'Shipped → Collaborator X',
+          location: {
+            id: 11,
+            name: 'Collaborator X',
+            parentId: 10,
+            path: 'Shipped → Collaborator X',
+            storageTypeId: null,
+            canContainCollections: true,
+            effectiveIsExternal: true,
+            created: '',
+            lastUpdated: '',
+          },
+        },
+        wells: mockWells,
+        unplaced: [],
+      })
+
+      await render(<MicronixPlateDetail />)
+
+      expect(await screen.findByRole('heading', { name: 'Micronix Plate PLATE1' })).toBeInTheDocument()
+      expect(screen.getByText('Off-site')).toBeInTheDocument()
+    })
+
+    it('omits Off-site when the plate sits at an on-site Location', async () => {
+      vi.mocked(collectionsApi.getMicronixPlate).mockResolvedValue({
+        plate: {
+          ...mockPlate,
+          locationPath: 'Freezer 1 → Shelf 1',
+          location: {
+            id: 2,
+            name: 'Shelf 1',
+            parentId: 1,
+            path: 'Freezer 1 → Shelf 1',
+            storageTypeId: null,
+            canContainCollections: true,
+            effectiveIsExternal: false,
+            created: '',
+            lastUpdated: '',
+          },
+        },
+        wells: mockWells,
+        unplaced: [],
+      })
+
+      await render(<MicronixPlateDetail />)
+
+      expect(await screen.findByRole('heading', { name: 'Micronix Plate PLATE1' })).toBeInTheDocument()
+      expect(screen.queryByText('Off-site')).not.toBeInTheDocument()
+    })
+  })
 })

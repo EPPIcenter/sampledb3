@@ -334,8 +334,32 @@ const CUSTODY_INVARIANT_CHECKS: readonly InvariantCheckDefinition[] = [
   },
 ]
 
-const CUSTODY_EXPORT_QUERIES = new Map(
-  CUSTODY_INVARIANT_CHECKS.map((def) => [`${def.table}.${def.column}`, def.exportQuery]),
+const LOCATION_INVARIANT_CHECKS: readonly InvariantCheckDefinition[] = [
+  // Only root Locations (parent_id IS NULL) may carry is_external = 1 (#185)
+  {
+    table: 'location',
+    column: 'non_root_is_external',
+    referencedTable: 'location',
+    referencedColumn: 'parent_id',
+    description: 'Non-root locations with is_external = 1 (only root locations may be External Locations)',
+    countQuery: `
+      SELECT COUNT(*) as count, GROUP_CONCAT(id) as ids
+      FROM location
+      WHERE parent_id IS NOT NULL
+        AND is_external = 1
+    `,
+    exportQuery: `
+      SELECT *
+      FROM location
+      WHERE parent_id IS NOT NULL
+        AND is_external = 1
+      LIMIT 10000
+    `,
+  },
+]
+
+const CUSTOM_EXPORT_QUERIES = new Map(
+  [...CUSTODY_INVARIANT_CHECKS, ...LOCATION_INVARIANT_CHECKS].map((def) => [`${def.table}.${def.column}`, def.exportQuery]),
 )
 
 /**
@@ -552,6 +576,11 @@ export function checkDatabaseIntegrity(sqlite: any): IntegrityReport {
   const custodyIssues = CUSTODY_INVARIANT_CHECKS.map((def) => checkInvariant(sqlite, def))
   issues.push(...custodyIssues.filter((issue): issue is IntegrityIssue => issue !== null))
 
+  // External Location root-only invariant checks (#185)
+  console.log('Checking External Location invariants...')
+  const externalLocationIssues = LOCATION_INVARIANT_CHECKS.map((def) => checkInvariant(sqlite, def))
+  issues.push(...externalLocationIssues.filter((issue): issue is IntegrityIssue => issue !== null))
+
   // Calculate summary
   const totalOrphanedRecords = issues.reduce((sum, issue) => sum + issue.orphanedCount, 0)
   const summary: { [table: string]: { issues: number; orphanedRecords: number } } = {}
@@ -587,7 +616,7 @@ function exportToCSV(report: IntegrityReport, sqlite: any) {
   }
 
   for (const issue of report.issues) {
-    const customExportQuery = CUSTODY_EXPORT_QUERIES.get(`${issue.table}.${issue.column}`)
+    const customExportQuery = CUSTOM_EXPORT_QUERIES.get(`${issue.table}.${issue.column}`)
     const orphanedRecords = customExportQuery
       ? (sqlite.prepare(customExportQuery).all() as Array<Record<string, any>>)
       : getOrphanedIds(

@@ -29,6 +29,7 @@ function emptyIntegrityReport() {
     archivedContainersWithPlacement: [],
     unarchivedContainersWithoutCollection: [],
     unarchivedContainersWithArchiveMetadata: [],
+    nonRootExternalLocations: [],
   }
 }
 
@@ -136,6 +137,20 @@ describe('AdminDataIntegrityOverview', () => {
     await render(<AdminDataIntegrityOverview />)
     await waitFor(() => {
       expect(screen.getByRole('link', { name: /integrity report/i })).toHaveTextContent('4')
+    })
+  })
+
+  it('counts non-root External Locations as integrity issues', async () => {
+    vi.mocked(adminApi.getIntegrityReport).mockResolvedValue({
+      ...emptyIntegrityReport(),
+      nonRootExternalLocations: [
+        { id: 14, name: 'Bad Shelf', parentId: 1, path: 'Freezer 1 → Bad Shelf' },
+        { id: 15, name: 'Bad Lab', parentId: 2, path: 'Shipped → Bad Lab' },
+      ],
+    })
+    await render(<AdminDataIntegrityOverview />)
+    await waitFor(() => {
+      expect(screen.getByRole('link', { name: /integrity report/i })).toHaveTextContent('2')
     })
   })
 

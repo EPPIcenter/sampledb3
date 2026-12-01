@@ -51,7 +51,8 @@ export default function AdminDataIntegrityOverview() {
     report.specimensWithFutureCollectionDate.length +
     report.archivedContainersWithPlacement.length +
     report.unarchivedContainersWithoutCollection.length +
-    report.unarchivedContainersWithArchiveMetadata.length
+    report.unarchivedContainersWithArchiveMetadata.length +
+    report.nonRootExternalLocations.length
     // containersWithNoGridPosition is informational and is not an integrity issue count
 
   return (
@@ -83,7 +84,7 @@ export default function AdminDataIntegrityOverview() {
           </h2>
           <p className="text-2xl font-bold text-[rgb(var(--app-accent))] mb-2">{integrityIssueCount}</p>
           <p className="text-sm text-[rgb(var(--app-text-muted))]">
-            Orphans, broken references, duplicate tube barcodes, duplicate Specimens, case-variant names, legacy dates and quantities, invalid Grid positions, Container custody invariants.
+            Orphans, broken references, duplicate tube barcodes, duplicate Specimens, case-variant names, legacy dates and quantities, invalid Grid positions, Container custody invariants, External Locations.
           </p>
         </Link>
       </div>

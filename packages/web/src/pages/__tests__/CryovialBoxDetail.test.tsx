@@ -308,4 +308,60 @@ describe('CryovialBoxDetail', () => {
       expect(collectionsApi.deletePreflight).toHaveBeenCalledWith({ collectionType: 'cryovial_box', id: 1 })
     })
   })
+
+  describe('Off-site badge (#202)', () => {
+    it('shows Off-site when the cryovial box sits under an External Location', async () => {
+      vi.mocked(collectionsApi.getCryovialBox).mockResolvedValue({
+        box: {
+          ...mockBox,
+          locationPath: 'Shipped → Collaborator X',
+          location: {
+            id: 11,
+            name: 'Collaborator X',
+            parentId: 10,
+            path: 'Shipped → Collaborator X',
+            storageTypeId: null,
+            canContainCollections: true,
+            effectiveIsExternal: true,
+            created: '',
+            lastUpdated: '',
+          },
+        },
+        positions: mockPositions,
+        unplaced: [],
+      })
+
+      await render(<CryovialBoxDetail />)
+
+      expect(await screen.findByRole('heading', { name: 'Cryovial Box CRYO1' })).toBeInTheDocument()
+      expect(screen.getByText('Off-site')).toBeInTheDocument()
+    })
+
+    it('omits Off-site when the cryovial box sits at an on-site Location', async () => {
+      vi.mocked(collectionsApi.getCryovialBox).mockResolvedValue({
+        box: {
+          ...mockBox,
+          locationPath: 'Freezer 1 → Shelf 1',
+          location: {
+            id: 2,
+            name: 'Shelf 1',
+            parentId: 1,
+            path: 'Freezer 1 → Shelf 1',
+            storageTypeId: null,
+            canContainCollections: true,
+            effectiveIsExternal: false,
+            created: '',
+            lastUpdated: '',
+          },
+        },
+        positions: mockPositions,
+        unplaced: [],
+      })
+
+      await render(<CryovialBoxDetail />)
+
+      expect(await screen.findByRole('heading', { name: 'Cryovial Box CRYO1' })).toBeInTheDocument()
+      expect(screen.queryByText('Off-site')).not.toBeInTheDocument()
+    })
+  })
 })

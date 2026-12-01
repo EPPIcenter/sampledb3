@@ -811,6 +811,43 @@ export default function AdminDataIntegrityReport() {
       </IntegritySection>
 
       <IntegritySection
+        title="Non-root External Locations"
+        count={report.nonRootExternalLocations.length}
+        description="Non-root Locations (with a parent) that have is_external set directly. Only root Locations may be marked as External Locations; descendants inherit the setting from their root."
+      >
+        <div className="overflow-x-auto">
+          <table className="admin-table min-w-full">
+            <thead>
+              <tr>
+                <th className="px-4 py-3 text-left text-xs font-medium text-app-text-muted uppercase tracking-wider">Location ID</th>
+                <th className="px-4 py-3 text-left text-xs font-medium text-app-text-muted uppercase tracking-wider">Name</th>
+                <th className="px-4 py-3 text-left text-xs font-medium text-app-text-muted uppercase tracking-wider">Parent ID</th>
+                <th className="px-4 py-3 text-left text-xs font-medium text-app-text-muted uppercase tracking-wider">Path</th>
+              </tr>
+            </thead>
+            <tbody className="bg-app-card divide-y divide-app-border">
+              {report.nonRootExternalLocations.map((loc) => (
+                <tr key={loc.id} className="hover:bg-app-surface">
+                  <td className="px-4 py-3 text-sm">
+                    <Link to={`/locations/${loc.id}`} className="text-[rgb(var(--app-accent))] hover:underline">
+                      {loc.id}
+                    </Link>
+                  </td>
+                  <td className="px-4 py-3 text-sm font-medium">{loc.name}</td>
+                  <td className="px-4 py-3 text-sm">
+                    <Link to={`/locations/${loc.parentId}`} className="text-[rgb(var(--app-accent))] hover:underline">
+                      {loc.parentId}
+                    </Link>
+                  </td>
+                  <td className="px-4 py-3 text-sm">{loc.path ?? '—'}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </IntegritySection>
+
+      <IntegritySection
         title="Containers with no grid position"
         count={report.containersWithNoGridPosition.length}
         description="Tubes or wells in a collection with no well or slot assigned. Legacy rows are allowed; they do not occupy a grid position. Assign a position via edit or scan move when you know the well."

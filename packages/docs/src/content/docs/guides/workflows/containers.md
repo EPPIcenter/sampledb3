@@ -57,6 +57,7 @@ Shows type, barcode or sublabel, grid position or sheet, collection, location, a
 SampleDB separates **Container quantity status** from **Custody status**:
 
 - **In Use** and **Exhausted** reflect remaining quantity while a container is in storage (`> 0` is **In Use**; `0` is **Exhausted**). An exhausted container is still physically in its collection.
+- **Off-site** means the container is stored in a collection under an [External Location](/docs/guides/workflows/locations/#external--off-site-locations), such as a plate shipped intact to a collaborator. An **Off-site** badge appears beside the heading on the container detail page and on its collection detail page alongside the container's quantity status.
 - **Archived** means the physical container is no longer in tracked storage (consumed, discarded, shipped loose, lost, or damaged). Its record, barcode or sublabel, specimen, derivations, qPCR links, tags, and notes are kept, and its status pill shows **Archived** rather than **In Use** or **Exhausted** even if remaining quantity is still above zero.
 - **Unplaced** is different from archived: an **Unplaced container** still belongs to a plate or cryovial box, just without a valid grid position.
 - An **Archived** status comes from archiving, not from a user-defined `Archived` tag.
@@ -65,7 +66,7 @@ The footer shows who created and last updated the container (`Created <date> by 
 
 ## Archiving containers
 
-When a tube, well, or paper spot leaves tracked storage, archive it instead of leaving it on its plate, box, or sheet. Archiving detaches the container from its collection and grid position, freeing the cell or sheet slot, and removes it from plate/box grids, **Unplaced** lists, expected [Validate Plate Scan](/docs/guides/features/plate-scan-validation/) tubes, location contents, control inventory counts, and default on-site [Statistics](/docs/guides/advanced/statistics/) and study exports.
+When a tube, well, or paper spot leaves tracked storage, archive it instead of leaving it on its plate, box, or sheet. (If a whole plate, box, or bag leaves the lab with its grid layout still tracked, move the collection to an [External Location](/docs/guides/workflows/locations/#external--off-site-locations) instead of archiving its containers as **Shipped**.) Archiving detaches the container from its collection and grid position, freeing the cell or sheet slot, and removes it from plate/box grids, **Unplaced** lists, expected [Validate Plate Scan](/docs/guides/features/plate-scan-validation/) tubes, location contents, control inventory counts, and default on-site [Statistics](/docs/guides/advanced/statistics/) and study exports.
 
 Archived containers stay searchable in global search (with an **Archived** badge and last placement), remain reachable by barcode or ID on their detail page, keep all derivation and qPCR links (you can still create derivations from an archived parent container), and are always included in [Micronix Barcode Export](/docs/guides/advanced/barcode-export/). A [Scan move](/docs/guides/bulk-operations/container-movement/) refuses archived containers; use **Return to storage** first.
 
@@ -129,7 +130,7 @@ Micronix barcodes must be unique across the system. Paper uses **sheet name** an
 
 Open **Browse Data → Collections**. Tabs: **All**, **Micronix Plates**, **Cryovial Boxes**, **Boxes**, **Bags**. See [Browsing collections](/docs/guides/features/browse-collections/).
 
-Micronix plate and cryovial box pages include a grid of occupied and empty cells. The grid always shows the whole plate (A–H, 1–12) or box (A–J, 1–10). Tubes that belong to the plate or box but have no position, or a stored position that is not a cell of the grid, appear below the grid in an **Unplaced** section, labelled with the stored value. Box and bag pages list sheets. Every collection detail page (plate, cryovial box, box, bag, and sheet) shows who created and last updated it in the header. Every collection type has a **Table** view and **Export CSV**, which downloads the rows currently shown; on plates and boxes this includes unplaced tubes after the grid rows.
+Micronix plate and cryovial box pages include a grid of occupied and empty cells. The grid always shows the whole plate (A–H, 1–12) or box (A–J, 1–10). Tubes that belong to the plate or box but have no position, or a stored position that is not a cell of the grid, appear below the grid in an **Unplaced** section, labelled with the stored value. Box and bag pages list sheets. Every collection detail page (plate, cryovial box, box, bag, and sheet) shows who created and last updated it in the header, and displays an **Off-site** badge when the collection is stored under an [External Location](/docs/guides/workflows/locations/#external--off-site-locations). Every collection type has a **Table** view and **Export CSV**, which downloads the rows currently shown; on plates and boxes this includes unplaced tubes after the grid rows.
 
 ## Delete a collection
 

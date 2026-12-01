@@ -137,4 +137,58 @@ describe('SheetDetail', () => {
     expect(screen.queryByRole('button', { name: /archive/i })).not.toBeInTheDocument()
     expect(screen.queryByRole('checkbox')).not.toBeInTheDocument()
   })
+
+  describe('Off-site badge (#202)', () => {
+    it('shows Off-site when the sheet sits under an External Location', async () => {
+      vi.mocked(collectionsApi.getSheet).mockResolvedValue({
+        ...sheetResponse,
+        sheet: {
+          ...sheetResponse.sheet,
+          locationPath: 'Shipped → Collaborator X',
+          location: {
+            id: 11,
+            name: 'Collaborator X',
+            parentId: 10,
+            path: 'Shipped → Collaborator X',
+            storageTypeId: null,
+            canContainCollections: true,
+            effectiveIsExternal: true,
+            created: '',
+            lastUpdated: '',
+          },
+        },
+      } as never)
+
+      await render(<SheetDetail />)
+
+      expect(await screen.findByRole('heading', { name: 'Sheet: Sheet 9' })).toBeInTheDocument()
+      expect(screen.getByText('Off-site')).toBeInTheDocument()
+    })
+
+    it('omits Off-site when the sheet sits at an on-site Location', async () => {
+      vi.mocked(collectionsApi.getSheet).mockResolvedValue({
+        ...sheetResponse,
+        sheet: {
+          ...sheetResponse.sheet,
+          locationPath: 'Freezer A',
+          location: {
+            id: 1,
+            name: 'Freezer A',
+            parentId: null,
+            path: 'Freezer A',
+            storageTypeId: '1',
+            canContainCollections: true,
+            effectiveIsExternal: false,
+            created: '',
+            lastUpdated: '',
+          },
+        },
+      } as never)
+
+      await render(<SheetDetail />)
+
+      expect(await screen.findByRole('heading', { name: 'Sheet: Sheet 9' })).toBeInTheDocument()
+      expect(screen.queryByText('Off-site')).not.toBeInTheDocument()
+    })
+  })
 })

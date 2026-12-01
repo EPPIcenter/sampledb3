@@ -29,6 +29,7 @@ function emptyIntegrityReport() {
     archivedContainersWithPlacement: [],
     unarchivedContainersWithoutCollection: [],
     unarchivedContainersWithArchiveMetadata: [],
+    nonRootExternalLocations: [],
   }
 }
 

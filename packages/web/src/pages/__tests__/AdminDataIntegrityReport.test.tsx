@@ -29,6 +29,7 @@ function emptyIntegrityReport() {
     archivedContainersWithPlacement: [],
     unarchivedContainersWithoutCollection: [],
     unarchivedContainersWithArchiveMetadata: [],
+    nonRootExternalLocations: [],
   }
 }
 
@@ -240,6 +241,21 @@ describe('AdminDataIntegrityReport', () => {
     expect(await screen.findByText('Non-archived Containers with stale archive metadata')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: '301' })).toHaveAttribute('href', '/containers/301')
     expect(screen.getByText('archived_by, archive_reason, archived_from_position')).toBeInTheDocument()
+  })
+
+  it('shows non-root External Locations with links to the Location and its parent', async () => {
+    vi.mocked(adminApi.getIntegrityReport).mockResolvedValue({
+      ...emptyIntegrityReport(),
+      nonRootExternalLocations: [
+        { id: 401, name: 'Bad Shelf', parentId: 10, path: 'Freezer 1 → Bad Shelf' },
+      ],
+    })
+    await render(<AdminDataIntegrityReport />)
+    expect(await screen.findByText('Non-root External Locations')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: '401' })).toHaveAttribute('href', '/locations/401')
+    expect(screen.getByText('Bad Shelf')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: '10' })).toHaveAttribute('href', '/locations/10')
+    expect(screen.getByText('Freezer 1 → Bad Shelf')).toBeInTheDocument()
   })
 
   it('shows retry when report load fails', async () => {

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom'
 import EntityBreadcrumbs from '../components/EntityBreadcrumbs'
+import OffSiteBadge from '../components/OffSiteBadge'
 import RecordAuthorship from '../components/RecordAuthorship'
 import RecordHistoryPanel from '../components/RecordHistoryPanel'
 import CollectionGrid from '../components/CollectionGrid'
@@ -206,9 +207,12 @@ export default function MicronixPlateDetail() {
         <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
           <div>
         <EntityBreadcrumbs items={breadcrumbItems} />
-        <h1 className="text-3xl font-bold">
-          Micronix Plate {plate.name}
-        </h1>
+        <div className="flex flex-wrap items-center gap-2">
+          <h1 className="text-3xl font-bold">
+            Micronix Plate {plate.name}
+          </h1>
+          <OffSiteBadge offSite={plate.location?.effectiveIsExternal} />
+        </div>
           </div>
           <div className="flex flex-wrap items-center gap-2 sm:justify-end">
             <CollectionBulkArchiveActions

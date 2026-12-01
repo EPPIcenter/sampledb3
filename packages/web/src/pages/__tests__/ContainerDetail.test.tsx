@@ -338,4 +338,63 @@ describe('ContainerDetail', () => {
     expect(notRecorded.length).toBeGreaterThanOrEqual(2)
     expect(notRecorded[0]).toHaveAttribute('title', 'Created before SampleDB recorded creators')
   })
+
+  describe('Off-site badge (#202)', () => {
+    it('shows an Off-site badge when stored under an External Location', async () => {
+      vi.mocked(api.get).mockResolvedValue({
+        container: {
+          id: 1,
+          containerType: 'micronix_tube',
+          barcode: 'MT001',
+          remainingQuantity: 1,
+          collection: { type: 'micronix_plate', id: 1, name: 'Plate1', position: 'A01' },
+          location: { id: 11, name: 'Collaborator X', path: 'Shipped → Collaborator X', effectiveIsExternal: true },
+          locationPath: 'Shipped → Collaborator X',
+        },
+      })
+
+      await render(<ContainerDetail />)
+
+      expect(await screen.findByRole('heading', { name: 'micronix tube' })).toBeInTheDocument()
+      expect(screen.getByText('Off-site')).toBeInTheDocument()
+    })
+
+    it('omits the Off-site badge for an on-site Location', async () => {
+      vi.mocked(api.get).mockResolvedValue({
+        container: {
+          id: 1,
+          containerType: 'micronix_tube',
+          barcode: 'MT001',
+          remainingQuantity: 1,
+          collection: { type: 'micronix_plate', id: 1, name: 'Plate1', position: 'A01' },
+          location: { id: 2, name: 'Shelf 1', path: 'Freezer 1 → Shelf 1', effectiveIsExternal: false },
+          locationPath: 'Freezer 1 → Shelf 1',
+        },
+      })
+
+      await render(<ContainerDetail />)
+
+      expect(await screen.findByRole('heading', { name: 'micronix tube' })).toBeInTheDocument()
+      expect(screen.queryByText('Off-site')).not.toBeInTheDocument()
+    })
+
+    it('omits the Off-site badge for an Archived container', async () => {
+      vi.mocked(api.get).mockResolvedValue({
+        container: {
+          id: 1,
+          containerType: 'micronix_tube',
+          barcode: 'MT001',
+          remainingQuantity: 1,
+          archivedAt: '2026-11-30 12:00:00',
+          archiveReason: 'shipped',
+          location: { id: 11, name: 'Collaborator X', path: 'Shipped → Collaborator X', effectiveIsExternal: true },
+        },
+      })
+
+      await render(<ContainerDetail />)
+
+      expect(await screen.findByText('Archived', { selector: '.app-pill--solid' })).toBeInTheDocument()
+      expect(screen.queryByText('Off-site')).not.toBeInTheDocument()
+    })
+  })
 })

@@ -270,6 +270,7 @@ describe('Data audit API', () => {
         archivedContainersWithPlacement: unknown[]
         unarchivedContainersWithoutCollection: unknown[]
         unarchivedContainersWithArchiveMetadata: unknown[]
+        nonRootExternalLocations: unknown[]
       }
       expect(Array.isArray(data.emptyCollections)).toBe(true)
       expect(Array.isArray(data.collectionsWithMissingLocation)).toBe(true)
@@ -295,6 +296,7 @@ describe('Data audit API', () => {
       expect(data.archivedContainersWithPlacement).toEqual([])
       expect(data.unarchivedContainersWithoutCollection).toEqual([])
       expect(data.unarchivedContainersWithArchiveMetadata).toEqual([])
+      expect(data.nonRootExternalLocations).toEqual([])
     })
 
     it('flags specimens whose collection date is not YYYY-MM-DD', async () => {
@@ -785,6 +787,42 @@ describe('Data audit API', () => {
           ],
         },
         { id: withSingleField.id, populatedFields: ['archived_from_location_path'] },
+      ])
+    })
+
+    it('flags non-root Locations with is_external = 1, and skips root External Locations and normal child Locations', async () => {
+      const storageType = await createTestStorageType(ctx.db, { name: 'ExtCheckType', description: '' })
+      const onSiteRoot = await createTestLocation(ctx.db, {
+        name: 'Freezer 1',
+        storageTypeId: String(storageType.id),
+        isExternal: false,
+      })
+      const externalRoot = await createTestLocation(ctx.db, {
+        name: 'Shipped',
+        storageTypeId: String(storageType.id),
+        isExternal: true,
+      })
+      // Valid children (is_external = 0)
+      await createTestLocation(ctx.db, { name: 'Shelf 1', parentId: onSiteRoot.id, isExternal: false })
+      await createTestLocation(ctx.db, { name: 'Collaborator A', parentId: externalRoot.id, isExternal: false })
+
+      // Invalid non-root Locations with is_external = 1 (under on-site root and under external root)
+      const badUnderOnSite = await createTestLocation(ctx.db, {
+        name: 'Bad Shelf',
+        parentId: onSiteRoot.id,
+        path: 'Freezer 1 → Bad Shelf',
+        isExternal: true,
+      })
+      const badUnderExternal = await createTestLocation(ctx.db, {
+        name: 'Bad Collaborator',
+        parentId: externalRoot.id,
+        path: 'Shipped → Bad Collaborator',
+        isExternal: true,
+      })
+
+      expect(await report('nonRootExternalLocations')).toEqual([
+        { id: badUnderOnSite.id, name: 'Bad Shelf', parentId: onSiteRoot.id, path: 'Freezer 1 → Bad Shelf' },
+        { id: badUnderExternal.id, name: 'Bad Collaborator', parentId: externalRoot.id, path: 'Shipped → Bad Collaborator' },
       ])
     })
 

@@ -502,6 +502,14 @@ export interface UnarchivedContainerWithArchiveMetadataItem {
   populatedFields: ArchiveMetadataField[]
 }
 
+/** Non-root Locations (`parent_id` set) with `is_external = 1`. Only root Locations may be External Locations (#185). */
+export interface NonRootExternalLocationItem {
+  id: number
+  name: string
+  parentId: number
+  path?: string
+}
+
 export interface IntegrityReport {
   emptyCollections: EmptyCollectionItem[]
   collectionsWithMissingLocation: CollectionWithMissingLocationItem[]
@@ -527,6 +535,7 @@ export interface IntegrityReport {
   archivedContainersWithPlacement: ArchivedContainerWithPlacementItem[]
   unarchivedContainersWithoutCollection: UnarchivedContainerWithoutCollectionItem[]
   unarchivedContainersWithArchiveMetadata: UnarchivedContainerWithArchiveMetadataItem[]
+  nonRootExternalLocations: NonRootExternalLocationItem[]
 }
 
 /** Collections (plates, boxes, bags) whose locationId does not exist in location. */
@@ -1100,6 +1109,30 @@ export async function listUnarchivedContainersWithArchiveMetadata(
   })
 }
 
+/**
+ * Non-root Locations (`parent_id IS NOT NULL`) with `is_external = 1` (#185).
+ * Only root Locations may carry the External Location flag; descendants inherit it from their root.
+ */
+export async function listNonRootExternalLocations(db: Database): Promise<NonRootExternalLocationItem[]> {
+  const rows = await db
+    .select({
+      id: location.id,
+      name: location.name,
+      parentId: location.parentId,
+      path: location.path,
+    })
+    .from(location)
+    .where(and(isNotNull(location.parentId), eq(location.isExternal, true)))
+    .orderBy(location.id)
+
+  return rows.map((row) => ({
+    id: row.id,
+    name: row.name,
+    parentId: row.parentId!,
+    ...(row.path != null ? { path: row.path } : {}),
+  }))
+}
+
 /** Build full integrity report (all checks). */
 export async function getIntegrityReport(db: Database): Promise<IntegrityReport> {
   const [
@@ -1127,6 +1160,7 @@ export async function getIntegrityReport(db: Database): Promise<IntegrityReport>
     archivedContainersWithPlacement,
     unarchivedContainersWithoutCollection,
     unarchivedContainersWithArchiveMetadata,
+    nonRootExternalLocations,
   ] = await Promise.all([
     listEmptyCollections(db),
     listCollectionsWithMissingLocation(db),
@@ -1152,6 +1186,7 @@ export async function getIntegrityReport(db: Database): Promise<IntegrityReport>
     listArchivedContainersWithPlacement(db),
     listUnarchivedContainersWithoutCollection(db),
     listUnarchivedContainersWithArchiveMetadata(db),
+    listNonRootExternalLocations(db),
   ])
   return {
     emptyCollections,
@@ -1178,5 +1213,6 @@ export async function getIntegrityReport(db: Database): Promise<IntegrityReport>
     archivedContainersWithPlacement,
     unarchivedContainersWithoutCollection,
     unarchivedContainersWithArchiveMetadata,
+    nonRootExternalLocations,
   }
 }

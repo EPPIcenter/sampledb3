@@ -168,4 +168,73 @@ describe('BoxDetail and BagDetail collection delete by role', () => {
     expect(await screen.findByText('This removes:')).toBeInTheDocument()
     expect(collectionsApi.deletePreflight).toHaveBeenCalledWith({ collectionType: 'bag', id: 1 })
   })
+
+  describe('Off-site badge (#202)', () => {
+    const externalLocation = {
+      id: 11,
+      name: 'Collaborator X',
+      parentId: 10,
+      path: 'Shipped → Collaborator X',
+      storageTypeId: null,
+      canContainCollections: true,
+      effectiveIsExternal: true,
+      created: '',
+      lastUpdated: '',
+    }
+    const onSiteLocation = {
+      id: 2,
+      name: 'Shelf 1',
+      parentId: 1,
+      path: 'Freezer 1 → Shelf 1',
+      storageTypeId: null,
+      canContainCollections: true,
+      effectiveIsExternal: false,
+      created: '',
+      lastUpdated: '',
+    }
+
+    it('shows Off-site on BoxDetail when stored under an External Location', async () => {
+      signInAs('member')
+      vi.mocked(collectionsApi.getBox).mockResolvedValue({
+        box: { ...baseBox, location: externalLocation, locationPath: externalLocation.path },
+        contents: { sheets: [] },
+      })
+      await render(<BoxDetail />)
+      expect(await screen.findByRole('heading', { name: 'Box BOX-EMPTY' })).toBeInTheDocument()
+      expect(screen.getByText('Off-site')).toBeInTheDocument()
+    })
+
+    it('omits Off-site on BoxDetail when stored at an on-site Location', async () => {
+      signInAs('member')
+      vi.mocked(collectionsApi.getBox).mockResolvedValue({
+        box: { ...baseBox, name: 'BOX-ONSITE', location: onSiteLocation, locationPath: onSiteLocation.path },
+        contents: { sheets: [] },
+      })
+      await render(<BoxDetail />)
+      expect(await screen.findByRole('heading', { name: 'Box BOX-ONSITE' })).toBeInTheDocument()
+      expect(screen.queryByText('Off-site')).not.toBeInTheDocument()
+    })
+
+    it('shows Off-site on BagDetail when stored under an External Location', async () => {
+      signInAs('member')
+      vi.mocked(collectionsApi.getBag).mockResolvedValue({
+        bag: { ...baseBag, location: externalLocation, locationPath: externalLocation.path },
+        contents: { sheets: [] },
+      })
+      await render(<BagDetail />)
+      expect(await screen.findByRole('heading', { name: 'Bag BAG-EMPTY' })).toBeInTheDocument()
+      expect(screen.getByText('Off-site')).toBeInTheDocument()
+    })
+
+    it('omits Off-site on BagDetail when stored at an on-site Location', async () => {
+      signInAs('member')
+      vi.mocked(collectionsApi.getBag).mockResolvedValue({
+        bag: { ...baseBag, name: 'BAG-ONSITE', location: onSiteLocation, locationPath: onSiteLocation.path },
+        contents: { sheets: [] },
+      })
+      await render(<BagDetail />)
+      expect(await screen.findByRole('heading', { name: 'Bag BAG-ONSITE' })).toBeInTheDocument()
+      expect(screen.queryByText('Off-site')).not.toBeInTheDocument()
+    })
+  })
 })

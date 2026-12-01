@@ -5,7 +5,7 @@ description: Export container data from a CSV of micronix barcodes
 
 Open **Operations → Export → Micronix Barcode Export**. The page heading is **Micronix Barcode Export**. Command palette: **Open Barcode Export**.
 
-This is a barcode list, not a subject list. For subjects across studies, see [Multi-study export](/docs/guides/bulk-operations/export/). **Micronix Barcode Export** always includes **Archived containers**—there is no custody filter on this page, so every matching barcode is exported whether the tube is on site or archived.
+This is a barcode list, not a subject list. For subjects across studies, see [Multi-study export](/docs/guides/bulk-operations/export/). **Micronix Barcode Export** always includes on-site, off-site, and **Archived containers**—there is no custody filter on this page, so every matching barcode is exported regardless of custody status.
 
 ## Upload
 

@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { useParams, Link, useNavigate } from 'react-router-dom'
 import EntityBreadcrumbs from '../components/EntityBreadcrumbs'
+import OffSiteBadge from '../components/OffSiteBadge'
 import RecordAuthorship from '../components/RecordAuthorship'
 import RecordHistoryPanel from '../components/RecordHistoryPanel'
 import CollectionTableWithExport from '../components/CollectionTableWithExport'
@@ -134,9 +135,12 @@ export default function BagDetail() {
         <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
           <div>
         <EntityBreadcrumbs items={breadcrumbItems} />
-        <h1 className="text-2xl font-bold">
-          Bag {bag.name}
-        </h1>
+        <div className="flex flex-wrap items-center gap-2">
+          <h1 className="text-2xl font-bold">
+            Bag {bag.name}
+          </h1>
+          <OffSiteBadge offSite={bag.location?.effectiveIsExternal} />
+        </div>
           </div>
           <CollectionDeleteButton
             isEmpty={sheets.length === 0}

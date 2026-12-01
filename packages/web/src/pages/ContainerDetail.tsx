@@ -16,6 +16,7 @@ import ContainerDerivationModal from '../components/ContainerDerivationModal'
 import ContainerEditModal from '../components/ContainerEditModal'
 import ContainerRestoreModal from '../components/ContainerRestoreModal'
 import DerivationChainView from '../components/DerivationChainView'
+import OffSiteBadge from '../components/OffSiteBadge'
 import RecordAuthorship from '../components/RecordAuthorship'
 import RecordHistoryPanel from '../components/RecordHistoryPanel'
 import { useUser } from '../contexts/UserContext'
@@ -194,7 +195,10 @@ export default function ContainerDetail() {
             <div className="flex items-center gap-3">
               <div className="text-2xl" style={{ color: 'rgb(var(--app-text-muted))' }}>{containerTypeIcon}</div>
               <div>
-                <h1 className="text-2xl font-bold">{containerTypeName}</h1>
+                <div className="flex flex-wrap items-center gap-2">
+                  <h1 className="text-2xl font-bold">{containerTypeName}</h1>
+                  {!isArchived && <OffSiteBadge offSite={effectiveLocation?.effectiveIsExternal} />}
+                </div>
                 {(showIdentifierLine || hasContainerDisplayIdentifier(container)) && (
                   <div className="mt-1">
                     <span

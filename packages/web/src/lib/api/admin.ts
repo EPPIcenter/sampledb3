@@ -176,6 +176,13 @@ export interface UnarchivedContainerWithArchiveMetadataItem {
   populatedFields: ArchiveMetadataField[]
 }
 
+export interface NonRootExternalLocationItem {
+  id: number
+  name: string
+  parentId: number
+  path?: string
+}
+
 export interface IntegrityReport {
   emptyCollections: EmptyCollectionItem[]
   collectionsWithMissingLocation: CollectionWithMissingLocationItem[]
@@ -201,6 +208,7 @@ export interface IntegrityReport {
   archivedContainersWithPlacement: ArchivedContainerWithPlacementItem[]
   unarchivedContainersWithoutCollection: UnarchivedContainerWithoutCollectionItem[]
   unarchivedContainersWithArchiveMetadata: UnarchivedContainerWithArchiveMetadataItem[]
+  nonRootExternalLocations: NonRootExternalLocationItem[]
 }
 
 export interface CollectionWithMissingLocationItem {
