@@ -1240,6 +1240,8 @@ describe('Activity events for data edits, deletes, reference data, and redaction
         'DELETE /api/containers/:id/tags/:tagId',
         // #187: archiving records container.archived (ADR 0015)
         'POST /api/containers/:id/archive',
+        // #192: bulk archive records one container.archived event
+        'POST /api/containers/archive',
         'POST /api/collections/plates/micronix',
         'POST /api/collections/boxes/cryovial',
         'POST /api/collections/boxes',

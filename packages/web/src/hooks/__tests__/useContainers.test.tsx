@@ -6,6 +6,8 @@ import {
   containerKeys,
   useAddSpecimenContainer,
   useArchiveContainer,
+  useBulkArchiveContainers,
+  useBulkArchivePreview,
   useCreateDerivation,
   useUpdateContainer,
 } from '../useContainers'
@@ -14,6 +16,7 @@ import { specimenKeys } from '../useSpecimens'
 import { studyKeys } from '../useStudies'
 import { dashboardKeys } from '../useDashboard'
 import { subjectKeys } from '../useSubjects'
+import type { BulkArchiveSelection } from '@sampledb/contract'
 import { containersApi } from '../../lib/api/containers'
 import { derivationsApi, type CreateDerivationPayload } from '../../lib/api/derivations'
 import { specimensApi, type AddContainerData } from '../../lib/api/specimens'
@@ -26,7 +29,14 @@ import {
 vi.mock('../../lib/api/containers', async () => {
   const { createMockedDomainModule } = await import('../../__tests__/helpers/mock-api')
   return createMockedDomainModule('containers', {
-    containersApi: { list: vi.fn(), get: vi.fn(), update: vi.fn(), archive: vi.fn() },
+    containersApi: {
+      list: vi.fn(),
+      get: vi.fn(),
+      update: vi.fn(),
+      archive: vi.fn(),
+      previewBulkArchive: vi.fn(),
+      bulkArchive: vi.fn(),
+    },
   })
 })
 
@@ -125,6 +135,62 @@ describe('useArchiveContainer', () => {
 
     const { result } = renderHook(() => useArchiveContainer(), { wrapper })
     result.current.mutate({ id: 5, data: {} })
+
+    await waitFor(() => expect(result.current.isError).toBe(true))
+    expect(keysNotInvalidated(queryClient, keys)).toEqual(keys)
+  })
+})
+
+describe('useBulkArchivePreview', () => {
+  const selection: BulkArchiveSelection = { kind: 'containers', containerIds: [5, 6] }
+
+  it('previews the selection without invalidating anything', async () => {
+    const preview = { selectedCount: 2, archivableCount: 2, containers: [], sourceCollections: [], problems: [] }
+    vi.mocked(containersApi.previewBulkArchive).mockResolvedValue(preview)
+    const { queryClient, wrapper } = setup()
+    const keys = seed(queryClient)
+
+    const { result } = renderHook(() => useBulkArchivePreview(selection), { wrapper })
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true))
+    expect(containersApi.previewBulkArchive).toHaveBeenCalledWith({ selection })
+    expect(result.current.data).toEqual(preview)
+    expect(keysNotInvalidated(queryClient, keys)).toEqual(keys)
+  })
+
+  it('does not preview without a selection', () => {
+    const { wrapper } = setup()
+    const { result } = renderHook(() => useBulkArchivePreview(null), { wrapper })
+    expect(result.current.fetchStatus).toBe('idle')
+    expect(containersApi.previewBulkArchive).not.toHaveBeenCalled()
+  })
+})
+
+describe('useBulkArchiveContainers', () => {
+  const selection: BulkArchiveSelection = { kind: 'collection', collection: { type: 'cryovial_box', id: 1, scope: 'all' } }
+
+  it('archives and invalidates the Collection, Containers, Specimens, Subjects and dashboard', async () => {
+    const archived = { archivedCount: 3, zeroedCount: 0, sourceCollections: [], skipped: [] }
+    vi.mocked(containersApi.bulkArchive).mockResolvedValue(archived)
+    const { queryClient, wrapper } = setup()
+    const keys = seed(queryClient, [subjectKeys.detail(3), dashboardKeys.count('specimens')])
+
+    const { result } = renderHook(() => useBulkArchiveContainers(), { wrapper })
+    result.current.mutate({ selection, reason: 'discarded' })
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true))
+    expect(containersApi.bulkArchive).toHaveBeenCalledWith({ selection, reason: 'discarded' })
+    expect(result.current.data).toEqual(archived)
+    expect(keysNotInvalidated(queryClient, keys)).toEqual([])
+  })
+
+  it('invalidates nothing when the archive fails', async () => {
+    vi.mocked(containersApi.bulkArchive).mockRejectedValue(new Error('There are no Containers to archive'))
+    const { queryClient, wrapper } = setup()
+    const keys = seed(queryClient)
+
+    const { result } = renderHook(() => useBulkArchiveContainers(), { wrapper })
+    result.current.mutate({ selection })
 
     await waitFor(() => expect(result.current.isError).toBe(true))
     expect(keysNotInvalidated(queryClient, keys)).toEqual(keys)

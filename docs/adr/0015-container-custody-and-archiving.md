@@ -28,6 +28,12 @@ We make **Custody status** a lifecycle of its own, separate from **Container qua
 - Container placement gains a third variant for a typed Container with no Collection, beside the stored (typed, with Collection) and unknown (no subtype row) variants. The stored variant's `collection` stays non-null, so code that has a stored placement need not check for null.
 - Readers that join subtype rows to their Collection treat a missing Collection as "no placement", not as an error. An Archived container keeps its barcode or sublabel, so barcode and id lookups still find it.
 
+## Bulk archive
+
+- A bulk archive selects Containers by id or by Collection (every Container, or on a plate or cryovial box only its **Unplaced containers**, by the same rule the plate and box pages use). A preview reads the same resolution and changes nothing.
+- Selected items that cannot be archived (no such Container, already archived, no type) are reported by the preview and skipped by the archive, which archives the rest in one transaction. A selection with nothing to archive is refused. Skipping, not refusing, lets a user confirm a preview that lists a few already-archived tubes without editing the selection.
+- One `container.archived` event records the bulk archive with counts, the reason and capped source Collections, never a list of barcodes or sublabels. It links every archived Container, its Specimen and each source Collection, so it appears in each one's Record history.
+
 ## Considered options
 
 - **Keep archived Containers on their last Collection and add a flag**: rejected. It keeps the Collection non-empty, keeps them in grid and scan reads unless every reader filters, and still needs the snapshot once the Collection is deleted.

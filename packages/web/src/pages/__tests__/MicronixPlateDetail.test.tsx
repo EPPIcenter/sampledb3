@@ -43,6 +43,20 @@ vi.mock('../../lib/api/collections', async () => {
   })
 })
 
+vi.mock('../../lib/api/containers', async () => {
+  const { createMockedDomainModule } = await import('../../__tests__/helpers/mock-api')
+  return createMockedDomainModule('containers', {
+    containersApi: {
+      list: vi.fn(),
+      get: vi.fn(),
+      update: vi.fn(),
+      archive: vi.fn(),
+      previewBulkArchive: vi.fn(),
+      bulkArchive: vi.fn(),
+    },
+  })
+})
+
 vi.mock('../../hooks/useTableViewConfigurations', () => ({
   useTableViewConfigurations: () => ({
     configurations: [
@@ -58,6 +72,7 @@ vi.mock('../../hooks/useTableViewConfigurations', () => ({
 }))
 
 import { collectionsApi } from '../../lib/api/collections'
+import { containersApi } from '../../lib/api/containers'
 import { authApi } from '../../lib/api/auth'
 
 describe('MicronixPlateDetail', () => {
@@ -205,12 +220,96 @@ describe('MicronixPlateDetail', () => {
       const table = await screen.findByRole('table')
       const rows = within(table).getAllByRole('row').slice(1)
       expect(rows).toHaveLength(99)
+      // The default user can write, so the first cell of each row selects its Container for archiving.
       expect(rows.slice(96).map((row) => within(row).getAllByRole('cell').map((c) => c.textContent))).toEqual([
-        ['In Use', 'A1145868849', 'MTX-BAD'],
-        ['In Use', '', 'MTX-NOPOS-1'],
-        ['In Use', '', 'MTX-NOPOS-2'],
+        ['', 'In Use', 'A1145868849', 'MTX-BAD'],
+        ['', 'In Use', '', 'MTX-NOPOS-1'],
+        ['', 'In Use', '', 'MTX-NOPOS-2'],
       ])
+      expect(within(rows[98]).getByRole('checkbox', { name: 'Select MTX-NOPOS-2' })).not.toBeChecked()
       expect(screen.queryByRole('heading', { name: /Unplaced/ })).not.toBeInTheDocument()
+    })
+
+    describe('archiving containers', () => {
+      const preview = {
+        selectedCount: 2,
+        archivableCount: 2,
+        containers: [],
+        sourceCollections: [{ type: 'micronix_plate' as const, id: 1, name: 'PLATE1', count: 2 }],
+        problems: [],
+      }
+
+      beforeEach(() => {
+        vi.mocked(containersApi.previewBulkArchive).mockResolvedValue(preview)
+        vi.mocked(containersApi.bulkArchive).mockResolvedValue({
+          archivedCount: 2,
+          zeroedCount: 0,
+          sourceCollections: preview.sourceCollections,
+          skipped: [],
+        })
+      })
+
+      it('previews the Unplaced containers of the plate', async () => {
+        await render(<MicronixPlateDetail />)
+
+        await userEvent.click(await screen.findByRole('button', { name: 'Archive Unplaced (3)…' }))
+
+        expect(await screen.findByText('Unplaced containers on Micronix plate PLATE1')).toBeInTheDocument()
+        await waitFor(() =>
+          expect(containersApi.previewBulkArchive).toHaveBeenCalledWith({
+            selection: { kind: 'collection', collection: { type: 'micronix_plate', id: 1, scope: 'unplaced' } },
+          }),
+        )
+      })
+
+      it('previews every Container on the plate', async () => {
+        await render(<MicronixPlateDetail />)
+
+        await userEvent.click(await screen.findByRole('button', { name: 'Archive all containers…' }))
+
+        await waitFor(() =>
+          expect(containersApi.previewBulkArchive).toHaveBeenCalledWith({
+            selection: { kind: 'collection', collection: { type: 'micronix_plate', id: 1, scope: 'all' } },
+          }),
+        )
+      })
+
+      it('archives the rows selected in the table view and refreshes the plate', async () => {
+        await render(<MicronixPlateDetail />)
+        await screen.findByText('Plate Layout')
+        expect(screen.queryByRole('button', { name: /archive selected/i })).not.toBeInTheDocument()
+        await userEvent.click(screen.getByRole('button', { name: /Table/i }))
+
+        await userEvent.click(await screen.findByRole('checkbox', { name: 'Select MTX-NOPOS-1' }))
+        await userEvent.click(screen.getByRole('checkbox', { name: 'Select MTX-001' }))
+        await userEvent.click(screen.getByRole('button', { name: 'Archive selected (2)…' }))
+        const confirm = await screen.findByRole('button', { name: 'Archive 2 containers' })
+        vi.mocked(collectionsApi.getMicronixPlate).mockClear()
+        await userEvent.click(confirm)
+
+        await waitFor(() =>
+          expect(containersApi.bulkArchive).toHaveBeenCalledWith({
+            selection: { kind: 'containers', containerIds: [101, 302] },
+            zeroRemainingQuantity: false,
+          }),
+        )
+        // The archive refreshes the plate and clears the selection.
+        await waitFor(() => expect(collectionsApi.getMicronixPlate).toHaveBeenCalled())
+        expect(screen.queryByRole('button', { name: /archive selected/i })).not.toBeInTheDocument()
+      })
+
+      it('shows no archive actions or row checkboxes to a Viewer', async () => {
+        vi.mocked(authApi.getCurrentUser).mockResolvedValue({
+          user: { id: 3, name: 'Viewer', email: 'viewer@test.com', role: 'viewer' },
+        } as never)
+        await render(<MicronixPlateDetail />)
+        await screen.findByText('Plate Layout')
+        await userEvent.click(screen.getByRole('button', { name: /Table/i }))
+
+        await screen.findByRole('table')
+        expect(screen.queryByRole('button', { name: /archive/i })).not.toBeInTheDocument()
+        expect(screen.queryByRole('checkbox')).not.toBeInTheDocument()
+      })
     })
 
     it('exports unplaced Containers with the table', async () => {

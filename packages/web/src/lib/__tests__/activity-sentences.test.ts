@@ -368,4 +368,43 @@ describe('activity-sentences', () => {
     expect(formatActivitySentence(bare, { contextEntityType: 'container' })).toBe('Archived')
     expect(formatActivitySentence(bare)).toBe('Archived Container Paper')
   })
+
+  it('describes a bulk archive by its counts and source Collections, never identifiers (ADR 0015)', () => {
+    const wholePlate = makeEvent({
+      action: 'container.archived',
+      target: { type: 'micronix_plate', id: '4', label: 'Plate 4' },
+      summary: {
+        archivedCount: 12,
+        selection: 'collection',
+        scope: 'unplaced',
+        containerTypes: ['micronix_tube'],
+        reason: 'consumed',
+        zeroedCount: 3,
+        sourceCollections: [{ type: 'micronix_plate', id: 4, name: 'Plate 4' }],
+      },
+    })
+    expect(formatActivitySentence(wholePlate)).toBe(
+      'Archived 12 Unplaced Containers from micronix plate Plate 4 (consumed; remaining quantity set to 0 on 3)',
+    )
+    expect(formatActivitySentence(wholePlate, { contextEntityType: 'container' })).toBe(
+      'Archived from micronix plate Plate 4 in a bulk archive of 12 Containers (consumed; remaining quantity set to 0 on 3)',
+    )
+
+    const manyPlates = makeEvent({
+      action: 'container.archived',
+      summary: {
+        archivedCount: 1,
+        selection: 'containers',
+        containerTypes: ['cryovial_tube'],
+        skippedCount: 2,
+        sourceCollections: [
+          { type: 'micronix_plate', id: 1, name: 'Plate A' },
+          { type: 'micronix_plate', id: 2, name: 'Plate B' },
+        ],
+        sourceCollectionsTotal: 40,
+        sourceCollectionsTruncated: true,
+      },
+    })
+    expect(formatActivitySentence(manyPlates)).toBe('Archived 1 Container from Plate A, Plate B and 38 more (2 skipped)')
+  })
 })
