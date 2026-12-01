@@ -64,6 +64,7 @@ vi.mock('../../contexts/UserContext', async () => {
 })
 
 import { api } from '../../lib/api/client'
+import { containersApi } from '../../lib/api/containers'
 import { specimensApi } from '../../lib/api/specimens'
 
 describe('SpecimenDetail', () => {
@@ -152,5 +153,56 @@ describe('SpecimenDetail', () => {
     expect(await screen.findByText(/Created Mar 10, 2026 by Alice Specimen/i)).toBeInTheDocument()
     const notRecorded = screen.getByText('Not recorded')
     expect(notRecorded).toHaveAttribute('title', 'Created before SampleDB recorded creators')
+  })
+
+  it('shows Archived pill and Not in storage (never In Use) for archived containers with remainingQuantity > 0 (#195)', async () => {
+    vi.mocked(containersApi.list).mockResolvedValueOnce({
+      containers: [
+        {
+          id: 501,
+          specimenId: 1,
+          containerType: 'micronix_tube',
+          barcode: 'MX-ARCH-501',
+          totalQuantity: 10,
+          remainingQuantity: 5,
+          archivedAt: '2026-04-01 12:00:00',
+          archiveReason: 'shipped',
+          lastPlacement: {
+            collectionType: 'micronix_plate',
+            collectionId: 9,
+            collectionName: 'Plate 9',
+            position: 'B03',
+            locationPath: 'Freezer 1',
+          },
+          collection: null,
+          location: null,
+        },
+        {
+          id: 502,
+          specimenId: 1,
+          containerType: 'cryovial_tube',
+          barcode: 'CV-LIVE-502',
+          totalQuantity: 10,
+          remainingQuantity: 4,
+          collection: { type: 'cryovial_box', id: 2, name: 'Box 2', position: 'A01' },
+          locationPath: 'Freezer 1 / Shelf A',
+        },
+      ],
+      pagination: { page: 1, limit: 50, total: 2, totalPages: 1 },
+    } as Awaited<ReturnType<typeof containersApi.list>>)
+
+    await render(<SpecimenDetail />)
+
+    const archivedCard = (await screen.findByRole('link', { name: /Micronix Tube/i }))
+    expect(within(archivedCard).getByText('Archived')).toBeInTheDocument()
+    expect(within(archivedCard).queryByText('In Use')).not.toBeInTheDocument()
+    expect(within(archivedCard).getByText('Not in storage')).toBeInTheDocument()
+    expect(within(archivedCard).getByText(/Last placement: Micronix plate Plate 9, position B03/i)).toBeInTheDocument()
+    expect(archivedCard).not.toHaveTextContent('#undefined')
+
+    const activeCard = screen.getByRole('link', { name: /Cryovial Tube/i })
+    expect(within(activeCard).getByText('In Use')).toBeInTheDocument()
+    expect(within(activeCard).queryByText('Archived')).not.toBeInTheDocument()
+    expect(within(activeCard).getByText(/Box 2/i)).toBeInTheDocument()
   })
 })

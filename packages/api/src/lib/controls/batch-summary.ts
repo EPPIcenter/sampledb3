@@ -120,6 +120,13 @@ export async function getBloodControlBatchSummary(
       totalQuantity: storageContainer.totalQuantity,
       remainingQuantity: storageContainer.remainingQuantity,
       unitSymbol: unit.symbol,
+      archivedAt: storageContainer.archivedAt,
+      archiveReason: storageContainer.archiveReason,
+      archivedFromCollectionType: storageContainer.archivedFromCollectionType,
+      archivedFromCollectionId: storageContainer.archivedFromCollectionId,
+      archivedFromCollectionName: storageContainer.archivedFromCollectionName,
+      archivedFromPosition: storageContainer.archivedFromPosition,
+      archivedFromLocationPath: storageContainer.archivedFromLocationPath,
     })
     .from(storageContainer)
     .leftJoin(unit, eq(storageContainer.unitId, unit.id))

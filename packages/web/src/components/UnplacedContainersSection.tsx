@@ -1,6 +1,8 @@
 import { useId } from 'react'
 import { Link } from 'react-router-dom'
+import { Pill } from '@eppicenter/ui/react'
 import type { CollectionEntryContainer } from '../lib/collection-table-columns'
+import { getContainerStatusLabel } from '../lib/container-custody'
 
 export interface UnplacedContainerEntry {
   id: number
@@ -53,12 +55,7 @@ export default function UnplacedContainersSection({ entries, collectionLabel }: 
               const container = entry.container as CollectionEntryContainer | null | undefined
               const source = container?.source
               const sourceName = source?.type === 'subject' || source?.type === 'control' ? (source.name ?? '') : ''
-              const status =
-                container == null
-                  ? ''
-                  : container.remainingQuantity != null && container.remainingQuantity > 0
-                    ? 'In Use'
-                    : 'Exhausted'
+              const status = container == null ? '' : getContainerStatusLabel(container)
               return (
                 <tr key={entry.id}>
                   <td className="border border-app-border px-2 py-1 font-mono">
@@ -71,7 +68,9 @@ export default function UnplacedContainersSection({ entries, collectionLabel }: 
                   </td>
                   <td className="border border-app-border px-2 py-1">{sourceName}</td>
                   <td className="border border-app-border px-2 py-1">{container?.specimenTypeName ?? ''}</td>
-                  <td className="border border-app-border px-2 py-1">{status}</td>
+                  <td className="border border-app-border px-2 py-1">
+                    {status === 'Archived' ? <Pill tone="warning">Archived</Pill> : status}
+                  </td>
                 </tr>
               )
             })}
