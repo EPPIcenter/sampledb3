@@ -12,6 +12,8 @@ import {
   createTestUnit,
   createTestTag,
   createTestArchivedContainer,
+  createTestStorageContainer,
+  createTestMicronixTube,
 } from '../../__tests__/helpers/factories'
 import { createTestUser } from '../../__tests__/helpers/auth-helpers'
 import { enrichedContainerWireSchema, toWireJson } from '@sampledb/contract/wire'
@@ -91,6 +93,28 @@ describe('Container read view', () => {
       name: 'RV-001',
       study: { code: 'RVS1', title: 'Read View Study' },
     })
+  })
+
+  it('marks the Location effectiveIsExternal when its root is an External Location', async () => {
+    const specimenType = await createTestSpecimenType(testDb, { name: 'Whole Blood' })
+    const spec = await createTestSpecimen(testDb, specimenType.id)
+    const unit = await createTestUnit(testDb, { symbol: 'uL-ext', name: 'microliter', category: 'volume' })
+    const shipment = await createTestStorageType(testDb, { name: 'Shipment' })
+    const freezerType = await createTestStorageType(testDb, { name: 'Freezer' })
+    const shipped = await createTestLocation(testDb, { name: 'Shipped', storageTypeId: String(shipment.id), isExternal: true })
+    const collaborator = await createTestLocation(testDb, { name: 'Collaborator X', parentId: shipped.id, canContainCollections: true })
+    const freezer = await createTestLocation(testDb, { name: 'Freezer 1', storageTypeId: String(freezerType.id), canContainCollections: true })
+    const offSitePlate = await createTestMicronixPlate(testDb, { name: 'Off-site plate', locationId: collaborator.id })
+    const onSitePlate = await createTestMicronixPlate(testDb, { name: 'On-site plate', locationId: freezer.id })
+    const offSite = await createTestStorageContainer(testDb, { specimenId: spec.id, unitId: unit.id })
+    const onSite = await createTestStorageContainer(testDb, { specimenId: spec.id, unitId: unit.id })
+    await createTestMicronixTube(testDb, { containerId: offSite.id, collectionId: offSitePlate.id, barcode: 'EXT-1', position: 'A01' })
+    await createTestMicronixTube(testDb, { containerId: onSite.id, collectionId: onSitePlate.id, barcode: 'EXT-2', position: 'A01' })
+
+    const views = await loadContainerReadViewsByIds(testDb, [offSite.id, onSite.id])
+
+    expect(views.get(offSite.id)?.location).toMatchObject({ id: collaborator.id, effectiveIsExternal: true })
+    expect(views.get(onSite.id)?.location).toMatchObject({ id: freezer.id, effectiveIsExternal: false })
   })
 
   it('omits missing ids from the map form', async () => {

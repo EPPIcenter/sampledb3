@@ -77,6 +77,7 @@ const FIELD_LABELS: Record<string, string> = {
   leadPerson: 'lead person',
   isLongitudinal: 'longitudinal',
   canContainCollections: 'can hold Collections',
+  isExternal: 'external / off-site',
   productionDate: 'production date',
   targetDensity: 'target density',
   storageTypeId: 'storage type',
@@ -310,7 +311,8 @@ export function formatActivitySentence(
 
     case 'location.created': {
       const path = asString(summary.path) ?? targetLabel
-      return path ? `Created Location ${path}` : 'Created Location'
+      const noun = summary.isExternal === true ? 'External Location' : 'Location'
+      return path ? `Created ${noun} ${path}` : `Created ${noun}`
     }
     case 'location.updated': {
       const path = asString(summary.path) ?? targetLabel

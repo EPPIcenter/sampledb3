@@ -1,0 +1,40 @@
+# Temporary home for sampledb3.eppi.center while arwen is down for maintenance.
+app = 'sampledb3-eppi'
+primary_region = 'sjc'
+
+[build]
+  # Same digest arwen runs (nightly as of 2026-10-07).
+  image = 'ghcr.io/eppicenter/sampledb3@sha256:7d7872f159c3530a45331f298518da9501b199261cc3fb422171e7ac07dca659'
+
+[env]
+  ALLOWED_ORIGINS = 'https://sampledb3.eppi.center,https://sampledb3-eppi.fly.dev'
+  DATABASE_PATH = '/data/sampledb.sqlite'
+  ERROR_LOG_ENABLED = 'true'
+  ERROR_LOG_LEVEL = 'error'
+  NODE_ENV = 'production'
+  PORT = '3000'
+  TRUST_PROXY = 'true'
+
+[[mounts]]
+  source = 'data'
+  destination = '/data'
+  snapshot_retention = 14
+
+[http_service]
+  internal_port = 3000
+  force_https = true
+  # SQLite: exactly one always-on machine.
+  auto_stop_machines = 'off'
+  auto_start_machines = true
+  min_machines_running = 1
+
+  [[http_service.checks]]
+    grace_period = '20s'
+    interval = '30s'
+    method = 'GET'
+    path = '/health'
+    timeout = '5s'
+
+[[vm]]
+  memory = '1gb'
+  cpus = 1

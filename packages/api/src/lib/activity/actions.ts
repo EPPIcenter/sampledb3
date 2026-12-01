@@ -245,6 +245,7 @@ export const ACTIVITY_ACTION_REGISTRY = {
         path: z.string().min(1).optional(),
         storageType: z.string().nullable().optional(),
         canContainCollections: z.boolean().optional(),
+        isExternal: z.boolean().optional(),
         parentPath: z.string().nullable().optional(),
         createdCount: nonNegInt.optional(),
       })

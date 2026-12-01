@@ -1174,6 +1174,29 @@ describe('schema evolution', () => {
     })
   })
 
+  describe('migration 019 (External Location flag)', () => {
+    it('upgrades a v18 database by adding location.is_external, 0 on every existing Location', () => {
+      const sqlite = new Database(testDbPath)
+      migrateEmptyDatabaseToVersion(sqlite, 18)
+      expect(getRecordedSchemaVersion(sqlite)).toBe(18)
+      sqlite.exec(`INSERT INTO location (id, name, storage_type_id, path) VALUES (1, 'Freezer', 'freezer', 'Freezer')`)
+      sqlite.exec(`INSERT INTO location (id, parent_id, name, path) VALUES (2, 1, 'Shelf', 'Freezer → Shelf')`)
+
+      evolveOperationalSchema(sqlite)
+
+      expect(getRecordedSchemaVersion(sqlite)).toBe(CURRENT_SCHEMA_VERSION)
+      const column = sqlite
+        .prepare(`SELECT type, "notnull" AS required, dflt_value AS dflt FROM pragma_table_info('location') WHERE name = 'is_external'`)
+        .get() as { type: string; required: number; dflt: string } | null
+      expect(column).toEqual({ type: 'INTEGER', required: 1, dflt: '0' })
+      expect(sqlite.prepare('SELECT id, is_external FROM location ORDER BY id').all()).toEqual([
+        { id: 1, is_external: 0 },
+        { id: 2, is_external: 0 },
+      ])
+      sqlite.close()
+    })
+  })
+
   it('fail-hard: invalid migration leaves schema_version unchanged', () => {
     const sqlite = new Database(testDbPath)
     sqlite.exec('CREATE TABLE schema_version (version INTEGER NOT NULL)')

@@ -24,12 +24,18 @@ function lookupStorageTypeName(database: Database, storageTypeId: string | null)
     .get()?.name
 }
 
+/** Refusal for `isExternal: true` on a child Location: only a root Location holds the flag (#185). */
+export const EXTERNAL_LOCATION_ROOT_ONLY_MESSAGE =
+  'Only a root Location can be marked external; child Locations inherit it from their root'
+
 export interface CreateLocationInput {
   parentId?: number | null
   name: string
   storageTypeId?: string | null
   description?: string | null
   canContainCollections?: boolean
+  /** Mark a root Location as an External Location. Refused on a child Location. */
+  isExternal?: boolean
   createdBy?: number | null
 }
 
@@ -62,6 +68,10 @@ export async function createLocation(
     throw new ValidationError(
       'Storage type ID is required for root locations and must be null for child locations',
     )
+  }
+
+  if (parentId !== null && input.isExternal === true) {
+    throw new ValidationError(EXTERNAL_LOCATION_ROOT_ONLY_MESSAGE)
   }
 
   return withWriteTransaction(database, async (tx) => {
@@ -119,6 +129,7 @@ export async function createLocation(
         storageTypeId: parentId === null ? normalizedStorageTypeId : null,
         description: input.description ?? null,
         canContainCollections: input.canContainCollections ?? false,
+        isExternal: parentId === null && input.isExternal === true,
         path,
         created: now,
         lastUpdated: now,
@@ -146,6 +157,7 @@ export async function createLocation(
         path: created.path ?? created.name,
         ...(storageTypeName !== undefined ? { storageType: storageTypeName } : {}),
         canContainCollections: created.canContainCollections,
+        ...(created.isExternal ? { isExternal: true } : {}),
         ...(parentPath !== undefined ? { parentPath } : {}),
         createdCount: 1,
       },
