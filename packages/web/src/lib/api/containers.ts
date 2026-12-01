@@ -1,5 +1,6 @@
 import type { ArchiveContainerRequest } from '@sampledb/contract'
 import type { EnrichedContainerWire, SpecimenSummaryWire } from '@sampledb/contract/wire'
+import type { CustodyStatus } from '../custody'
 import { api } from './client'
 import {
   parseContainerArchive,
@@ -74,6 +75,7 @@ export type ContainersListParams = {
   specimen_id?: number | string
   location_id?: string
   tag_ids?: string[]
+  custody?: CustodyStatus[]
   page?: number
   limit?: number
 }

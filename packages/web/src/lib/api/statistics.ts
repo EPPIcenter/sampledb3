@@ -1,4 +1,7 @@
 import { api } from './client'
+import type { CustodyStatus } from '../custody'
+
+export type { CustodyStatus }
 export interface StatisticsData {
   specimens: {
     total: number
@@ -32,6 +35,7 @@ export interface StatisticsFilters {
   created_from?: string
   created_to?: string
   location_id?: string
+  custody?: CustodyStatus[]
 }
 
 export const statisticsApi = {

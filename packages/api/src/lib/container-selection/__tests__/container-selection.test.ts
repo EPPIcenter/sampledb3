@@ -4,6 +4,7 @@ import type { Database as SQLiteDatabase } from 'bun:sqlite'
 import { setupTestDatabase, cleanupTestDatabase } from '../../../__tests__/helpers/db-setup'
 import { SQL_IN_CHUNK_SIZE } from '../../sql-helpers'
 import {
+  createTestArchivedContainer,
   createTestControlBatch,
   createTestControlDefinition,
   createTestCryovialBox,
@@ -30,12 +31,15 @@ import type { Database } from '../../../db/client'
 import { storageContainer as storageContainerTable } from '../../../db/schema'
 import {
   containerHasAllTags,
+  containerHasCustody,
   containerTypesFilter,
+  parseCustodyQueryParam,
   selectContainers,
   selectContainerSelectionTypes,
   type ContainerSelection,
   type ContainerSelectionFilters,
 } from '..'
+import { ValidationError } from '../../error-handler'
 
 describe('selectContainers', () => {
   let db: Database
@@ -337,6 +341,96 @@ describe('selectContainers', () => {
       expect(ids(underShelf.containers)).toEqual([tube.id, well.id, boxedPaper.id])
       expect(unknown).toEqual({ containers: [], specimens: [], containerTypes: new Map(), hasContainerLevelFilter: true })
     })
+
+    it('filters Containers by custody without dropping Specimens that have zero or only archived Containers', async () => {
+      const study = await createTestStudy(db, { title: 'Study', shortCode: 'S1' })
+      const subject = await seedSubject(study.id, 'P1')
+      const mixedSpecimen = await seedSpecimen({ studySubjectId: subject.id })
+      const onSiteTube = await seedContainer(mixedSpecimen.id, { kind: 'micronix_tube' })
+      const archivedVial = await createTestArchivedContainer(db, {
+        containerType: 'cryovial_tube',
+        specimenId: mixedSpecimen.id,
+        unitId,
+        archiveReason: 'consumed',
+      })
+      const archivedOnlySpecimen = await seedSpecimen({ studySubjectId: subject.id })
+      const archivedTube = await createTestArchivedContainer(db, {
+        containerType: 'micronix_tube',
+        specimenId: archivedOnlySpecimen.id,
+        unitId,
+        archiveReason: 'discarded',
+      })
+      const emptySpecimen = await seedSpecimen({ studySubjectId: subject.id })
+      const untypedSpecimen = await seedSpecimen({ studySubjectId: subject.id })
+      const untypedContainer = await seedContainer(untypedSpecimen.id, { kind: 'unknown' })
+
+      const allSpecimenIds = [mixedSpecimen.id, archivedOnlySpecimen.id, emptySpecimen.id, untypedSpecimen.id]
+
+      const onSite = await selectContainers(db, select(study.id, subject.id, { custody: ['on_site'] }))
+      const archived = await selectContainers(db, select(study.id, subject.id, { custody: ['archived'] }))
+      const both = await selectContainers(db, select(study.id, subject.id, { custody: ['on_site', 'archived'] }))
+      const offSite = await selectContainers(db, select(study.id, subject.id, { custody: ['off_site'] }))
+      const empty = await selectContainers(db, select(study.id, subject.id, { custody: [] }))
+      const omitted = await selectContainers(db, select(study.id, subject.id, {}))
+
+      expect(ids(onSite.containers)).toEqual([onSiteTube.id, untypedContainer.id])
+      expect(ids(onSite.specimens)).toEqual(allSpecimenIds)
+      expect(onSite.hasContainerLevelFilter).toBe(false)
+
+      expect(ids(archived.containers)).toEqual([archivedVial.id, archivedTube.id])
+      expect(ids(archived.specimens)).toEqual(allSpecimenIds)
+      expect(archived.hasContainerLevelFilter).toBe(false)
+
+      expect(ids(both.containers)).toEqual([onSiteTube.id, archivedVial.id, archivedTube.id, untypedContainer.id])
+      expect(ids(both.specimens)).toEqual(allSpecimenIds)
+      expect(both.hasContainerLevelFilter).toBe(false)
+
+      expect(offSite.containers).toEqual([])
+      expect(ids(offSite.specimens)).toEqual(allSpecimenIds)
+      expect(offSite.hasContainerLevelFilter).toBe(false)
+
+      expect(empty.containers).toEqual([])
+      expect(ids(empty.specimens)).toEqual(allSpecimenIds)
+      expect(empty.hasContainerLevelFilter).toBe(false)
+
+      expect(omitted).toEqual(both)
+    })
+
+    it('combines custody with a Container-level filter so only Specimens with a matching Container are kept', async () => {
+      const study = await createTestStudy(db, { title: 'Study', shortCode: 'S1' })
+      const subject = await seedSubject(study.id, 'P1')
+      const archivedVialSpecimen = await seedSpecimen({ studySubjectId: subject.id })
+      const archivedVial = await createTestArchivedContainer(db, {
+        containerType: 'cryovial_tube',
+        specimenId: archivedVialSpecimen.id,
+        unitId,
+      })
+      const onSiteVialSpecimen = await seedSpecimen({ studySubjectId: subject.id })
+      const onSiteVial = await seedContainer(onSiteVialSpecimen.id, { kind: 'cryovial_tube' })
+      await createTestArchivedContainer(db, {
+        containerType: 'micronix_tube',
+        specimenId: onSiteVialSpecimen.id,
+        unitId,
+      })
+      await seedSpecimen({ studySubjectId: subject.id })
+
+      const onSiteVials = await selectContainers(
+        db,
+        select(study.id, subject.id, { containerTypes: ['cryovial_tube'], custody: ['on_site'] }),
+      )
+      const archivedVials = await selectContainers(
+        db,
+        select(study.id, subject.id, { containerTypes: ['cryovial_tube'], custody: ['archived'] }),
+      )
+
+      expect(ids(onSiteVials.containers)).toEqual([onSiteVial.id])
+      expect(ids(onSiteVials.specimens)).toEqual([onSiteVialSpecimen.id])
+      expect(onSiteVials.hasContainerLevelFilter).toBe(true)
+
+      expect(ids(archivedVials.containers)).toEqual([archivedVial.id])
+      expect(ids(archivedVials.specimens)).toEqual([archivedVialSpecimen.id])
+      expect(archivedVials.hasContainerLevelFilter).toBe(true)
+    })
   })
 
   describe('subject-list selection', () => {
@@ -636,9 +730,68 @@ describe('selectContainers', () => {
       expect(controls.hasContainerLevelFilter).toBe(false)
       expect(ids(anySource.specimens)).toEqual([matchingControl.id, matchingSubject.id])
     })
+
+    it('applies custody to a Control-batch-only selection without dropping empty control Specimens', async () => {
+      const study = await createTestStudy(db, { title: 'Study', shortCode: 'S1' })
+      const subjectSpecimen = await seedSpecimen({ studySubjectId: (await seedSubject(study.id, 'P1')).id })
+      await createTestArchivedContainer(db, { containerType: 'micronix_tube', specimenId: subjectSpecimen.id, unitId })
+      const batch = await createTestControlBatch(db, (await createTestControlDefinition(db)).id)
+      const storedControl = await seedSpecimen({ controlBatchId: batch.id })
+      const onSiteTube = await seedContainer(storedControl.id)
+      const archivedControl = await seedSpecimen({ controlBatchId: batch.id })
+      const archivedTube = await createTestArchivedContainer(db, {
+        containerType: 'micronix_tube',
+        specimenId: archivedControl.id,
+        unitId,
+      })
+      const emptyControl = await seedSpecimen({ controlBatchId: batch.id })
+
+      const onSite = await selectContainers(db, {
+        kind: 'database',
+        sourceType: 'control',
+        filters: { custody: ['on_site'] },
+      })
+      const archived = await selectContainers(db, {
+        kind: 'database',
+        sourceType: 'control',
+        filters: { custody: ['archived'] },
+      })
+
+      expect(ids(onSite.containers)).toEqual([onSiteTube.id])
+      expect(ids(onSite.specimens)).toEqual([storedControl.id, archivedControl.id, emptyControl.id])
+      expect(onSite.hasContainerLevelFilter).toBe(false)
+
+      expect(ids(archived.containers)).toEqual([archivedTube.id])
+      expect(ids(archived.specimens)).toEqual([storedControl.id, archivedControl.id, emptyControl.id])
+      expect(archived.hasContainerLevelFilter).toBe(false)
+    })
   })
 
   describe('micronix barcode selection', () => {
+    it('includes Archived micronix tubes when listed by barcode', async () => {
+      const study = await createTestStudy(db, { title: 'Study', shortCode: 'S1' })
+      const subject = await seedSubject(study.id, 'P1')
+      const onSiteSpecimen = await seedSpecimen({ studySubjectId: subject.id })
+      const onSiteTube = await seedContainer(onSiteSpecimen.id, { barcode: 'ON-1' })
+      const archivedSpecimen = await seedSpecimen({ studySubjectId: subject.id })
+      const archivedTube = await createTestArchivedContainer(db, {
+        containerType: 'micronix_tube',
+        barcode: 'ARCH-1',
+        specimenId: archivedSpecimen.id,
+        unitId,
+      })
+
+      const result = await selectContainers(db, { kind: 'micronixBarcodes', barcodes: ['ON-1', 'ARCH-1'] })
+
+      expect(ids(result.containers)).toEqual([onSiteTube.id, archivedTube.id])
+      expect(ids(result.specimens)).toEqual([onSiteSpecimen.id, archivedSpecimen.id])
+      expect(result.containerTypes).toEqual(
+        new Map([
+          [onSiteTube.id, 'micronix_tube'],
+          [archivedTube.id, 'micronix_tube'],
+        ]),
+      )
+    })
     it("selects exactly the listed tubes and their Specimens, whatever the Specimen's Source", async () => {
       const study = await createTestStudy(db, { title: 'Study', shortCode: 'S1' })
       const subjectSpecimen = await seedSpecimen({ studySubjectId: (await seedSubject(study.id, 'P1')).id })
@@ -709,6 +862,103 @@ describe('selectContainers', () => {
 
       expect(types).toEqual({ specimenTypeIds: [plasma], containerTypes: ['micronix_tube'] })
     })
+
+    it('applies custody to container types without dropping specimen types when no Container-level filter is set', async () => {
+      const study = await createTestStudy(db, { title: 'Study', shortCode: 'S1' })
+      const subject = await seedSubject(study.id, 'P1')
+      const plasma = (await createTestSpecimenType(db, { name: 'Plasma' })).id
+      const serum = (await createTestSpecimenType(db, { name: 'Serum' })).id
+      await seedContainer((await seedSpecimen({ studySubjectId: subject.id })).id, { kind: 'micronix_tube' })
+      await createTestArchivedContainer(db, {
+        containerType: 'cryovial_tube',
+        specimenId: (await seedSpecimen({ studySubjectId: subject.id }, { specimenTypeId: plasma })).id,
+        unitId,
+      })
+      await seedSpecimen({ studySubjectId: subject.id }, { specimenTypeId: serum })
+
+      const onSite = await selectContainerSelectionTypes(db, {
+        kind: 'study',
+        studyId: study.id,
+        filters: { custody: ['on_site'] },
+      })
+      const archived = await selectContainerSelectionTypes(db, {
+        kind: 'study',
+        studyId: study.id,
+        filters: { custody: ['archived'] },
+      })
+      const onSiteVials = await selectContainerSelectionTypes(db, {
+        kind: 'study',
+        studyId: study.id,
+        filters: { containerTypes: ['cryovial_tube'], custody: ['on_site'] },
+      })
+
+      expect(onSite).toEqual({ specimenTypeIds: [specimenTypeId, plasma, serum], containerTypes: ['micronix_tube'] })
+      expect(archived).toEqual({ specimenTypeIds: [specimenTypeId, plasma, serum], containerTypes: ['cryovial_tube'] })
+      expect(onSiteVials).toEqual({ specimenTypeIds: [], containerTypes: [] })
+    })
+  })
+})
+
+describe('containerHasCustody', () => {
+  let db: Database
+  let sqlite: SQLiteDatabase
+
+  beforeEach(async () => {
+    const setup = await setupTestDatabase()
+    db = setup.db
+    sqlite = setup.sqlite
+  })
+
+  afterEach(() => cleanupTestDatabase(sqlite))
+
+  it('filters and counts a paginated Container query by custody status', async () => {
+    const unitId = (await createTestUnit(db, { symbol: 'uL', name: 'microliter', category: 'volume' })).id as number
+    const specimenTypeId = (await createTestSpecimenType(db, { name: 'Blood' })).id
+    const specimenId = (await createTestSpecimen(db, specimenTypeId)).id
+    const onSite1 = await createTestStorageContainer(db, { specimenId, unitId })
+    const archived1 = await createTestArchivedContainer(db, { containerType: 'micronix_tube', specimenId, unitId })
+    const onSite2 = await createTestStorageContainer(db, { specimenId, unitId })
+    const archived2 = await createTestArchivedContainer(db, { containerType: 'paper', specimenId, unitId })
+
+    const queryIds = async (custody: Parameters<typeof containerHasCustody>[0]) => {
+      const where = containerHasCustody(custody)
+      const rows = where
+        ? await db.select().from(storageContainerTable).where(where).orderBy(storageContainerTable.id)
+        : await db.select().from(storageContainerTable).orderBy(storageContainerTable.id)
+      return rows.map((r) => r.id)
+    }
+
+    expect(await queryIds(undefined)).toEqual([onSite1.id, archived1.id, onSite2.id, archived2.id])
+    expect(await queryIds(['on_site'])).toEqual([onSite1.id, onSite2.id])
+    expect(await queryIds(['archived'])).toEqual([archived1.id, archived2.id])
+    expect(await queryIds(['on_site', 'archived'])).toEqual([onSite1.id, archived1.id, onSite2.id, archived2.id])
+    expect(await queryIds(['off_site'])).toEqual([])
+    expect(await queryIds(['on_site', 'off_site'])).toEqual([onSite1.id, onSite2.id])
+    expect(await queryIds(['archived', 'off_site'])).toEqual([archived1.id, archived2.id])
+    expect(await queryIds([])).toEqual([])
+  })
+})
+
+describe('parseCustodyQueryParam', () => {
+  it('returns undefined when omitted or empty', () => {
+    expect(parseCustodyQueryParam(undefined)).toBeUndefined()
+    expect(parseCustodyQueryParam([])).toBeUndefined()
+    expect(parseCustodyQueryParam(['', '  '])).toBeUndefined()
+  })
+
+  it('parses repeated and comma-separated values and deduplicates them', () => {
+    expect(parseCustodyQueryParam(['on_site'])).toEqual(['on_site'])
+    expect(parseCustodyQueryParam(['on_site', 'archived'])).toEqual(['on_site', 'archived'])
+    expect(parseCustodyQueryParam(['on_site, archived , off_site', 'on_site'])).toEqual([
+      'on_site',
+      'archived',
+      'off_site',
+    ])
+  })
+
+  it('throws ValidationError naming custody for unrecognised values', () => {
+    expect(() => parseCustodyQueryParam(['bogus'])).toThrow(ValidationError)
+    expect(() => parseCustodyQueryParam(['on_site', 'bogus'])).toThrow(/custody.*bogus/)
   })
 })
 

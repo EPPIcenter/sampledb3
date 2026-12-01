@@ -10,6 +10,7 @@ import { CONTAINER_SUBTYPES, type ContainerSubtype } from '../container-placemen
 import { collectionDateFilter, timestampFilter } from '../date-filters'
 import {
   containerFilterConditions,
+  containerHasCustody,
   collectionDateConditions,
   containerTypeSql,
   sourceTypeCondition,
@@ -26,28 +27,30 @@ import type {
 } from './types'
 
 export * from './types'
-export { containerAtLocation, containerHasAllTags } from './conditions'
-export { containerTypesFilter, specimenSourceType } from './filters'
+export { containerAtLocation, containerHasAllTags, containerHasCustody } from './conditions'
+export { containerTypesFilter, isCustodyStatus, parseCustodyQueryParam, specimenSourceType } from './filters'
 
 /** Select the Containers and Specimens a selection matches, with each Container's type. */
 export async function selectContainers(
   database: Database,
   selection: ContainerSelection,
 ): Promise<ContainerSelectionResult> {
-  const { scopes, containerConditions } = await selectionScopes(database, selection)
-  return runScopes(database, scopes, containerConditions)
+  const { scopes, containerConditions, custodyCondition } = await selectionScopes(database, selection)
+  return runScopes(database, scopes, containerConditions, custodyCondition)
 }
 
 /**
  * The specimen types and container types a selection matches, without loading its rows.
  * Specimen types follow the same rule as `selectContainers`' Specimens: with a Container-level
- * filter, only Specimens with a matching Container count.
+ * filter, only Specimens with a matching Container count. Custody narrows Containers only and
+ * does not drop Specimen types on its own.
  */
 export async function selectContainerSelectionTypes(
   database: Database,
   selection: ContainerSelection,
 ): Promise<ContainerSelectionTypes> {
-  const { scopes, containerConditions } = await selectionScopes(database, selection)
+  const { scopes, containerConditions, custodyCondition } = await selectionScopes(database, selection)
+  const hasContainerLevelFilter = containerConditions.length > 0
   const specimenTypeIds = new Set<number>()
   const containerTypes = new Set<ContainerSubtype>()
   for (const scope of scopes) {
@@ -55,12 +58,12 @@ export async function selectContainerSelectionTypes(
       .selectDistinct({ specimenTypeId: specimen.specimenTypeId, containerType: containerTypeSql })
       .from(storageContainer)
       .innerJoin(specimen, eq(storageContainer.specimenId, specimen.id))
-      .where(and(scope.specimens, scope.containers, ...containerConditions))
+      .where(and(scope.specimens, scope.containers, ...containerConditions, custodyCondition))
     for (const row of rows) {
       containerTypes.add(row.containerType)
-      if (containerConditions.length > 0) specimenTypeIds.add(row.specimenTypeId)
+      if (hasContainerLevelFilter) specimenTypeIds.add(row.specimenTypeId)
     }
-    if (containerConditions.length === 0) {
+    if (!hasContainerLevelFilter) {
       const specimenRows = await database
         .selectDistinct({ specimenTypeId: specimen.specimenTypeId })
         .from(specimen)
@@ -74,11 +77,15 @@ export async function selectContainerSelectionTypes(
   }
 }
 
-/** The bounded scopes a selection runs, and the Container-level conditions every scope shares. */
+/**
+ * The bounded scopes a selection runs, the Container-level conditions every scope shares, and
+ * the optional custody condition (which narrows Containers without setting
+ * `hasContainerLevelFilter`).
+ */
 async function selectionScopes(
   database: Database,
   selection: ContainerSelection,
-): Promise<{ scopes: SelectionScope[]; containerConditions: SQL[] }> {
+): Promise<{ scopes: SelectionScope[]; containerConditions: SQL[]; custodyCondition?: SQL }> {
   if (selection.kind === 'micronixBarcodes') {
     return { scopes: micronixBarcodeScopes(database, selection.barcodes), containerConditions: [] }
   }
@@ -110,6 +117,7 @@ async function selectionScopes(
   return {
     scopes: scopes.map((scope) => ({ ...scope, specimens: and(scope.specimens, ...specimenConditions) })),
     containerConditions: containerFilterConditions(filters),
+    custodyCondition: containerHasCustody(filters.custody),
   }
 }
 
@@ -158,6 +166,7 @@ async function runScopes(
   database: Database,
   scopes: SelectionScope[],
   containerConditions: SQL[],
+  custodyCondition?: SQL,
 ): Promise<ContainerSelectionResult> {
   const specimensById = new Map<number, SelectedSpecimen>()
   const containersById = new Map<number, SelectedContainer>()
@@ -169,7 +178,7 @@ async function runScopes(
     containerTypes.set(row.container.id, row.containerType)
   }
   for (const scope of scopes) {
-    const matchingContainers = and(scope.specimens, scope.containers, ...containerConditions)
+    const matchingContainers = and(scope.specimens, scope.containers, ...containerConditions, custodyCondition)
     if (hasContainerLevelFilter) {
       // The kept Specimens are the ones joined to a matching Container, so one query returns
       // both and the scope's other Specimens are never loaded.

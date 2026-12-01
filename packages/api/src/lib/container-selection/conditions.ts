@@ -1,4 +1,4 @@
-import { count, gte, inArray, isNotNull, sql, type SQL } from 'drizzle-orm'
+import { count, gte, inArray, isNotNull, isNull, sql, type SQL } from 'drizzle-orm'
 import type { SQLiteColumn } from 'drizzle-orm/sqlite-core'
 import {
   bag,
@@ -17,7 +17,7 @@ import {
 } from '../../db/schema'
 import type { ContainerSubtype } from '../container-placement'
 import { dateToUpperBound, isCalendarDate } from '../sql-helpers'
-import type { ContainerSelectionFilters, DateRange, SpecimenSourceType } from './types'
+import type { ContainerSelectionFilters, CustodyStatus, DateRange, SpecimenSourceType } from './types'
 
 /**
  * A Container's type, from the subtype table holding it, in the precedence
@@ -135,4 +135,21 @@ export function containerHasAllTags(tagIds: readonly number[]): SQL | undefined 
     GROUP BY ${storageContainerTag.storageContainerId}
     HAVING ${count()} = ${unique.length}
   )`
+}
+
+/**
+ * The Custody rule (ADR 0011, ADR 0015): a Container matches when its derived Custody status
+ * is in the requested set. Omitted means every status; an empty list matches nothing.
+ * `off_site` currently matches no rows and will be populated when External Locations land (#201).
+ */
+export function containerHasCustody(custody: readonly CustodyStatus[] | undefined): SQL | undefined {
+  if (custody === undefined) return undefined
+  const selected = new Set(custody)
+  if (selected.size === 0) return sql`0`
+  const hasOnSite = selected.has('on_site')
+  const hasArchived = selected.has('archived')
+  if (hasOnSite && hasArchived) return undefined
+  if (hasOnSite) return isNull(storageContainer.archivedAt)
+  if (hasArchived) return isNotNull(storageContainer.archivedAt)
+  return sql`0`
 }

@@ -22,7 +22,7 @@ import {
 import { withWriteTransaction } from '../db/write-transaction'
 import { archiveContainer } from '../lib/container-custody'
 import { validateUnitForContainerType } from '../lib/validation'
-import { containerAtLocation, containerHasAllTags } from '../lib/container-selection'
+import { containerAtLocation, containerHasAllTags, containerHasCustody, parseCustodyQueryParam } from '../lib/container-selection'
 import { idListQueryParam, idQueryParam } from '../lib/query-params'
 import {
   buildFieldChanges,
@@ -45,6 +45,10 @@ containers.get('/', authMiddleware, async (c) => {
     const specimenId = idQueryParam('specimen_id', c.req.query('specimen_id'))
     const locationId = idQueryParam('location_id', c.req.query('location_id'))
     const tagIds = idListQueryParam('tag_ids', c.req.queries('tag_ids'))
+    const custody = parseCustodyQueryParam([
+      ...(c.req.queries('custody') ?? []),
+      ...(c.req.queries('custody[]') ?? []),
+    ])
     const page = validatePage(c.req.query('page'))
     const limit = await validateLimit(database, c.req.query('limit'))
     const offset = (page - 1) * limit
@@ -64,6 +68,9 @@ containers.get('/', authMiddleware, async (c) => {
     if (locationId !== undefined) {
       conditions.push(containerAtLocation(locationId))
     }
+
+    const custodyCondition = containerHasCustody(custody)
+    if (custodyCondition) conditions.push(custodyCondition)
 
     if (conditions.length > 0) {
       const whereClause = and(...conditions) as any
