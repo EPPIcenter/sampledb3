@@ -193,7 +193,7 @@ Placing an **Archived container** back into an existing **Collection**, and into
 _Avoid_: Unarchive, move (a **Scan move** never moves an Archived container)
 
 **Custody status**:
-Where a **Container** is held, derived from its record rather than stored: on site (in a Collection) or archived. Separate from **Container quantity status**: an Archived container can still have remaining quantity.
+Where a **Container** is held, derived from its record rather than stored: on site (in a Collection in the lab), off site (in a Collection under an **External Location**), or archived. Separate from **Container quantity status**: an Archived container can still have remaining quantity.
 _Avoid_: Status (alone), state, location status
 
 ### Export

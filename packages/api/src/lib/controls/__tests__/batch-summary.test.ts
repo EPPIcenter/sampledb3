@@ -143,4 +143,61 @@ describe('batch-summary', () => {
       }),
     ])
   })
+
+  it('excludes off-site containers under an External Location from batch in-stock inventory', async () => {
+    const definition = await createTestControlDefinition(testDb, { controlType: 'blood' })
+    const batch = await createTestControlBatch(testDb, definition.id, { name: 'Off-site batch' })
+    const specimenType = await createTestSpecimenType(testDb, { name: 'Control' })
+    const spec = await createTestSpecimen(testDb, specimenType.id, { controlBatchId: batch.id })
+    const unit = await createTestUnit(testDb, {
+      symbol: `uL-offbatch-${Date.now()}`,
+      name: 'microliter',
+      category: 'volume',
+    })
+    const storageType = await createTestStorageType(testDb, { name: 'Lab' })
+    const freezer = await createTestLocation(testDb, {
+      name: 'Freezer',
+      storageTypeId: String(storageType.id),
+      canContainCollections: true,
+    })
+    const shipped = await createTestLocation(testDb, {
+      name: 'Shipped',
+      storageTypeId: String(storageType.id),
+      isExternal: true,
+    })
+    const collaborator = await createTestLocation(testDb, {
+      name: 'Collaborator X',
+      parentId: shipped.id,
+      canContainCollections: true,
+    })
+    const homePlate = await createTestMicronixPlate(testDb, { name: 'Home plate', locationId: freezer.id })
+    const awayPlate = await createTestMicronixPlate(testDb, { name: 'Away plate', locationId: collaborator.id })
+    const now = utcNow()
+    const onSite = await createTestStorageContainer(testDb, { specimenId: spec.id, unitId: unit.id, remainingQuantity: 5 })
+    await testDb.insert(micronixTube).values({
+      id: onSite.id,
+      collectionId: homePlate.id,
+      barcode: 'BATCH-HOME-1',
+      position: 'A01',
+      created: now,
+      lastUpdated: now,
+    })
+    const offSite = await createTestStorageContainer(testDb, { specimenId: spec.id, unitId: unit.id, remainingQuantity: 20 })
+    await testDb.insert(micronixTube).values({
+      id: offSite.id,
+      collectionId: awayPlate.id,
+      barcode: 'BATCH-AWAY-1',
+      position: 'A01',
+      created: now,
+      lastUpdated: now,
+    })
+
+    const result = await getBloodControlBatchSummary(testDb, batch.id)
+
+    expect(result.summary.totalContainers).toBe(2)
+    expect(result.summary.totalRemainingQuantity).toBe(5)
+    expect(result.summary.inventory).toEqual([
+      expect.objectContaining({ type: 'micronix_tube', remainingQuantity: 5, containerCount: 1, collections: ['Home plate'] }),
+    ])
+  })
 })

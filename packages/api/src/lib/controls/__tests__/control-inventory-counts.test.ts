@@ -341,4 +341,65 @@ describe('buildControlInventoryCountSubqueries', () => {
       inventoryTotal: 6,
     })
   })
+
+  it('excludes off-site containers under an External Location from in_stock counts but keeps them in all counts', async () => {
+    const unit = await createTestUnit(testDb, {
+      symbol: `uL-offsite-${Date.now()}`,
+      name: 'microliter',
+      category: 'volume',
+    })
+    const definition = await createTestControlDefinition(testDb, { name: 'Def Off-site' })
+    const batch = await createTestControlBatch(testDb, definition.id, { name: 'Batch Off-site' })
+    const specimenType = await createTestSpecimenType(testDb, { name: 'Control specimen' })
+    const spec = await createTestSpecimen(testDb, specimenType.id, { controlBatchId: batch.id })
+
+    // One on-site micronix tube in a freezer.
+    await createMicronixContainer(spec.id, 1, unit.id)
+
+    // Off-site: every subtype under an External root (directly or through a child Location).
+    const storageType = await createTestStorageType(testDb, { name: 'Shipping' })
+    const shipped = await createTestLocation(testDb, {
+      name: 'Shipped',
+      storageTypeId: String(storageType.id),
+      isExternal: true,
+    })
+    const collaborator = await createTestLocation(testDb, {
+      name: 'Collaborator X',
+      parentId: shipped.id,
+      canContainCollections: true,
+    })
+    const plate = await createTestMicronixPlate(testDb, { name: 'Shipped plate', locationId: collaborator.id })
+    const cryoBox = await createTestCryovialBox(testDb, { name: 'Shipped box', locationId: collaborator.id })
+    const paperBox = await createTestBox(testDb, { name: 'Shipped card box', locationId: collaborator.id })
+    const paperSheet = await createTestSheet(testDb, { name: 'Shipped sheet', boxId: paperBox.id })
+    const now = utcNow()
+    const addContainer = async (remainingQuantity: number) => {
+      const [container] = await testDb
+        .insert(storageContainer)
+        .values({ specimenId: spec.id, unitId: unit.id, totalQuantity: remainingQuantity, remainingQuantity, created: now, lastUpdated: now })
+        .returning()
+      return container!
+    }
+    const offSiteTube = await addContainer(1)
+    await testDb.insert(micronixTube).values({ id: offSiteTube.id, collectionId: plate.id, barcode: 'OFF-MX-1', position: 'A01' })
+    const offSiteVial = await addContainer(1)
+    await testDb.insert(cryovialTube).values({ id: offSiteVial.id, collectionId: cryoBox.id, barcode: 'OFF-CV-1', position: 'A01' })
+    const offSiteWell = await addContainer(1)
+    await testDb.insert(staticWell).values({ id: offSiteWell.id, collectionId: plate.id, position: 'B01' })
+    const offSitePaper = await addContainer(4)
+    await testDb.insert(paper).values({ id: offSitePaper.id, sheetId: paperSheet.id, sublabel: 'OFF-P1' })
+
+    const inStock = { specimenCount: 1, spotCount: 0, micronixCount: 1, cryovialCount: 0, staticWellCount: 0, tubeCount: 1, inventoryTotal: 1 }
+    expect(await queryBatchCounts(batch.id, { groupBy: 'batch', countScope: 'in_stock' })).toMatchObject(inStock)
+    expect(await queryDefinitionCounts(definition.id, { groupBy: 'definition', countScope: 'in_stock' })).toMatchObject(inStock)
+
+    expect(await queryBatchCounts(batch.id, { groupBy: 'batch', countScope: 'all' })).toMatchObject({
+      spotCount: 4,
+      micronixCount: 2,
+      cryovialCount: 1,
+      staticWellCount: 1,
+      tubeCount: 4,
+      inventoryTotal: 8,
+    })
+  })
 })

@@ -10,7 +10,7 @@ We make **Custody status** a lifecycle of its own, separate from **Container qua
 
 ## Model
 
-- Custody is derived, never stored as an enum. A Container is **archived** when `storage_container.archived_at` is set, and **on site** when it is not and its subtype row has a Collection. The status set is open: a later change adds **off site** for Collections at an external Location.
+- Custody is derived, never stored as an enum. A Container is **archived** when `storage_container.archived_at` is set, and **on site** when it is not and its subtype row has a Collection. The status set is open: **off site** (#185) covers a Container that is not archived and whose Collection sits under an **External Location**; Control in-stock counts exclude it alongside archived Containers.
 - Invariant for an Archived container: `archived_at` set, subtype `collection_id` / `sheet_id` NULL, `position` NULL. `archived_by`, `archive_reason` and the snapshot columns are set only while archived, and Return to storage clears them.
 - A Container with no subtype row (type `unknown`) is never archived by that fact alone; custody comes from `archived_at`. The integrity report flags a typed Container that has no Collection while not archived.
 - **Archive reason** is optional and one of `consumed`, `discarded`, `shipped`, `lost`, `damaged`, `other`.

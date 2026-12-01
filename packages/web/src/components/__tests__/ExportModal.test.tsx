@@ -188,23 +188,28 @@ describe('ExportModal', () => {
 
     await render(<ExportModal isOpen={true} onClose={onClose} studyCode="ST1" studyId={1} />)
 
-    const custodyGroup = await screen.findByRole('radiogroup', { name: 'Custody status' })
-    expect(within(custodyGroup).getByRole('radio', { name: 'On-site' })).toHaveAttribute('aria-checked', 'true')
+    const custodyGroup = await screen.findByRole('group', { name: 'Custody status' })
+    expect(within(custodyGroup).getByRole('button', { name: 'On-site' })).toHaveAttribute('aria-pressed', 'true')
+    expect(within(custodyGroup).getByRole('button', { name: 'Off-site' })).toHaveAttribute('aria-pressed', 'false')
+    expect(within(custodyGroup).getByRole('button', { name: 'Archived' })).toHaveAttribute('aria-pressed', 'false')
     await waitFor(() => expect(exportApi.containersCount).toHaveBeenCalled(), { timeout: 2000 })
     expect(vi.mocked(exportApi.containersCount).mock.lastCall?.[0].custody).toBeUndefined()
 
-    await user.click(within(custodyGroup).getByRole('radio', { name: 'Include archived' }))
+    await user.click(within(custodyGroup).getByRole('button', { name: 'Off-site' }))
+    await user.click(within(custodyGroup).getByRole('button', { name: 'Archived' }))
     await waitFor(() => {
       expect(vi.mocked(exportApi.containersCount).mock.lastCall?.[0]).toMatchObject({
         study: 'ST1',
-        custody: ['on_site', 'archived'],
+        custody: ['on_site', 'off_site', 'archived'],
       })
     }, { timeout: 2000 })
 
     await waitFor(() => expect(screen.getByRole('button', { name: /^Export$/i })).not.toBeDisabled(), { timeout: 2000 })
     await user.click(screen.getByRole('button', { name: /^Export$/i }))
     await waitFor(() => {
-      expect(vi.mocked(exportApi.containers).mock.lastCall?.[0]).toMatchObject({ custody: ['on_site', 'archived'] })
+      expect(vi.mocked(exportApi.containers).mock.lastCall?.[0]).toMatchObject({
+        custody: ['on_site', 'off_site', 'archived'],
+      })
     })
   })
 
@@ -223,16 +228,17 @@ describe('ExportModal', () => {
     await user.click(await screen.findByRole('tab', { name: /CSV Upload/i }))
     const fileInput = document.querySelector('input[type="file"]') as HTMLInputElement
     await user.upload(fileInput, new File(['subject_name\nSUBJ-1'], 'subjects.csv', { type: 'text/csv' }))
-    const custodyGroup = await screen.findByRole('radiogroup', { name: 'Custody status' })
-    await user.click(within(custodyGroup).getByRole('radio', { name: 'Archived only' }))
+    const custodyGroup = await screen.findByRole('group', { name: 'Custody status' })
+    await user.click(within(custodyGroup).getByRole('button', { name: 'Off-site' }))
+    await user.click(within(custodyGroup).getByRole('button', { name: 'On-site' }))
 
     await waitFor(() => {
-      expect(vi.mocked(exportApi.containersCountByNames).mock.lastCall?.[0]).toMatchObject({ custody: ['archived'] })
+      expect(vi.mocked(exportApi.containersCountByNames).mock.lastCall?.[0]).toMatchObject({ custody: ['off_site'] })
     }, { timeout: 2000 })
     await waitFor(() => expect(screen.getByRole('button', { name: /^Export$/i })).not.toBeDisabled(), { timeout: 2000 })
     await user.click(screen.getByRole('button', { name: /^Export$/i }))
     await waitFor(() => {
-      expect(vi.mocked(exportApi.containersByNames).mock.lastCall?.[0]).toMatchObject({ custody: ['archived'] })
+      expect(vi.mocked(exportApi.containersByNames).mock.lastCall?.[0]).toMatchObject({ custody: ['off_site'] })
     })
   })
 })

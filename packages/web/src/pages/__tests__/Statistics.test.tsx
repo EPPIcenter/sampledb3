@@ -93,11 +93,11 @@ describe('Statistics', () => {
 
     await user.click(screen.getByRole('button', { name: /try again/i }))
 
-    expect(await screen.findByRole('radiogroup', { name: 'Custody status' })).toBeInTheDocument()
+    expect(await screen.findByRole('group', { name: 'Custody status' })).toBeInTheDocument()
     expect(statisticsApi.get).toHaveBeenCalledTimes(2)
   })
 
-  it('defaults Custody status to On-site and updates metrics when toggling archived views', async () => {
+  it('defaults Custody status to On-site and updates metrics when toggling off-site and archived views', async () => {
     const user = userEvent.setup()
     const makeStats = (specimenTotal: number, containerTotal: number): StatisticsData => ({
       specimens: {
@@ -122,41 +122,59 @@ describe('Statistics', () => {
     })
 
     vi.mocked(statisticsApi.get).mockImplementation(async (filters) => {
-      const custody = filters?.custody
-      if (!custody) return makeStats(12, 10)
-      if (custody.includes('on_site') && custody.includes('archived')) return makeStats(12, 15)
-      if (custody.includes('archived')) return makeStats(12, 5)
-      return makeStats(12, 10)
+      const custody = filters?.custody ?? ['on_site']
+      const perStatus = { on_site: 10, off_site: 3, archived: 5 }
+      return makeStats(12, custody.reduce((sum, status) => sum + perStatus[status], 0))
     })
 
     await render(<Statistics />)
 
-    const custodyGroup = await screen.findByRole('radiogroup', { name: 'Custody status' })
-    expect(within(custodyGroup).getByRole('radio', { name: 'On-site' })).toHaveAttribute('aria-checked', 'true')
-    expect(within(custodyGroup).getByRole('radio', { name: 'Include archived' })).toHaveAttribute('aria-checked', 'false')
-    expect(within(custodyGroup).getByRole('radio', { name: 'Archived only' })).toHaveAttribute('aria-checked', 'false')
+    const custodyGroup = await screen.findByRole('group', { name: 'Custody status' })
+    const toggle = (name: string) => within(custodyGroup).getByRole('button', { name })
+    expect(toggle('On-site')).toHaveAttribute('aria-pressed', 'true')
+    expect(toggle('Off-site')).toHaveAttribute('aria-pressed', 'false')
+    expect(toggle('Archived')).toHaveAttribute('aria-pressed', 'false')
     expect(statisticsApi.get).toHaveBeenLastCalledWith({})
     expect(screen.getByText(/10 containers across 1 types/i)).toBeInTheDocument()
 
-    await user.click(within(custodyGroup).getByRole('radio', { name: 'Include archived' }))
+    // Include off-site alongside on-site.
+    await user.click(toggle('Off-site'))
     await waitFor(() => {
-      expect(statisticsApi.get).toHaveBeenLastCalledWith({ custody: ['on_site', 'archived'] })
-      expect(screen.getByText(/15 containers across 1 types/i)).toBeInTheDocument()
+      expect(statisticsApi.get).toHaveBeenLastCalledWith({ custody: ['on_site', 'off_site'] })
+      expect(screen.getByText(/13 containers across 1 types/i)).toBeInTheDocument()
     })
-    const includeChip = screen.getByRole('button', { name: 'Remove Custody filter' }).parentElement!
-    expect(includeChip).toHaveTextContent('Custody Include archived')
+    expect(toggle('Off-site')).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('button', { name: 'Remove Custody filter' }).parentElement!).toHaveTextContent(
+      'Custody On-site, Off-site',
+    )
 
-    await user.click(within(custodyGroup).getByRole('radio', { name: 'Archived only' }))
+    // Isolate off-site by turning on-site off.
+    await user.click(toggle('On-site'))
     await waitFor(() => {
-      expect(statisticsApi.get).toHaveBeenLastCalledWith({ custody: ['archived'] })
-      expect(screen.getByText(/5 containers across 1 types/i)).toBeInTheDocument()
+      expect(statisticsApi.get).toHaveBeenLastCalledWith({ custody: ['off_site'] })
+      expect(screen.getByText(/3 containers across 1 types/i)).toBeInTheDocument()
     })
-    const archivedChip = screen.getByRole('button', { name: 'Remove Custody filter' }).parentElement!
-    expect(archivedChip).toHaveTextContent('Custody Archived only')
+    expect(screen.getByRole('button', { name: 'Remove Custody filter' }).parentElement!).toHaveTextContent('Custody Off-site')
+
+    // The last selected status cannot be turned off.
+    expect(toggle('Off-site')).toHaveAttribute('aria-disabled', 'true')
+    await user.click(toggle('Off-site'))
+    expect(toggle('Off-site')).toHaveAttribute('aria-pressed', 'true')
+
+    await user.click(toggle('Archived'))
+    await waitFor(() => {
+      expect(statisticsApi.get).toHaveBeenLastCalledWith({ custody: ['off_site', 'archived'] })
+      expect(screen.getByText(/8 containers across 1 types/i)).toBeInTheDocument()
+    })
+    expect(screen.getByRole('button', { name: 'Remove Custody filter' }).parentElement!).toHaveTextContent(
+      'Custody Off-site, Archived',
+    )
 
     await user.click(screen.getByRole('button', { name: 'Remove Custody filter' }))
     await waitFor(() => {
-      expect(within(custodyGroup).getByRole('radio', { name: 'On-site' })).toHaveAttribute('aria-checked', 'true')
+      expect(toggle('On-site')).toHaveAttribute('aria-pressed', 'true')
+      expect(toggle('Off-site')).toHaveAttribute('aria-pressed', 'false')
+      expect(toggle('Archived')).toHaveAttribute('aria-pressed', 'false')
       expect(statisticsApi.get).toHaveBeenLastCalledWith({})
       expect(screen.getByText(/10 containers across 1 types/i)).toBeInTheDocument()
     })
@@ -175,9 +193,9 @@ describe('Statistics', () => {
       )
 
     await render(<Statistics />)
-    const custodyGroup = await screen.findByRole('radiogroup', { name: 'Custody status' })
+    const custodyGroup = await screen.findByRole('group', { name: 'Custody status' })
 
-    await user.click(within(custodyGroup).getByRole('radio', { name: 'Archived only' }))
+    await user.click(within(custodyGroup).getByRole('button', { name: 'Archived' }))
 
     expect(await screen.findByText('Updating statistics…')).toBeInTheDocument()
 

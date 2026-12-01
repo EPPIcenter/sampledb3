@@ -77,7 +77,7 @@ export interface ContainerExportData {
   last_updated: string
   created_by?: string
   updated_by?: string
-  /** `On-site` or `Archived` (ADR 0015). */
+  /** `On-site`, `Off-site` (under an External Location) or `Archived` (ADR 0015). */
   custody_status?: string
   /** Archived container only. */
   archived_at?: string

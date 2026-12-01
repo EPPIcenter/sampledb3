@@ -72,7 +72,22 @@ async function seedCustodyFixtures(db: McpTestContext['db']) {
     },
   })
 
-  return { plate, on1, on2, archived }
+  return { plate, on1, on2, archived, specimen, ul, st }
+}
+
+/** Custody fixtures plus one off-site micronix tube (AWAY-1) on plate P-AWAY under External Location Shipped → Collaborator X. */
+async function seedOffSiteFixtures(db: McpTestContext['db']) {
+  const base = await seedCustodyFixtures(db)
+  const shipped = await createTestLocation(db, { name: 'Shipped', storageTypeId: String(base.st.id), isExternal: true })
+  const collaborator = await createTestLocation(db, {
+    name: 'Collaborator X',
+    parentId: shipped.id,
+    canContainCollections: true,
+  })
+  const awayPlate = await createTestMicronixPlate(db, { name: 'P-AWAY', locationId: collaborator.id })
+  const away = await createTestStorageContainer(db, { specimenId: base.specimen.id, unitId: base.ul.id })
+  await createTestMicronixTube(db, { containerId: away.id, collectionId: awayPlate.id, barcode: 'AWAY-1', position: 'A01' })
+  return { ...base, away }
 }
 
 describe('MCP Container custody (ADR 0015)', () => {
@@ -235,9 +250,9 @@ describe('MCP Container custody (ADR 0015)', () => {
       expect(await refused({ kind: 'study', studyShortCode: 'CUST01', filters: { custody: ['in_freezer'] } })).toBe(
         true,
       )
-      // Off-site custody arrives with External Locations (#201).
+      // Off-site custody is accepted now that External Locations feed Container selection (#201).
       expect(await refused({ kind: 'study', studyShortCode: 'CUST01', filters: { custody: ['off_site'] } })).toBe(
-        true,
+        false,
       )
     })
 
@@ -251,9 +266,95 @@ describe('MCP Container custody (ADR 0015)', () => {
         const serialized = JSON.stringify(tool!.inputSchema)
         expect(serialized).toContain('"custody"')
         expect(serialized).toContain('"on_site"')
+        expect(serialized).toContain('"off_site"')
         expect(serialized).toContain('"archived"')
         expect(tool!.description).toMatch(/Archived/)
       }
+    })
+  })
+
+  describe('off_site custody filter', () => {
+    it('count_containers excludes off-site Containers by default and counts them when filters.custody names off_site', async () => {
+      ctx = await setupMcpTest({
+        seed: async ({ db }) => {
+          await seedOffSiteFixtures(db)
+        },
+      })
+
+      const count = async (filters?: Record<string, unknown>) => {
+        const res = await ctx!.client.callTool({
+          name: 'count_containers',
+          arguments: { selection: { kind: 'study', studyShortCode: 'CUST01', ...(filters ? { filters } : {}) } },
+        })
+        expect(res.isError).not.toBe(true)
+        return parseToolJson(res)
+      }
+
+      expect(await count()).toMatchObject({ count: 2, summary: { custody: ['on_site'] } })
+      expect(await count({ custody: ['off_site'] })).toMatchObject({ count: 1, summary: { custody: ['off_site'] } })
+      expect(await count({ custody: ['on_site', 'off_site'] })).toMatchObject({
+        count: 3,
+        summary: { custody: ['on_site', 'off_site'] },
+      })
+      expect(await count({ custody: ['on_site', 'off_site', 'archived'] })).toMatchObject({ count: 4 })
+    })
+
+    it('preview_containers isolates off-site Containers and reports custody_status Off-site', async () => {
+      ctx = await setupMcpTest({
+        seed: async ({ db }) => {
+          await seedOffSiteFixtures(db)
+        },
+      })
+
+      const res = await ctx.client.callTool({
+        name: 'preview_containers',
+        arguments: {
+          selection: { kind: 'study', studyShortCode: 'CUST01', filters: { custody: ['off_site'] } },
+          columns: ['barcode', 'status', 'custody_status', 'collection_name'],
+        },
+      })
+      expect(res.isError).not.toBe(true)
+      const payload = parseToolJson(res) as { count: number; rows: Array<Record<string, unknown>>; summary: Record<string, unknown> }
+      expect(payload.count).toBe(1)
+      expect(payload.summary.custody).toEqual(['off_site'])
+      expect(payload.rows).toEqual([
+        expect.objectContaining({ barcode: 'AWAY-1', status: 'In Use', custody_status: 'Off-site', collection_name: 'P-AWAY' }),
+      ])
+    })
+
+    it('export_containers includes off-site Containers only when filters.custody names off_site, and from a barcode list always', async () => {
+      ctx = await setupMcpTest({
+        mcpOptions: { publicOrigin: TEST_ORIGIN },
+        seed: async ({ db }) => {
+          await seedOffSiteFixtures(db)
+        },
+      })
+
+      const exportBarcodes = async (selection: Record<string, unknown>) => {
+        const res = await ctx!.client.callTool({
+          name: 'export_containers',
+          arguments: { selection, format: 'json', columns: ['barcode', 'custody_status'] },
+        })
+        expect(res.isError).not.toBe(true)
+        return parseToolJson(res) as { rowCount: number; preview: Array<Record<string, unknown>>; summary: Record<string, unknown> }
+      }
+
+      const byDefault = await exportBarcodes({ kind: 'study', studyShortCode: 'CUST01' })
+      expect(byDefault.rowCount).toBe(2)
+      expect(byDefault.preview.map((r) => r.barcode).sort()).toEqual(['ON-1', 'ON-2'])
+
+      const withOffSite = await exportBarcodes({
+        kind: 'study',
+        studyShortCode: 'CUST01',
+        filters: { custody: ['on_site', 'off_site'] },
+      })
+      expect(withOffSite.rowCount).toBe(3)
+      expect(withOffSite.summary).toMatchObject({ custody: ['on_site', 'off_site'] })
+      expect(withOffSite.preview).toEqual(expect.arrayContaining([{ barcode: 'AWAY-1', custody_status: 'Off-site' }]))
+
+      const byBarcode = await exportBarcodes({ kind: 'micronix_barcodes', barcodes: ['AWAY-1'] })
+      expect(byBarcode.rowCount).toBe(1)
+      expect(byBarcode.preview).toEqual([{ barcode: 'AWAY-1', custody_status: 'Off-site' }])
     })
   })
 
@@ -477,6 +578,8 @@ describe('MCP Container custody (ADR 0015)', () => {
       expect(MCP_SERVER_INSTRUCTIONS).toContain('Archived')
       expect(MCP_SERVER_INSTRUCTIONS).toContain('custody')
       expect(MCP_SERVER_INSTRUCTIONS).toContain('on_site')
+      expect(MCP_SERVER_INSTRUCTIONS).toContain('off_site')
+      expect(MCP_SERVER_INSTRUCTIONS).toContain('External Location')
       expect(MCP_SERVER_INSTRUCTIONS).toContain('archivedCount')
     })
   })

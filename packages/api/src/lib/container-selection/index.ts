@@ -27,7 +27,7 @@ import type {
 } from './types'
 
 export * from './types'
-export { containerAtLocation, containerHasAllTags, containerHasCustody } from './conditions'
+export { containerAtLocation, containerHasAllTags, containerHasCustody, containerOffSite, containerOnSite } from './conditions'
 export { containerTypesFilter, isCustodyStatus, parseCustodyQueryParam, specimenSourceType } from './filters'
 
 /** Select the Containers and Specimens a selection matches, with each Container's type. */

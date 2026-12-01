@@ -1,14 +1,9 @@
 import { useState, useMemo } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { FilterChip, SegmentedControl } from '@eppicenter/ui/react'
+import { FilterChip } from '@eppicenter/ui/react'
 import type { StatisticsData } from '../lib/api/statistics'
-import {
-  CUSTODY_FILTER_OPTIONS,
-  custodyFilterChipValue,
-  custodyFilterToMode,
-  custodyModeToFilter,
-  type CustodyFilterMode,
-} from '../lib/custody'
+import { custodyFilterChipValue, type CustodyStatus } from '../lib/custody'
+import CustodyStatusToggle from '../components/CustodyStatusToggle'
 import StatisticsFilter, { type StatisticsFilters } from '../components/StatisticsFilter'
 import StatCard from '../components/StatCard'
 import StatChart from '../components/StatChart'
@@ -108,8 +103,7 @@ export default function Statistics() {
     setAppliedFilters(newFilters)
   }
 
-  const handleCustodyChange = (mode: CustodyFilterMode) => {
-    const custody = custodyModeToFilter(mode)
+  const handleCustodyChange = (custody: CustodyStatus[] | undefined) => {
     const next: StatisticsFilters = { ...appliedFilters }
     if (custody) {
       next.custody = custody
@@ -397,13 +391,7 @@ export default function Statistics() {
             <span className="text-sm font-medium" style={{ color: 'rgb(var(--app-text-muted))' }}>
               Custody
             </span>
-            <SegmentedControl
-              size="sm"
-              label="Custody status"
-              value={custodyFilterToMode(appliedFilters.custody)}
-              onChange={handleCustodyChange}
-              options={CUSTODY_FILTER_OPTIONS}
-            />
+            <CustodyStatusToggle value={appliedFilters.custody} onChange={handleCustodyChange} />
           </div>
         </div>
 

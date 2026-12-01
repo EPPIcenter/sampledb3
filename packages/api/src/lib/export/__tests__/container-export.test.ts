@@ -69,12 +69,12 @@ describe('Container export executors', () => {
     return row
   }
 
-  async function seedTube(specimenId: number, barcode?: string) {
+  async function seedTube(specimenId: number, barcode?: string, collectionId = plateId) {
     const container = await createTestStorageContainer(db, { specimenId, unitId })
     barcodeCount += 1
     await createTestMicronixTube(db, {
       containerId: container.id,
-      collectionId: plateId,
+      collectionId,
       barcode: barcode ?? `MX${barcodeCount}`,
     })
     return container
@@ -509,6 +509,98 @@ describe('Container export executors', () => {
 
       expect(byDefault.count).toBe(1)
       expect(included.count).toBe(2)
+    })
+  })
+
+  describe('Off-site custody (#185)', () => {
+    /** One Study whose Subject has a stored tube, an off-site tube under an External Location, and an Archived tube. */
+    async function seedOnOffAndArchived() {
+      const study = await createTestStudy(db, { title: 'Custody', shortCode: 'OFF' })
+      const subject = await createTestStudySubject(db, { studyId: study.id, name: 'S01' })
+      const specimen = await seedSpecimen({ studySubjectId: subject.id }, '2024-01-01')
+      const storageTypeId = String((await createTestStorageType(db, { name: 'Shipping' })).id)
+      const shipped = await createTestLocation(db, { name: 'Shipped', storageTypeId, isExternal: true })
+      const collaborator = await createTestLocation(db, {
+        name: 'Collaborator X',
+        parentId: shipped.id,
+        canContainCollections: true,
+      })
+      const awayPlate = (await createTestMicronixPlate(db, { name: 'Away plate', locationId: collaborator.id })).id
+      const stored = await seedTube(specimen.id, 'HOME-1')
+      const offSite = await seedTube(specimen.id, 'AWAY-1', awayPlate)
+      const archived = await createTestArchivedContainer(db, {
+        containerType: 'micronix_tube',
+        barcode: 'GONE-1',
+        specimenId: specimen.id,
+        unitId,
+        archiveReason: 'lost',
+      })
+      return { stored, offSite, archived }
+    }
+
+    type Custody = ('on_site' | 'off_site' | 'archived')[]
+
+    it('Study export excludes off-site Containers by default and includes or isolates them on request', async () => {
+      const { stored, offSite, archived } = await seedOnOffAndArchived()
+      const run = async (custody?: Custody) => {
+        const result = await runSingleStudyContainerExportGet(db, {
+          filters: { study: 'OFF', ...(custody ? { custody } : {}) },
+          format: 'json',
+          columns: ['container_id', 'custody_status'],
+        })
+        if (result.kind !== 'json') throw new Error('expected a JSON export')
+        return result.json.containers as ContainerExportData[]
+      }
+
+      expect(containerIds(await run())).toEqual([stored.id])
+      expect(containerIds(await run(['off_site']))).toEqual([offSite.id])
+      expect(containerIds(await run(['on_site', 'off_site']))).toEqual([stored.id, offSite.id])
+      expect(containerIds(await run(['on_site', 'off_site', 'archived']))).toEqual([stored.id, offSite.id, archived.id])
+      const statuses = new Map((await run(['on_site', 'off_site', 'archived'])).map((row) => [row.container_id, row.custody_status]))
+      expect(statuses).toEqual(
+        new Map([
+          [stored.id, 'On-site'],
+          [offSite.id, 'Off-site'],
+          [archived.id, 'Archived'],
+        ]),
+      )
+    })
+
+    it('Multi-Study export excludes off-site Containers by default and honours off_site in count and export', async () => {
+      const { stored, offSite } = await seedOnOffAndArchived()
+      const entries = [{ study_short_code: 'OFF', subject_name: 'S01' }]
+
+      const byDefault = await runMultiStudyContainerExportPost(db, { entries, filters: {}, format: 'json', columns })
+      const offSiteOnly = await runMultiStudyContainerExportPost(db, {
+        entries,
+        filters: { custody: ['off_site'] },
+        format: 'json',
+        columns,
+      })
+      const counted = await runMultiStudyContainerExportPost(db, {
+        entries,
+        filters: { custody: ['on_site', 'off_site'] },
+        format: 'json',
+        countOnly: true,
+      })
+
+      if (!('data' in byDefault) || !('data' in offSiteOnly)) throw new Error('expected export envelopes')
+      expect(containerIds(byDefault.data)).toEqual([stored.id])
+      expect(containerIds(offSiteOnly.data)).toEqual([offSite.id])
+      expect(counted).toMatchObject({ count: 2 })
+    })
+
+    it('Barcode export always includes off-site Containers and reports them as Off-site', async () => {
+      const { offSite } = await seedOnOffAndArchived()
+
+      const result = await runBarcodeContainerExportPost(db, {
+        barcodes: ['AWAY-1'],
+        format: 'json',
+        columns: ['container_id', 'custody_status'],
+      })
+
+      expect(result.summary).toMatchObject({ total_containers: 1, archived_count: 0 })
+      expect(result.data).toEqual([expect.objectContaining({ container_id: offSite.id, custody_status: 'Off-site' })])
     })
   })
 })

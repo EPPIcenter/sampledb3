@@ -133,7 +133,7 @@ export async function createTestContainerTypeUnit(db: Database, data: {
  */
 export async function createTestStorageContainer(
   db: Database,
-  options?: { specimenId?: number; unitId?: number; created?: string }
+  options?: { specimenId?: number; unitId?: number; created?: string; remainingQuantity?: number }
 ) {
   // Create unit if not provided
   let unitId = options?.unitId
@@ -157,8 +157,8 @@ export async function createTestStorageContainer(
   const [result] = await db.insert(storageContainer).values({
     specimenId,
     unitId: unitId as number,
-    totalQuantity: 1.0,
-    remainingQuantity: 1.0,
+    totalQuantity: Math.max(1.0, options?.remainingQuantity ?? 1.0),
+    remainingQuantity: options?.remainingQuantity ?? 1.0,
     ...(options?.created ? { created: options.created } : {}),
   }).returning()
   return result
