@@ -3,6 +3,7 @@ import type { Database } from '../../../db/client'
 import type { Database as SQLiteDatabase } from 'bun:sqlite'
 import { setupTestDatabase, cleanupTestDatabase } from '../../../__tests__/helpers/db-setup'
 import {
+  createTestArchivedContainer,
   createTestSpecimen,
   createTestSpecimenType,
   createTestStorageContainer,
@@ -140,6 +141,51 @@ describe('subject-read', () => {
 
     it('throws NotFoundError for missing subject', async () => {
       await expect(getSubjectSummary(testDb, 99999)).rejects.toThrow(NotFoundError)
+    })
+
+    it('includes archive metadata and omits collectionName for Archived containers on a subject specimen', async () => {
+      const study = await createTestStudy(testDb, { title: 'Archive Study', shortCode: 'ARCH1' })
+      const subject = await createTestStudySubject(testDb, { studyId: study.id, name: 'Subj Arch' })
+      const specimenType = await createTestSpecimenType(testDb, { name: 'DBS' })
+      const spec = await createTestSpecimen(testDb, specimenType.id, { studySubjectId: subject.id })
+      const unit = await createTestUnit(testDb, { symbol: 'spots', name: 'spots', category: 'count' })
+      const archived = await createTestArchivedContainer(testDb, {
+        containerType: 'cryovial_tube',
+        specimenId: spec.id,
+        unitId: unit.id,
+        remainingQuantity: 3,
+        barcode: 'SUBJ-ARCH-1',
+        archiveReason: 'consumed',
+        lastPlacement: {
+          collectionType: 'cryovial_box',
+          collectionId: 9,
+          collectionName: 'Cryo Box 9',
+          position: 'B02',
+          locationPath: 'Freezer A',
+        },
+      })
+
+      const result = await getSubjectSummary(testDb, subject.id)
+
+      expect(result.specimens).toHaveLength(1)
+      expect(result.specimens[0]?.unitBreakdown).toEqual({})
+      expect(result.specimens[0]?.containers).toEqual([
+        expect.objectContaining({
+          id: archived.id,
+          type: 'cryovial_tube',
+          archivedAt: archived.archivedAt,
+          archiveReason: 'consumed',
+          collectionName: undefined,
+          collectionId: undefined,
+          lastPlacement: {
+            collectionType: 'cryovial_box',
+            collectionId: 9,
+            collectionName: 'Cryo Box 9',
+            position: 'B02',
+            locationPath: 'Freezer A',
+          },
+        }),
+      ])
     })
   })
 

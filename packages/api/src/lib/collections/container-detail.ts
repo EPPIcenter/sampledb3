@@ -15,6 +15,7 @@ function toEnrichedStorageContainer(view: ContainerReadView): EnrichedStorageCon
     lastUpdated: container.lastUpdated,
     ...(view.createdByUser ? { createdByUser: view.createdByUser } : {}),
     ...(view.updatedByUser ? { updatedByUser: view.updatedByUser } : {}),
+    ...(container.archivedAt != null ? { archivedAt: container.archivedAt } : {}),
     specimen: specimen
       ? {
           id: specimen.id,

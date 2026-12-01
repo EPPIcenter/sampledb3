@@ -161,7 +161,16 @@ export default function ControlBatchDetail() {
   const composition = batch.composition
 
   const formatInventorySummary = () => {
-    if (!summary.inventory || summary.inventory.length === 0) return null
+    if (!summary.inventory || summary.inventory.length === 0) {
+      if (summary.totalContainers > 0) {
+        return (
+          <p className="text-sm" style={{ color: 'rgb(var(--app-text-muted))' }}>
+            No containers currently in storage
+          </p>
+        )
+      }
+      return null
+    }
 
     return (
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -358,8 +367,25 @@ export default function ControlBatchDetail() {
             <div className="dashboard-card p-6 blood-controls-reveal blood-controls-reveal-3">
               <div className="flex items-center justify-between mb-4">
                 <h2 className="blood-controls-section-title">Stock & Availability</h2>
-                <div className="flex items-center gap-1.5 px-2 py-1 rounded-full border" style={{ background: 'rgb(var(--app-trend-up) / 0.1)', color: 'rgb(var(--app-success-text))', borderColor: 'rgb(var(--app-trend-up) / 0.3)' }}>
-                  <span className="w-2 h-2 rounded-full animate-pulse" style={{ background: 'rgb(var(--app-trend-up))' }} />
+                <div
+                  className="flex items-center gap-1.5 px-2 py-1 rounded-full border"
+                  style={
+                    (summary.totalRemainingQuantity || 0) > 0
+                      ? {
+                          background: 'rgb(var(--app-trend-up) / 0.1)',
+                          color: 'rgb(var(--app-success-text))',
+                          borderColor: 'rgb(var(--app-trend-up) / 0.3)',
+                        }
+                      : {
+                          background: 'rgb(var(--app-surface))',
+                          color: 'rgb(var(--app-text-muted))',
+                          borderColor: 'rgb(var(--app-border))',
+                        }
+                  }
+                >
+                  {(summary.totalRemainingQuantity || 0) > 0 && (
+                    <span className="w-2 h-2 rounded-full animate-pulse" style={{ background: 'rgb(var(--app-trend-up))' }} />
+                  )}
                   <span className="text-xs font-bold uppercase tracking-tight">
                     {(summary.totalRemainingQuantity || 0).toLocaleString()} units in stock
                   </span>

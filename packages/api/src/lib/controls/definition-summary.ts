@@ -16,7 +16,7 @@ import {
   paper,
   location,
 } from '../../db/schema'
-import { eq, and, inArray, desc, sql } from 'drizzle-orm'
+import { eq, and, inArray, isNull, desc, sql } from 'drizzle-orm'
 import { parseControlProperties } from '../control-properties'
 import { NotFoundError } from '../error-handler'
 import {
@@ -143,7 +143,7 @@ export async function getBloodControlDefinitionSummary(
         .from(storageContainer)
         .leftJoin(specimen, eq(storageContainer.specimenId, specimen.id))
         .leftJoin(unit, eq(storageContainer.unitId, unit.id))
-        .where(eq(specimen.controlBatchId, batch.id))
+        .where(and(eq(specimen.controlBatchId, batch.id), isNull(storageContainer.archivedAt)))
         .groupBy(unit.id)
 
       return {

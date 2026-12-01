@@ -1,4 +1,5 @@
-import type { ContainerWriteInput } from '@sampledb/contract'
+import type { ArchiveReason, ContainerWriteInput } from '@sampledb/contract'
+import type { ContainerLastPlacementWire } from '@sampledb/contract/wire'
 import { api } from './client'
 import type { Study, StudySubject, Specimen } from './types'
 
@@ -31,6 +32,9 @@ export interface SubjectSummarySpecimen {
     position?: string
     collectionId?: number
     locationPath?: string
+    archivedAt?: string
+    archiveReason?: ArchiveReason
+    lastPlacement?: ContainerLastPlacementWire
   }>
 }
 

@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import type { Database } from '../../../db/client'
 import { setupTestDatabase, cleanupTestDatabase } from '../../../__tests__/helpers/db-setup'
 import {
+  createTestArchivedContainer,
   createTestControlBatch,
   createTestControlDefinition,
   createTestLocation,
@@ -89,5 +90,57 @@ describe('batch-summary', () => {
 
   it('throws NotFoundError for missing batch', async () => {
     await expect(getBloodControlBatchSummary(testDb, 99999)).rejects.toBeInstanceOf(NotFoundError)
+  })
+
+  it('excludes Archived containers from batch in-stock inventory while exposing archive fields on specimen containers', async () => {
+    const definition = await createTestControlDefinition(testDb, { controlType: 'blood' })
+    const batch = await createTestControlBatch(testDb, definition.id, { name: 'Archived batch' })
+    const specimenType = await createTestSpecimenType(testDb, { name: 'Control' })
+    const spec = await createTestSpecimen(testDb, specimenType.id, { controlBatchId: batch.id })
+    const unit = await createTestUnit(testDb, {
+      symbol: `uL-archbatch-${Date.now()}`,
+      name: 'microliter',
+      category: 'volume',
+    })
+    const archived = await createTestArchivedContainer(testDb, {
+      containerType: 'micronix_tube',
+      specimenId: spec.id,
+      unitId: unit.id,
+      remainingQuantity: 25,
+      barcode: 'CTRL-ARCH-1',
+      archiveReason: 'shipped',
+      lastPlacement: {
+        collectionType: 'micronix_plate',
+        collectionId: 42,
+        collectionName: 'Control Plate 1',
+        position: 'C04',
+        locationPath: 'Freezer 1',
+      },
+    })
+
+    const result = await getBloodControlBatchSummary(testDb, batch.id)
+
+    expect(result.summary.totalRemainingQuantity).toBe(0)
+    expect(result.summary.inventory).toEqual([])
+    expect(result.specimens).toHaveLength(1)
+    expect(result.specimens[0]?.unitBreakdown).toEqual({})
+    expect(result.specimens[0]?.containers).toEqual([
+      expect.objectContaining({
+        id: archived.id,
+        type: 'micronix_tube',
+        remainingQuantity: 25,
+        archivedAt: archived.archivedAt,
+        archiveReason: 'shipped',
+        collectionName: undefined,
+        collectionId: undefined,
+        lastPlacement: {
+          collectionType: 'micronix_plate',
+          collectionId: 42,
+          collectionName: 'Control Plate 1',
+          position: 'C04',
+          locationPath: 'Freezer 1',
+        },
+      }),
+    ])
   })
 })

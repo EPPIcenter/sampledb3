@@ -138,4 +138,56 @@ describe('SubjectDetail', () => {
     expect(await screen.findByText(/Created Feb 5, 2026 by Alice Subj/i)).toBeInTheDocument()
     expect(screen.getByText(/Updated Feb 6, 2026 by Bob Subj \(deactivated\)/i)).toBeInTheDocument()
   })
+
+  it('shows Archived pill and Not in storage for archived containers on Subject detail (#195)', async () => {
+    vi.mocked(subjectsApi.getSummary).mockResolvedValueOnce({
+      subject: {
+        id: 1,
+        studyId: 1,
+        name: 'Subject 1',
+        created: '2026-02-05 10:00:00',
+        lastUpdated: '2026-02-06 11:00:00',
+        study: { id: 1, title: 'Study 1', shortCode: 'ST1' },
+      },
+      specimens: [
+        {
+          id: 10,
+          specimenTypeId: 1,
+          specimenTypeName: 'DBS',
+          collectionDate: '2026-02-05',
+          created: '2026-02-05 10:00:00',
+          lastUpdated: '2026-02-05 10:00:00',
+          containerCount: 1,
+          containerBreakdown: { cryovial_tube: 1 },
+          unitBreakdown: {},
+          containers: [
+            {
+              id: 88,
+              type: 'cryovial_tube',
+              remainingQuantity: 4,
+              unit: 'spots',
+              archivedAt: '2026-04-01 12:00:00',
+              archiveReason: 'lost',
+            },
+          ],
+        },
+      ],
+      summary: {
+        totalSpecimens: 1,
+        totalContainers: 1,
+        specimenTypes: [{ name: 'DBS', count: 1 }],
+        containerTypes: { cryovial_tube: 1 },
+        collectionDateRange: { earliest: '2026-02-05', latest: '2026-02-05' },
+        timeline: [{ id: 10, date: '2026-02-05', specimenTypeName: 'DBS', specimenTypeId: 1 }],
+      },
+    })
+
+    await render(<SubjectDetail />)
+
+    const archivedLink = await screen.findByRole('link', { name: /Archived/i })
+    expect(archivedLink).toHaveAttribute('href', '/containers/88')
+    expect(archivedLink).toHaveTextContent('Not in storage')
+    expect(screen.queryByText('In Use')).not.toBeInTheDocument()
+    expect(screen.queryByText('Unknown')).not.toBeInTheDocument()
+  })
 })

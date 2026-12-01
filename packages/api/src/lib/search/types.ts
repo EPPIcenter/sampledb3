@@ -8,6 +8,7 @@ export type SearchResult = {
   barcode?: string | null
   locationId?: number | null
   locationPath?: string
+  archived?: boolean
   data: unknown
 }
 

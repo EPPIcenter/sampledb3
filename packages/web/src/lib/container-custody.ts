@@ -19,6 +19,20 @@ const COLLECTION_TYPE_LABELS: Record<ContainerLastPlacementWire['collectionType'
   sheet: 'Sheet',
 }
 
+export type ContainerStatusLabel = 'Archived' | 'In Use' | 'Exhausted'
+
+/**
+ * User-facing status label for a Container: Archived takes precedence over quantity
+ * status (ADR 0015), so an Archived container never reports In Use.
+ */
+export function getContainerStatusLabel(container: {
+  archivedAt?: string | null
+  remainingQuantity?: number | null
+}): ContainerStatusLabel {
+  if (container.archivedAt != null) return 'Archived'
+  return (container.remainingQuantity ?? 0) > 0 ? 'In Use' : 'Exhausted'
+}
+
 /**
  * Where an Archived container was, in one line: "Micronix plate Plate 9, position B03".
  * The Location path is shown separately.

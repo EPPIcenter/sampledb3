@@ -22,6 +22,7 @@ export interface BaseSearchResult {
   title: string
   subtitle: string
   url: string
+  archived?: boolean
   data: unknown
 }
 

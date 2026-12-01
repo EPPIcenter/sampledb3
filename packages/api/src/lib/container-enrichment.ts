@@ -1,3 +1,5 @@
+import { archiveReasonSchema, type ArchiveReason } from '@sampledb/contract'
+import type { ContainerLastPlacementWire } from '@sampledb/contract/wire'
 import type { Database } from '../db/client'
 import { parseStoredTimestamp } from './datetime'
 import { isIsoCalendarDate } from './date-filters'
@@ -6,6 +8,8 @@ import {
   type ContainerPlacement,
 } from './container-placement'
 
+const LAST_PLACEMENT_COLLECTION_TYPES = new Set<string>(['micronix_plate', 'cryovial_box', 'sheet'])
+
 export type StorageContainerSummaryRow = {
   id: number
   specimenId: number
@@ -13,6 +17,13 @@ export type StorageContainerSummaryRow = {
   totalQuantity?: number | null
   remainingQuantity?: number | null
   unitSymbol?: string | null
+  archivedAt?: string | null
+  archiveReason?: string | null
+  archivedFromCollectionType?: string | null
+  archivedFromCollectionId?: number | null
+  archivedFromCollectionName?: string | null
+  archivedFromPosition?: string | null
+  archivedFromLocationPath?: string | null
 }
 
 export type SpecimenSummaryInput = {
@@ -29,10 +40,13 @@ export type EnrichedContainerDetail = {
   remainingQuantity: number
   unit: string
   comment?: string
-  collectionName: string
+  collectionName?: string
   position?: string
   collectionId?: number
   locationPath?: string
+  archivedAt?: string
+  archiveReason?: ArchiveReason
+  lastPlacement?: ContainerLastPlacementWire
 }
 
 export type EnrichedSpecimenSummary = {
@@ -80,6 +94,18 @@ function collectionNameFromPlacement(placement: ContainerPlacement): string {
   return placement.collection?.name ?? 'Unknown'
 }
 
+function lastPlacementFromSummaryRow(row: StorageContainerSummaryRow): ContainerLastPlacementWire | undefined {
+  const collectionType = row.archivedFromCollectionType
+  if (collectionType == null || !LAST_PLACEMENT_COLLECTION_TYPES.has(collectionType)) return undefined
+  return {
+    collectionType: collectionType as ContainerLastPlacementWire['collectionType'],
+    ...(row.archivedFromCollectionId != null ? { collectionId: row.archivedFromCollectionId } : {}),
+    ...(row.archivedFromCollectionName != null ? { collectionName: row.archivedFromCollectionName } : {}),
+    ...(row.archivedFromPosition != null ? { position: row.archivedFromPosition } : {}),
+    ...(row.archivedFromLocationPath != null ? { locationPath: row.archivedFromLocationPath } : {}),
+  }
+}
+
 /** Build per-specimen container breakdown from storage rows and placement info. */
 export function enrichSpecimensWithContainers(
   specimens: SpecimenSummaryInput[],
@@ -106,18 +132,26 @@ export function enrichSpecimensWithContainers(
 
     for (const c of specContainers) {
       const placement = placementMap.get(c.id)!
+      const isArchived = c.archivedAt != null
       containerBreakdown[placement.containerType] = (containerBreakdown[placement.containerType] || 0) + 1
       const unit = (c.unitSymbol as string | null) ?? defaultUnit
-      unitBreakdown[unit] = (unitBreakdown[unit] || 0) + (c.remainingQuantity ?? 0)
+      if (!isArchived) {
+        unitBreakdown[unit] = (unitBreakdown[unit] || 0) + (c.remainingQuantity ?? 0)
+      }
+      const parsedReason = isArchived ? archiveReasonSchema.safeParse(c.archiveReason) : null
+      const lastPlacement = isArchived ? lastPlacementFromSummaryRow(c) : undefined
       const detail: EnrichedContainerDetail = {
         id: c.id,
         type: placement.containerType,
         remainingQuantity: c.remainingQuantity ?? 0,
         unit,
-        collectionName: collectionNameFromPlacement(placement),
+        collectionName: isArchived ? undefined : collectionNameFromPlacement(placement),
         position: placement.collection?.position ?? undefined,
         collectionId: placement.collection?.id,
         locationPath: placement.locationPath,
+        ...(isArchived ? { archivedAt: c.archivedAt! } : {}),
+        ...(parsedReason?.success ? { archiveReason: parsedReason.data } : {}),
+        ...(lastPlacement ? { lastPlacement } : {}),
       }
       if (includeComment) {
         detail.comment = c.comment ?? undefined
@@ -140,7 +174,7 @@ export function enrichSpecimensWithContainers(
   })
 }
 
-/** Aggregate inventory by container type and unit. */
+/** Aggregate inventory by container type and unit, excluding Archived containers (ADR 0015). */
 export function buildInventoryBreakdown(
   containers: StorageContainerSummaryRow[],
   placementMap: Map<number, ContainerPlacement>,
@@ -154,6 +188,7 @@ export function buildInventoryBreakdown(
   }>()
 
   for (const container of containers) {
+    if (container.archivedAt != null) continue
     const placement = placementMap.get(container.id)!
     const unitSymbol = container.unitSymbol || 'units'
     const key = `${placement.containerType}|${unitSymbol}`
@@ -241,8 +276,9 @@ export function buildSpecimenCollectionSummary(
   }
 
   if (options?.includeInventory) {
-    summary.totalRemainingQuantity = containers.reduce((sum, c) => sum + (c.remainingQuantity || 0), 0)
-    summary.inventory = buildInventoryBreakdown(containers, placementMap)
+    const storedContainers = containers.filter((c) => c.archivedAt == null)
+    summary.totalRemainingQuantity = storedContainers.reduce((sum, c) => sum + (c.remainingQuantity || 0), 0)
+    summary.inventory = buildInventoryBreakdown(storedContainers, placementMap)
   }
 
   return summary

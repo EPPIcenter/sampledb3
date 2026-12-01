@@ -8,7 +8,7 @@ import {
   paper,
   staticWell,
 } from '../../db/schema'
-import { eq, sql, type SQL } from 'drizzle-orm'
+import { eq, isNull, sql, type SQL } from 'drizzle-orm'
 
 export type ControlInventoryCountGroupBy = 'batch' | 'definition'
 export type ControlInventoryCountScope = 'all' | 'in_stock'
@@ -22,16 +22,23 @@ const TUBE_TYPE_EXISTS = sql`EXISTS (SELECT 1 FROM micronix_tube WHERE micronix_
     EXISTS (SELECT 1 FROM cryovial_tube WHERE cryovial_tube.id = ${storageContainer.id}) OR
     EXISTS (SELECT 1 FROM static_well WHERE static_well.id = ${storageContainer.id})`
 
+function spotStockFilter(countScope: ControlInventoryCountScope): SQL | undefined {
+  if (countScope === 'in_stock') {
+    return isNull(storageContainer.archivedAt)
+  }
+  return undefined
+}
+
 function tubeStockFilter(countScope: ControlInventoryCountScope): SQL | undefined {
   if (countScope === 'in_stock') {
-    return sql`${storageContainer.remainingQuantity} > 0`
+    return sql`${storageContainer.archivedAt} IS NULL AND ${storageContainer.remainingQuantity} > 0`
   }
   return undefined
 }
 
 function tubeCountWhere(countScope: ControlInventoryCountScope): SQL {
   if (countScope === 'in_stock') {
-    return sql`(${TUBE_TYPE_EXISTS}) AND ${storageContainer.remainingQuantity} > 0`
+    return sql`(${TUBE_TYPE_EXISTS}) AND ${storageContainer.archivedAt} IS NULL AND ${storageContainer.remainingQuantity} > 0`
   }
   return TUBE_TYPE_EXISTS
 }
@@ -60,7 +67,8 @@ export type DefinitionGroupedSubqueries = {
 
 export type ControlInventoryCountSubqueries = BatchGroupedSubqueries | DefinitionGroupedSubqueries
 
-function buildBatchSpotCountSubquery(database: Database) {
+function buildBatchSpotCountSubquery(database: Database, countScope: ControlInventoryCountScope) {
+  const stockFilter = spotStockFilter(countScope)
   return database
     .select({
       batchId: specimen.controlBatchId,
@@ -69,6 +77,7 @@ function buildBatchSpotCountSubquery(database: Database) {
     .from(specimen)
     .innerJoin(storageContainer, eq(specimen.id, storageContainer.specimenId))
     .innerJoin(paper, eq(storageContainer.id, paper.id))
+    .where(stockFilter)
     .groupBy(specimen.controlBatchId)
     .as('control_spot_counts')
 }
@@ -142,7 +151,8 @@ function buildBatchSpecimenCountSubquery(database: Database) {
     .as('control_specimen_counts')
 }
 
-function buildDefinitionSpotCountSubquery(database: Database) {
+function buildDefinitionSpotCountSubquery(database: Database, countScope: ControlInventoryCountScope) {
+  const stockFilter = spotStockFilter(countScope)
   return database
     .select({
       definitionId: controlBatch.controlDefinitionId,
@@ -152,6 +162,7 @@ function buildDefinitionSpotCountSubquery(database: Database) {
     .innerJoin(controlBatch, eq(specimen.controlBatchId, controlBatch.id))
     .innerJoin(storageContainer, eq(specimen.id, storageContainer.specimenId))
     .innerJoin(paper, eq(storageContainer.id, paper.id))
+    .where(stockFilter)
     .groupBy(controlBatch.controlDefinitionId)
     .as('control_spot_counts')
 }
@@ -241,7 +252,7 @@ export function buildControlInventoryCountSubqueries(
     return {
       groupBy: 'batch',
       groupKey: 'batchId',
-      spotCounts: buildBatchSpotCountSubquery(database),
+      spotCounts: buildBatchSpotCountSubquery(database, countScope),
       micronixCounts: buildBatchMicronixCountSubquery(database, countScope),
       cryovialCounts: buildBatchCryovialCountSubquery(database, countScope),
       staticWellCounts: buildBatchStaticWellCountSubquery(database, countScope),
@@ -253,7 +264,7 @@ export function buildControlInventoryCountSubqueries(
   return {
     groupBy: 'definition',
     groupKey: 'definitionId',
-    spotCounts: buildDefinitionSpotCountSubquery(database),
+    spotCounts: buildDefinitionSpotCountSubquery(database, countScope),
     micronixCounts: buildDefinitionMicronixCountSubquery(database, countScope),
     cryovialCounts: buildDefinitionCryovialCountSubquery(database, countScope),
     staticWellCounts: buildDefinitionStaticWellCountSubquery(database, countScope),
