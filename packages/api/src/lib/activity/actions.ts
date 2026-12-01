@@ -8,6 +8,7 @@
  * Later tickets (#170, #172, #173) may extend this registry as they wire domain events.
  */
 import { z } from 'zod'
+import { archiveReasonSchema } from '@sampledb/contract'
 import type { ActivityCategory } from './types'
 
 export interface ActivityActionDefinition {
@@ -220,6 +221,19 @@ export const ACTIVITY_ACTION_REGISTRY = {
         sourceCollections: z.array(collectionRefSchema).optional(),
         sourceCollectionsTotal: nonNegInt.optional(),
         sourceCollectionsTruncated: z.boolean().optional(),
+      })
+      .strict(),
+  },
+  'container.archived': {
+    category: 'move',
+    freeTextFields: [],
+    summarySchema: z
+      .object({
+        containerType: z.enum(['micronix_tube', 'cryovial_tube', 'paper', 'static_well']),
+        reason: archiveReasonSchema.optional(),
+        remainingQuantity: fieldChangeSchema.optional(),
+        sourceCollection: collectionRefSchema.optional(),
+        sourcePosition: z.string().min(1).optional(),
       })
       .strict(),
   },

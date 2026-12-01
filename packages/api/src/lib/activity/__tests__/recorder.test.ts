@@ -507,6 +507,30 @@ describe('activity recorder and action registry', () => {
       ).rejects.toThrow()
     })
 
+    it('files container.archived under move and rejects barcode lists and unknown reasons in its summary', async () => {
+      expect(ACTIVITY_ACTION_REGISTRY['container.archived'].category).toBe('move')
+      const valid = {
+        containerType: 'micronix_tube',
+        reason: 'consumed',
+        remainingQuantity: { from: 0.5, to: 0 },
+        sourceCollection: { type: 'micronix_plate', id: 4, name: 'Plate 4' },
+        sourcePosition: 'B03',
+      }
+      await expect(
+        recordActivity(db, { action: 'container.archived', targetType: 'container', targetId: 1, summary: valid }),
+      ).resolves.toMatchObject({ foldedIntoScope: false })
+
+      for (const summary of [
+        { ...valid, barcodes: ['MT-1', 'MT-2'] },
+        { ...valid, reason: 'gone' },
+        { ...valid, containerType: 'unknown' },
+      ]) {
+        await expect(
+          recordActivity(db, { action: 'container.archived', targetType: 'container', targetId: 1, summary }),
+        ).rejects.toThrow()
+      }
+    })
+
     it('registers actions needed by #170, #172, and #173', () => {
       const expectedActions = [
         // #170
@@ -519,6 +543,8 @@ describe('activity recorder and action registry', () => {
         'paper.moved',
         'collection.moved',
         'sheet.moved',
+        // #187 (ADR 0015)
+        'container.archived',
         'location.created',
         'location.updated',
         'location.deleted',

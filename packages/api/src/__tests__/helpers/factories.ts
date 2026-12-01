@@ -1,3 +1,4 @@
+import type { ArchiveReason } from '@sampledb/contract'
 import type { Database as SQLiteDatabase } from 'bun:sqlite'
 import type { Database } from '../../db/client'
 import {
@@ -328,7 +329,7 @@ export async function createTestArchivedContainer(
     remainingQuantity?: number
     archivedAt?: string
     archivedBy?: number | null
-    archiveReason?: string | null
+    archiveReason?: ArchiveReason | null
     lastPlacement?: {
       collectionType: 'micronix_plate' | 'cryovial_box' | 'sheet'
       collectionId?: number | null

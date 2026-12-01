@@ -24,6 +24,7 @@ export type EnrichedContainerApi = StorageContainer & {
   staticWell?: StaticWellSubtypeDetails
   createdByUser?: UserAttributionWire
   updatedByUser?: UserAttributionWire
+  archivedByUser?: UserAttributionWire
 }
 
 export function toEnrichedContainerApi(view: ContainerReadView): EnrichedContainerApi {
@@ -41,6 +42,7 @@ export function toEnrichedContainerApi(view: ContainerReadView): EnrichedContain
     staticWell: view.staticWell,
     ...(view.createdByUser ? { createdByUser: view.createdByUser } : {}),
     ...(view.updatedByUser ? { updatedByUser: view.updatedByUser } : {}),
+    ...(view.archivedByUser ? { archivedByUser: view.archivedByUser } : {}),
   }
 }
 

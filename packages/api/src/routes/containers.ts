@@ -3,7 +3,7 @@ import type { Database } from '../db/client'
 import { storageContainer, micronixTube, cryovialTube, paper, staticWell, tag, storageContainerTag, unit } from '../db/schema'
 import { eq, and, sql, inArray } from 'drizzle-orm'
 import { z } from 'zod'
-import { containerQuantityBoundsError } from '@sampledb/contract'
+import { archiveContainerRequestSchema, containerQuantityBoundsError } from '@sampledb/contract'
 import { validatePage, validateLimit } from '../lib/constants'
 import { createAuthMiddleware, createMemberMiddleware } from '../middleware/auth'
 import { utcNow } from '../lib/datetime'
@@ -20,6 +20,7 @@ import {
   ValidationError,
 } from '../lib/error-handler'
 import { withWriteTransaction } from '../db/write-transaction'
+import { archiveContainer } from '../lib/container-custody'
 import { validateUnitForContainerType } from '../lib/validation'
 import { containerAtLocation, containerHasAllTags } from '../lib/container-selection'
 import { idListQueryParam, idQueryParam } from '../lib/query-params'
@@ -412,6 +413,39 @@ containers.patch('/:id', memberMiddleware, async (c) => {
     })
 
     const enriched = await enrichContainerForApi(database, updated)
+    return c.json({ container: mapEnrichedContainerToWire(enriched) })
+  } catch (error: unknown) {
+    return handleRouteError(error, c)
+  }
+})
+
+// Archive a Container: take it out of its Collection and Grid position, keep its record (ADR 0015).
+containers.post('/:id/archive', memberMiddleware, async (c) => {
+  try {
+    const id = parseInt(requireParam(c, 'id'))
+    if (isNaN(id)) {
+      throw new ValidationError('Invalid container ID')
+    }
+    // Every field is optional, so an empty body archives with no reason.
+    const raw = await c.req.text()
+    let json: unknown = {}
+    if (raw.trim() !== '') {
+      try {
+        json = JSON.parse(raw)
+      } catch {
+        throw new ValidationError('Request body must be JSON')
+      }
+    }
+    const { reason, zeroRemainingQuantity } = archiveContainerRequestSchema.parse(json)
+
+    const archived = await archiveContainer(database, {
+      containerId: id,
+      reason,
+      zeroRemainingQuantity,
+      userId: c.get('user')?.id,
+    })
+
+    const enriched = await enrichContainerForApi(database, archived)
     return c.json({ container: mapEnrichedContainerToWire(enriched) })
   } catch (error: unknown) {
     return handleRouteError(error, c)

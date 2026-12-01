@@ -292,6 +292,22 @@ export function formatActivitySentence(
       return `Moved ${plural(movedCount, 'Sheet')}${destText}`
     }
 
+    case 'container.archived': {
+      const label = contextType !== 'container' && targetLabel ? ` Container ${targetLabel}` : ''
+      const source = asRecord(summary.sourceCollection)
+      const sourceName = source ? asString(source.name) : undefined
+      const position = asString(summary.sourcePosition)
+      const fromText = sourceName
+        ? ` from ${formatCollectionType(asString(source?.type))} ${sourceName}${position ? ` at ${position}` : ''}`
+        : ''
+      const details = [
+        asString(summary.reason),
+        asRecord(summary.remainingQuantity) ? 'remaining quantity set to 0' : undefined,
+      ].filter((part): part is string => part != null)
+      const detailText = details.length > 0 ? ` (${details.join('; ')})` : ''
+      return `Archived${label}${fromText}${detailText}`
+    }
+
     case 'location.created': {
       const path = asString(summary.path) ?? targetLabel
       return path ? `Created Location ${path}` : 'Created Location'

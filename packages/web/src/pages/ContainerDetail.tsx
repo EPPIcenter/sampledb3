@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useParams, Link, useNavigate } from 'react-router-dom'
-import { Pill, type Tone } from '@eppicenter/ui/react'
+import { Banner, Pill } from '@eppicenter/ui/react'
 import type { Derivation } from '../lib/api/derivations'
 import EntityBreadcrumbs from '../components/EntityBreadcrumbs'
 import { getContainerTypeIcon, getContainerTypeName, getSpecimenTypeIcon } from '../lib/icons'
@@ -11,6 +11,7 @@ import {
   useContainerSource,
 } from '../hooks/useContainers'
 import { DetailPageSkeleton, PageError, SectionMessage, fromQuery, getQueryErrorMessage } from '../ui'
+import ContainerArchiveModal from '../components/ContainerArchiveModal'
 import ContainerDerivationModal from '../components/ContainerDerivationModal'
 import ContainerEditModal from '../components/ContainerEditModal'
 import DerivationChainView from '../components/DerivationChainView'
@@ -25,16 +26,10 @@ import {
 } from '../lib/container-display'
 import '../styles/storage.css'
 import { formatDate } from '../lib/date-utils'
+import { ARCHIVE_REASON_LABELS, describeLastPlacement } from '../lib/container-custody'
 
-// The container's state, shown as solid pills beside Edit so Archived or Exhausted stands out.
-function statusTone(name: string): Tone {
-  const key = name.toLowerCase()
-  if (key.includes('active') || key.includes('in use') || key.includes('in-use')) return 'success'
-  if (key.includes('used')) return 'info'
-  if (key.includes('archived')) return 'warning'
-  if (key.includes('discard') || key.includes('destroy')) return 'danger'
-  return 'neutral'
-}
+// The container's status, shown as a solid pill beside Edit. Custody status comes from archivedAt,
+// never from a Tag (ADR 0015); an Archived container never shows In Use.
 const HEADER_PILL = 'px-3 py-1 text-sm font-medium'
 
 export default function ContainerDetail() {
@@ -63,6 +58,7 @@ export default function ContainerDetail() {
   const [showDerivationModal, setShowDerivationModal] = useState(false)
   const [derivationModalKey, setDerivationModalKey] = useState(0)
   const [showEditModal, setShowEditModal] = useState(false)
+  const [showArchiveModal, setShowArchiveModal] = useState(false)
 
   if (detailStatus === 'loading') {
     return (
@@ -103,6 +99,7 @@ export default function ContainerDetail() {
   const effectiveLocationPath = container.locationPath
   const effectiveContainerType = container.containerType
   const effectiveCollection = container.collection
+  const isArchived = container.archivedAt != null
 
   const containerTypeName = getContainerTypeName(effectiveContainerType)
   const containerTypeIcon = getContainerTypeIcon(effectiveContainerType)
@@ -221,20 +218,46 @@ export default function ContainerDetail() {
                   Edit
                 </button>
               )}
-              {container.tags?.map((tag) => (
-                <Pill key={tag.id} tone={statusTone(tag.name)} variant="solid" className={HEADER_PILL}>
-                  {tag.name}
+              {canWrite && !isArchived && effectiveContainerType !== 'unknown' && (
+                <button
+                  onClick={() => setShowArchiveModal(true)}
+                  className="storage-btn-secondary px-4 py-2 text-sm font-medium"
+                >
+                  Archive
+                </button>
+              )}
+              {isArchived ? (
+                <Pill tone="warning" variant="solid" className={HEADER_PILL}>
+                  Archived
                 </Pill>
-              ))}
-              <Pill tone={(container.remainingQuantity ?? 0) > 0 ? 'success' : 'danger'} variant="solid" className={HEADER_PILL}>
-                {(container.remainingQuantity ?? 0) > 0 ? 'In Use' : 'Exhausted'}
-              </Pill>
+              ) : (
+                <Pill tone={(container.remainingQuantity ?? 0) > 0 ? 'success' : 'danger'} variant="solid" className={HEADER_PILL}>
+                  {(container.remainingQuantity ?? 0) > 0 ? 'In Use' : 'Exhausted'}
+                </Pill>
+              )}
             </div>
           </div>
         </div>
 
         {/* Dense lab-oriented grid: Identifier | Location | Quantity on row 1; Specimen | Source row 2; Tags/Notes/Audit */}
         <div className="px-6 py-4">
+          {isArchived && (
+            <Banner tone="warning" title="Archived container" titleAs="h2" className="mb-4">
+              <p>
+                Archived {formatDate(container.archivedAt)} by{' '}
+                {container.archivedByUser
+                  ? `${container.archivedByUser.name}${container.archivedByUser.deactivated ? ' (deactivated)' : ''}`
+                  : 'an unrecorded user'}
+                {container.archiveReason ? `. Reason: ${ARCHIVE_REASON_LABELS[container.archiveReason]}.` : '.'}
+              </p>
+              {container.lastPlacement && (
+                <p>
+                  Last placement: {describeLastPlacement(container.lastPlacement)}
+                  {container.lastPlacement.locationPath ? ` (${container.lastPlacement.locationPath})` : ''}
+                </p>
+              )}
+            </Banner>
+          )}
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4 md:gap-6">
             {/* 1. Identifier */}
             <div className="min-w-0">
@@ -547,7 +570,9 @@ export default function ContainerDetail() {
                                   {formatDerivationType(derivation.derivationType)}
                                 </span>
                               )}
-                              {container?.remainingQuantity != null && (
+                              {container?.archivedAt != null ? (
+                                <Pill tone="warning">Archived</Pill>
+                              ) : container?.remainingQuantity != null && (
                                 <span className={`text-xs px-2 py-0.5 rounded font-medium ${
                                   (container.remainingQuantity ?? 0) > 0 
                                     ? 'bg-app-trend-up/10 text-app-success-text' 
@@ -687,6 +712,19 @@ export default function ContainerDetail() {
             sublabel: paperSublabel,
           }}
           onSuccess={() => setShowEditModal(false)}
+        />
+      )}
+
+      {showArchiveModal && (
+        <ContainerArchiveModal
+          isOpen={showArchiveModal}
+          onClose={() => setShowArchiveModal(false)}
+          container={{
+            id: container.id,
+            label: containerIdentifier,
+            remainingQuantity: container.remainingQuantity,
+            unitSymbol: container.unit?.symbol,
+          }}
         />
       )}
 

@@ -56,6 +56,19 @@ Shows type, barcode or sublabel, grid position or sheet, collection, location, a
 
 The footer shows who created and last updated the container (`Created <date> by <name> · Updated <date> by <name>`). Older records created before SampleDB recorded creators show **Not recorded**. Deactivated accounts show `(deactivated)` after the user's name.
 
+### Archive a container
+
+When a tube, well, or paper spot is no longer in storage (used up, discarded, shipped loose, lost, or damaged), archive it instead of leaving it on its plate, box, or sheet. Archiving keeps the container's record: its barcode or sublabel, specimen, derivations, qPCR links, tags, and notes.
+
+1. On the container detail page, click **Archive**. Members and administrators see this button; viewers don't.
+2. Optional: choose a reason: **Consumed**, **Discarded**, **Shipped**, **Lost**, **Damaged**, or **Other**.
+3. Choose whether to set the remaining quantity to 0. Choosing **Consumed** selects it; choosing **Shipped**, **Lost**, or **Damaged** clears it, so the recorded quantity is kept. You can change the choice.
+4. Click **Archive container**.
+
+The container leaves its collection and grid position, so its cell or sheet slot is free again. Its status becomes **Archived**, never **In Use**, even if quantity remains. A banner shows when and by whom it was archived, the reason, and its last collection, position, and location. You can still edit an archived container's notes, tags, quantity, unit, and barcode or sublabel with **Edit**. The archive appears in the record history of the container and of the collection it left.
+
+An **Archived** status comes from archiving, not from a tag named `Archived`.
+
 ## Position and barcode rules
 
 Micronix and static wells: letter plus two digits. `A01` is stored; `A1` is padded to `A01`. Cryovial: match the box and stay consistent inside it.

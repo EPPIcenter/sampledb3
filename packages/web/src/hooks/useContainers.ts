@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import type { ArchiveContainerRequest } from '@sampledb/contract'
 import { containersApi, type ContainerDetail, type ContainerUpdate } from '../lib/api/containers'
 import { derivationsApi, type CreateDerivationPayload } from '../lib/api/derivations'
 import { specimensApi, type AddContainerData } from '../lib/api/specimens'
@@ -82,6 +83,19 @@ export function useUpdateContainer() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: ({ id, data }: { id: number; data: ContainerUpdate }) => containersApi.update(id, data),
+    onSuccess: () => invalidateAfterBulkWrite(queryClient),
+  })
+}
+
+/**
+ * Archive a Container (ADR 0015). It leaves its Collection grid, which changes the Collection, the
+ * Specimen's and Subject's Containers, Location counts and dashboard statistics, so every query is
+ * invalidated, `dashboardKeys` included. Shows no toast; the caller reports the error.
+ */
+export function useArchiveContainer() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, data }: { id: number; data: ArchiveContainerRequest }) => containersApi.archive(id, data),
     onSuccess: () => invalidateAfterBulkWrite(queryClient),
   })
 }

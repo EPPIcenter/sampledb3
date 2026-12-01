@@ -11,7 +11,13 @@ import {
   createTestMicronixPlate,
   createTestUnit,
   createTestTag,
+  createTestArchivedContainer,
 } from '../../__tests__/helpers/factories'
+import { createTestUser } from '../../__tests__/helpers/auth-helpers'
+import { enrichedContainerWireSchema, toWireJson } from '@sampledb/contract/wire'
+import { integrationContainerWireSchema } from '@sampledb/contract/integrations'
+import { toEnrichedContainerApi } from '../container-api-enrichment'
+import { mapEnrichedContainerToWire } from '../container-wire-mapper'
 import { micronixTube, storageContainer, storageContainerTag } from '../../db/schema'
 import { utcNow } from '../datetime'
 import { loadContainerReadViews, loadContainerReadViewsByIds } from '../container-read-view'
@@ -90,5 +96,72 @@ describe('Container read view', () => {
   it('omits missing ids from the map form', async () => {
     const views = await loadContainerReadViewsByIds(testDb, [99999])
     expect(views.size).toBe(0)
+  })
+
+  it('carries archive fields and the archiving user of an Archived container to the wire (ADR 0015)', async () => {
+    const archiver = await createTestUser(testDb, { email: 'arch@test.com', name: 'Archiver', role: 'member' })
+    const archived = await createTestArchivedContainer(testDb, {
+      containerType: 'micronix_tube',
+      barcode: 'MT-GONE',
+      archivedAt: '2026-11-30 12:00:00',
+      archivedBy: archiver.id,
+      archiveReason: 'shipped',
+      lastPlacement: {
+        collectionType: 'micronix_plate',
+        collectionId: 41,
+        collectionName: 'Old plate',
+        position: 'C07',
+        locationPath: 'Freezer A → Shelf 2',
+      },
+    })
+
+    const [view] = await loadContainerReadViews(testDb, [archived])
+    expect(view.placement.collection).toBeNull()
+    expect(view.archivedByUser).toEqual({ id: archiver.id, name: 'Archiver' })
+
+    const wire = toWireJson(mapEnrichedContainerToWire(toEnrichedContainerApi(view))) as Record<string, unknown>
+    expect(wire).toMatchObject({
+      containerType: 'micronix_tube',
+      barcode: 'MT-GONE',
+      archivedAt: '2026-11-30 12:00:00',
+      archiveReason: 'shipped',
+      archivedByUser: { id: archiver.id, name: 'Archiver' },
+      lastPlacement: {
+        collectionType: 'micronix_plate',
+        collectionId: 41,
+        collectionName: 'Old plate',
+        position: 'C07',
+        locationPath: 'Freezer A → Shelf 2',
+      },
+    })
+    expect(wire).not.toHaveProperty('collection')
+    // The raw archive columns stay off the wire; lastPlacement and archivedByUser carry them.
+    for (const key of ['archivedBy', 'archivedFromCollectionType', 'archivedFromCollectionId', 'archivedFromCollectionName', 'archivedFromPosition', 'archivedFromLocationPath']) {
+      expect(wire).not.toHaveProperty(key)
+    }
+    expect(enrichedContainerWireSchema.safeParse(wire).success).toBe(true)
+    expect(integrationContainerWireSchema.safeParse(wire).success).toBe(true)
+  })
+
+  it('omits archive fields on a stored Container', async () => {
+    const storageType = await createTestStorageType(testDb, { name: 'Freezer' })
+    const loc = await createTestLocation(testDb, { name: 'Slot', storageTypeId: String(storageType.id) })
+    const plate = await createTestMicronixPlate(testDb, { name: 'Live plate', locationId: loc.id })
+    const specimenType = await createTestSpecimenType(testDb, { name: 'DBS' })
+    const spec = await createTestSpecimen(testDb, specimenType.id)
+    const unit = await createTestUnit(testDb, { symbol: 'uL-s', name: 'microliter', category: 'volume' })
+    const [container] = await testDb
+      .insert(storageContainer)
+      .values({ specimenId: spec.id, unitId: unit.id })
+      .returning()
+    await testDb.insert(micronixTube).values({ id: container.id, collectionId: plate.id, barcode: 'MT-LIVE', position: 'A01' })
+
+    const [view] = await loadContainerReadViews(testDb, [container])
+    const wire = toWireJson(mapEnrichedContainerToWire(toEnrichedContainerApi(view))) as Record<string, unknown>
+
+    for (const key of ['archivedAt', 'archiveReason', 'archivedByUser', 'lastPlacement', 'archivedBy', 'archivedFromCollectionType']) {
+      expect(wire).not.toHaveProperty(key)
+    }
+    expect(wire.collection).toEqual({ type: 'micronix_plate', id: plate.id, name: 'Live plate', position: 'A01' })
   })
 })
