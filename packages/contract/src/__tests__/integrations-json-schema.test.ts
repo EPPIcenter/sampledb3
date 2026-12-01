@@ -11,6 +11,8 @@ import {
   generateIntegrationV1JsonSchemas,
   integrationContainerWireSchema,
   provenanceLookupRequestSchema,
+  resolveIssueCodeSchema,
+  resolveIssueSchema,
 } from '../integrations'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
@@ -215,5 +217,18 @@ describe('integrations/v1 JSON Schema exports', () => {
         lastPlacement: { ...archived.lastPlacement, extra: true },
       }).success,
     ).toBe(false)
+  })
+
+  it('accepts container_archived in resolveIssueCodeSchema and resolveIssueSchema (ADR 0014, ADR 0015)', () => {
+    expect(resolveIssueCodeSchema.safeParse('container_archived').success).toBe(true)
+    expect(
+      resolveIssueSchema.safeParse({
+        code: 'container_archived',
+        message: 'Container 7 is archived.',
+        rowIndex: 0,
+        storageContainerId: 7,
+      }).success,
+    ).toBe(true)
+    expect(resolveIssueCodeSchema.safeParse('unknown_issue_code').success).toBe(false)
   })
 })
