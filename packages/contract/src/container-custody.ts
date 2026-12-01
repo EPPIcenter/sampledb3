@@ -36,3 +36,37 @@ export const archiveContainerRequestSchema = z
   .strict()
 
 export type ArchiveContainerRequest = z.infer<typeof archiveContainerRequestSchema>
+
+/** Direct Collection types a Container can be returned to (ADR 0006, ADR 0015). */
+export const RESTORE_COLLECTION_TYPES = ['micronix_plate', 'cryovial_box', 'sheet'] as const
+
+export const restoreCollectionTypeSchema = z.enum(RESTORE_COLLECTION_TYPES)
+
+export type RestoreCollectionType = z.infer<typeof restoreCollectionTypeSchema>
+
+/** Body of `POST /api/containers/:id/restore`. Uses ADR 0006 placement vocabulary. */
+export const restoreContainerRequestSchema = z
+  .object({
+    collection: z
+      .object({
+        type: restoreCollectionTypeSchema,
+        id: z.number().int().positive(),
+      })
+      .strict(),
+    /** Grid position for a plate or box; omitted or empty leaves the Container unplaced. */
+    position: z.string().optional(),
+    /** Optional updated remaining quantity; omit to leave it unchanged. */
+    remainingQuantity: z.number().optional(),
+  })
+  .strict()
+  .superRefine((data, ctx) => {
+    if (data.collection.type === 'sheet' && data.position != null && data.position.trim() !== '') {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'Paper containers use sublabel, not position',
+        path: ['position'],
+      })
+    }
+  })
+
+export type RestoreContainerRequest = z.infer<typeof restoreContainerRequestSchema>

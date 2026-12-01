@@ -3,3 +3,4 @@
  * Every write runs in `withWriteTransaction` and records an Activity event.
  */
 export { archiveContainer, type ArchiveContainerInput } from './archive-container'
+export { restoreContainer, type RestoreContainerInput } from './restore-container'

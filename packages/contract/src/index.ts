@@ -166,12 +166,17 @@ export {
 export {
   ARCHIVE_REASONS,
   CUSTODY_STATUSES,
+  RESTORE_COLLECTION_TYPES,
   archiveContainerRequestSchema,
   archiveReasonSchema,
   archiveZeroesRemainingQuantityByDefault,
+  restoreCollectionTypeSchema,
+  restoreContainerRequestSchema,
   type ArchiveContainerRequest,
   type ArchiveReason,
   type CustodyStatus,
+  type RestoreCollectionType,
+  type RestoreContainerRequest,
 } from './container-custody'
 export { newCollectionName, type NewCollectionIdentifiers } from './collection-name'
 export { parseStoredTimestamp } from './stored-timestamp'

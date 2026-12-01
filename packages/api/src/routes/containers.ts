@@ -3,7 +3,7 @@ import type { Database } from '../db/client'
 import { storageContainer, micronixTube, cryovialTube, paper, staticWell, tag, storageContainerTag, unit } from '../db/schema'
 import { eq, and, sql, inArray } from 'drizzle-orm'
 import { z } from 'zod'
-import { archiveContainerRequestSchema, containerQuantityBoundsError } from '@sampledb/contract'
+import { archiveContainerRequestSchema, containerQuantityBoundsError, restoreContainerRequestSchema } from '@sampledb/contract'
 import { validatePage, validateLimit } from '../lib/constants'
 import { createAuthMiddleware, createMemberMiddleware } from '../middleware/auth'
 import { utcNow } from '../lib/datetime'
@@ -20,7 +20,7 @@ import {
   ValidationError,
 } from '../lib/error-handler'
 import { withWriteTransaction } from '../db/write-transaction'
-import { archiveContainer } from '../lib/container-custody'
+import { archiveContainer, restoreContainer } from '../lib/container-custody'
 import { validateUnitForContainerType } from '../lib/validation'
 import { containerAtLocation, containerHasAllTags, containerHasCustody, parseCustodyQueryParam } from '../lib/container-selection'
 import { idListQueryParam, idQueryParam } from '../lib/query-params'
@@ -453,6 +453,36 @@ containers.post('/:id/archive', memberMiddleware, async (c) => {
     })
 
     const enriched = await enrichContainerForApi(database, archived)
+    return c.json({ container: mapEnrichedContainerToWire(enriched) })
+  } catch (error: unknown) {
+    return handleRouteError(error, c)
+  }
+})
+
+// Return an Archived container to an existing Collection (ADR 0015).
+containers.post('/:id/restore', memberMiddleware, async (c) => {
+  try {
+    const id = parseInt(requireParam(c, 'id'))
+    if (isNaN(id)) {
+      throw new ValidationError('Invalid container ID')
+    }
+    let json: unknown
+    try {
+      json = await c.req.json()
+    } catch {
+      throw new ValidationError('Request body must be JSON')
+    }
+    const { collection, position, remainingQuantity } = restoreContainerRequestSchema.parse(json)
+
+    const restored = await restoreContainer(database, {
+      containerId: id,
+      collection,
+      position,
+      remainingQuantity,
+      userId: c.get('user')?.id,
+    })
+
+    const enriched = await enrichContainerForApi(database, restored)
     return c.json({ container: mapEnrichedContainerToWire(enriched) })
   } catch (error: unknown) {
     return handleRouteError(error, c)

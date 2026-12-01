@@ -84,6 +84,42 @@ describe('containersApi', () => {
     })
   })
 
+  describe('restore', () => {
+    it('posts placement and optional quantity and returns the restored Container', async () => {
+      const restored = {
+        id: 5,
+        containerType: 'micronix_tube',
+        barcode: 'MT-5',
+        remainingQuantity: 0.5,
+        collection: { type: 'micronix_plate', id: 2, name: 'Plate 2', position: 'B03' },
+      }
+      vi.mocked(api.post).mockResolvedValue({ container: restored })
+
+      const result = await containersApi.restore(5, {
+        collection: { type: 'micronix_plate', id: 2 },
+        position: 'B03',
+        remainingQuantity: 0.5,
+      })
+
+      expect(api.post).toHaveBeenCalledWith('/containers/5/restore', {
+        collection: { type: 'micronix_plate', id: 2 },
+        position: 'B03',
+        remainingQuantity: 0.5,
+      })
+      expect(result).toEqual(restored)
+    })
+
+    it('rejects a response whose container breaks the wire contract', async () => {
+      vi.mocked(api.post).mockResolvedValue({
+        container: { id: 5, containerType: 'micronix_tube', barcode: 'MT-5', archivedAt: null },
+      })
+
+      await expect(
+        containersApi.restore(5, { collection: { type: 'micronix_plate', id: 2 } }),
+      ).rejects.toBeInstanceOf(ApiContractError)
+    })
+  })
+
   describe('get', () => {
     it('returns normalized detail from GET /containers/:id', async () => {
       vi.mocked(api.get).mockResolvedValue({
