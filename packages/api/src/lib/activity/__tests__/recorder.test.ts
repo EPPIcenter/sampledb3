@@ -571,8 +571,26 @@ describe('activity recorder and action registry', () => {
         recordActivity(db, { action: 'container.archived', targetType: 'micronix_plate', targetId: 4, summary: bulk }),
       ).resolves.toMatchObject({ foldedIntoScope: false })
 
+      await expect(
+        recordActivity(db, {
+          action: 'container.archived',
+          targetType: null,
+          targetId: null,
+          summary: {
+            archivedCount: 5,
+            selection: 'barcodes',
+            containerTypes: ['micronix_tube', 'cryovial_tube'],
+            reason: 'consumed',
+            zeroedCount: 5,
+            skippedCount: 2,
+            sourceCollections: [{ type: 'micronix_plate', id: 4, name: 'Plate 4' }],
+          },
+        }),
+      ).resolves.toMatchObject({ foldedIntoScope: false })
+
       for (const summary of [
         { ...bulk, barcodes: ['MT-1', 'MT-2'] },
+        { archivedCount: 2, selection: 'barcodes', containerTypes: ['micronix_tube'], barcodes: ['MT-1', 'MT-2'] },
         { ...bulk, containerIds: [1, 2] },
         { ...bulk, archivedCount: 0 },
         { ...bulk, selection: 'everything' },

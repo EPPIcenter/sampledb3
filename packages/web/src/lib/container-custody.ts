@@ -1,4 +1,9 @@
-import { ARCHIVE_REASONS, type ArchiveReason } from '@sampledb/contract'
+import {
+  ARCHIVE_REASONS,
+  type ArchiveReason,
+  type BulkArchiveContainer,
+  type BulkArchiveProblemCode,
+} from '@sampledb/contract'
 import type { ContainerLastPlacementWire } from '@sampledb/contract/wire'
 
 /** Display labels for each Archive reason (ADR 0015). */
@@ -18,6 +23,55 @@ export const COLLECTION_TYPE_LABELS: Record<ContainerLastPlacementWire['collecti
   micronix_plate: 'Micronix plate',
   cryovial_box: 'Cryovial box',
   sheet: 'Sheet',
+}
+
+/** Display labels for typed Containers in bulk archive tables. */
+export const CONTAINER_TYPE_LABELS: Record<BulkArchiveContainer['containerType'], string> = {
+  micronix_tube: 'Micronix tube',
+  cryovial_tube: 'Cryovial tube',
+  static_well: 'Static well',
+  paper: 'Paper',
+}
+
+/** Short badges for why a selected item will be skipped in a bulk archive. */
+export const BULK_ARCHIVE_PROBLEM_LABELS: Record<BulkArchiveProblemCode, string> = {
+  unknown_barcode: 'Unknown barcode',
+  ambiguous_barcode: 'Ambiguous barcode',
+  already_archived: 'Already archived',
+  not_found: 'Not found',
+  untyped: 'Untyped',
+}
+
+const PASTED_BARCODE_HEADERS = new Set(['barcode', 'container_barcode', 'container barcode'])
+
+/** Trim and deduplicate barcodes case-insensitively, keeping first-seen order and casing. */
+export function deduplicateBarcodes(barcodes: readonly string[]): string[] {
+  const unique: string[] = []
+  const seen = new Set<string>()
+  for (const raw of barcodes) {
+    const trimmed = raw.trim().replace(/^"(.*)"$/, '$1').trim()
+    if (!trimmed) continue
+    const folded = trimmed.toLowerCase()
+    if (seen.has(folded)) continue
+    seen.add(folded)
+    unique.push(trimmed)
+  }
+  return unique
+}
+
+/**
+ * Split newline-, comma-, semicolon-, or tab-separated pasted barcodes into a deduplicated list.
+ * Drops a leading CSV header token ("barcode", "container_barcode", "container barcode") when present.
+ */
+export function parsePastedBarcodes(text: string): string[] {
+  const tokens = text
+    .split(/[\r\n,;\t]+/)
+    .map((token) => token.trim().replace(/^"(.*)"$/, '$1').trim())
+    .filter((token) => token.length > 0)
+  if (tokens.length > 0 && PASTED_BARCODE_HEADERS.has(tokens[0].toLowerCase())) {
+    tokens.shift()
+  }
+  return deduplicateBarcodes(tokens)
 }
 
 export type ContainerStatusLabel = 'Archived' | 'In Use' | 'Exhausted'

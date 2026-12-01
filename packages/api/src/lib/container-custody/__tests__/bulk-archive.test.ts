@@ -211,6 +211,96 @@ describe('bulk archive', () => {
         previewBulkArchive(db, { selection: { kind: 'collection', collection: { type: 'cryovial_box', id: 4242, scope: 'all' } } }),
       ).rejects.toBeInstanceOf(NotFoundError)
     })
+
+    it('resolves micronix and cryovial tube barcodes case-insensitively, deduplicates, and reports unknown, ambiguous, and already-archived problems', async () => {
+      const plate = await createTestMicronixPlate(db, { name: 'Plate B', locationId })
+      const box = await createTestCryovialBox(db, { name: 'Box B', locationId })
+      const paperBox = await createTestBox(db, { name: 'Paper Box', locationId })
+      const sheetRow = await createTestSheet(db, { name: 'Sheet B', boxId: paperBox.id })
+
+      const mt = await tubeOn(plate.id, 'MT-100', 'A01')
+      const cv = await cryovialOn(box.id, 'CV-200', 'B2')
+      const archived = await archivedContainer({
+        containerType: 'micronix_tube',
+        barcode: 'MT-ARCHIVED',
+        archivedAt: '2024-06-01 00:00:00',
+      })
+      // Ambiguous: two cryovial tubes share a barcode
+      const dupCv1 = await cryovialOn(box.id, 'DUP-CV', 'C1')
+      const dupCv2 = await cryovialOn(box.id, 'dup-cv', 'C2')
+      // Ambiguous across types: a micronix tube and a cryovial tube share a barcode
+      const crossMt = await tubeOn(plate.id, 'CROSS-1', 'D01')
+      const crossCv = await cryovialOn(box.id, 'CROSS-1', 'D1')
+      // Paper sublabel should NOT be matched by a tube barcode selection
+      const spot = await newContainer()
+      await createTestPaper(db, { containerId: spot.id, sheetId: sheetRow.id, sublabel: 'PAPER-ONLY' })
+
+      const before = await db.select().from(storageContainer).all()
+
+      const preview = await previewBulkArchive(db, {
+        selection: {
+          kind: 'barcodes',
+          barcodes: [
+            ' mt-100 ',
+            'MT-100', // duplicate after trim + case-fold
+            'cv-200',
+            'NO-SUCH-TUBE',
+            'PAPER-ONLY',
+            'mt-archived',
+            'DUP-CV',
+            'cross-1',
+          ],
+        },
+      })
+
+      expect(preview.selectedCount).toBe(7)
+      expect(preview.archivableCount).toBe(2)
+      expect(preview.containers).toEqual([
+        {
+          id: mt.id,
+          containerType: 'micronix_tube',
+          identifier: 'MT-100',
+          collection: { type: 'micronix_plate', id: plate.id, name: 'Plate B' },
+          position: 'A01',
+        },
+        {
+          id: cv.id,
+          containerType: 'cryovial_tube',
+          identifier: 'CV-200',
+          collection: { type: 'cryovial_box', id: box.id, name: 'Box B' },
+          position: 'B2',
+        },
+      ])
+      expect(preview.sourceCollections).toEqual([
+        { type: 'micronix_plate', id: plate.id, name: 'Plate B', count: 1 },
+        { type: 'cryovial_box', id: box.id, name: 'Box B', count: 1 },
+      ])
+      expect(preview.problems).toEqual([
+        { code: 'unknown_barcode', identifier: 'NO-SUCH-TUBE', message: expect.stringMatching(/NO-SUCH-TUBE/) },
+        { code: 'unknown_barcode', identifier: 'PAPER-ONLY', message: expect.stringMatching(/PAPER-ONLY/) },
+        {
+          code: 'already_archived',
+          containerId: archived.id,
+          identifier: 'MT-ARCHIVED',
+          message: expect.stringMatching(/already archived/i),
+        },
+        {
+          code: 'ambiguous_barcode',
+          identifier: 'DUP-CV',
+          message: expect.stringMatching(new RegExp(`DUP-CV.*2 tubes.*#${dupCv1.id}.*#${dupCv2.id}`)),
+        },
+        {
+          code: 'ambiguous_barcode',
+          identifier: 'cross-1',
+          message: expect.stringMatching(new RegExp(`cross-1.*2 tubes.*#${crossMt.id}.*#${crossCv.id}`)),
+        },
+      ])
+      expect(preview.problems[0].containerId).toBeUndefined()
+      expect(preview.problems[3].containerId).toBeUndefined()
+
+      expect(await db.select().from(storageContainer).all()).toEqual(before)
+      expect(await allEvents()).toEqual([])
+    })
   })
 
   describe('executeBulkArchive', () => {
@@ -477,6 +567,106 @@ describe('bulk archive', () => {
       const targets = await eventTargets(event.id)
       expect(targets.filter((t) => t.relation === 'moved')).toHaveLength(40)
       expect(targets.filter((t) => t.relation === 'source_collection')).toHaveLength(40)
+    })
+
+    it('archives matched tubes by barcode in one transaction, skips problem barcodes, and never stores barcodes in Activity', async () => {
+      const plate = await createTestMicronixPlate(db, { name: 'Assay Plate', locationId })
+      const box = await createTestCryovialBox(db, { name: 'Assay Box', locationId })
+      const mt = await tubeOn(plate.id, 'ASSAY-MT-01', 'A01', 10)
+      const cv = await cryovialOn(box.id, 'ASSAY-CV-02', 'B02')
+      await cryovialOn(box.id, 'ASSAY-DUP', 'C01')
+      await cryovialOn(box.id, 'ASSAY-DUP', 'C02')
+      const archived = await archivedContainer({
+        containerType: 'micronix_tube',
+        barcode: 'ASSAY-OLD',
+        archivedAt: '2024-02-01 00:00:00',
+      })
+
+      const result = await executeBulkArchive(db, {
+        selection: {
+          kind: 'barcodes',
+          barcodes: ['assay-mt-01', 'ASSAY-CV-02', 'ASSAY-MISSING', 'ASSAY-DUP', 'ASSAY-OLD'],
+        },
+        reason: 'consumed',
+        zeroRemainingQuantity: true,
+        userId,
+      })
+
+      expect(result).toEqual({
+        archivedCount: 2,
+        zeroedCount: 2,
+        sourceCollections: [
+          { type: 'micronix_plate', id: plate.id, name: 'Assay Plate', count: 1 },
+          { type: 'cryovial_box', id: box.id, name: 'Assay Box', count: 1 },
+        ],
+        skipped: [
+          { code: 'unknown_barcode', identifier: 'ASSAY-MISSING', message: expect.any(String) },
+          { code: 'ambiguous_barcode', identifier: 'ASSAY-DUP', message: expect.any(String) },
+          { code: 'already_archived', containerId: archived.id, identifier: 'ASSAY-OLD', message: expect.any(String) },
+        ],
+      })
+
+      const mtRow = await db.select().from(storageContainer).where(eq(storageContainer.id, mt.id)).get()
+      expect(mtRow?.archivedAt).toMatch(UTC_TIMESTAMP)
+      expect(mtRow?.remainingQuantity).toBe(0)
+      expect(mtRow?.archivedFromCollectionName).toBe('Assay Plate')
+      expect(mtRow?.archivedFromPosition).toBe('A01')
+      expect((await db.select().from(micronixTube).where(eq(micronixTube.id, mt.id)).get())?.collectionId).toBeNull()
+
+      const cvRow = await db.select().from(storageContainer).where(eq(storageContainer.id, cv.id)).get()
+      expect(cvRow?.archivedAt).toMatch(UTC_TIMESTAMP)
+      expect(cvRow?.remainingQuantity).toBe(0)
+      expect(cvRow?.archivedFromCollectionName).toBe('Assay Box')
+      expect((await db.select().from(cryovialTube).where(eq(cryovialTube.id, cv.id)).get())?.collectionId).toBeNull()
+
+      const events = await allEvents()
+      expect(events).toHaveLength(1)
+      const [event] = events
+      expect(event.action).toBe('container.archived')
+      expect(event.targetType).toBeNull()
+      expect(event.targetId).toBeNull()
+      expect(event.targetLabel).toBeNull()
+      expect(event.summary).toEqual({
+        archivedCount: 2,
+        selection: 'barcodes',
+        containerTypes: ['micronix_tube', 'cryovial_tube'],
+        reason: 'consumed',
+        zeroedCount: 2,
+        skippedCount: 3,
+        sourceCollections: [
+          { type: 'micronix_plate', id: plate.id, name: 'Assay Plate' },
+          { type: 'cryovial_box', id: box.id, name: 'Assay Box' },
+        ],
+      })
+      const serialized = JSON.stringify(event)
+      for (const secret of ['ASSAY-MT-01', 'ASSAY-CV-02', 'ASSAY-MISSING', 'ASSAY-DUP', 'ASSAY-OLD']) {
+        expect(serialized).not.toContain(secret)
+      }
+
+      const targets = await eventTargets(event.id)
+      expect(targets).toEqual(
+        expect.arrayContaining([
+          { entityType: 'container', entityId: String(mt.id), relation: 'moved' },
+          { entityType: 'container', entityId: String(cv.id), relation: 'moved' },
+          { entityType: 'micronix_plate', entityId: String(plate.id), relation: 'source_collection' },
+          { entityType: 'cryovial_box', entityId: String(box.id), relation: 'source_collection' },
+        ]),
+      )
+    })
+
+    it('refuses a barcode selection when every barcode is unknown, ambiguous, or already archived', async () => {
+      const box = await createTestCryovialBox(db, { name: 'Box Dup', locationId })
+      await cryovialOn(box.id, 'DUP-1', 'A1')
+      await cryovialOn(box.id, 'DUP-1', 'A2')
+      await archivedContainer({ containerType: 'micronix_tube', barcode: 'OLD-1', archivedAt: '2024-01-01 00:00:00' })
+
+      await expect(
+        executeBulkArchive(db, {
+          selection: { kind: 'barcodes', barcodes: ['NOPE-1', 'DUP-1', 'OLD-1'] },
+          userId,
+        }),
+      ).rejects.toBeInstanceOf(ConflictError)
+      expect(await allEvents()).toEqual([])
     })
   })
 })

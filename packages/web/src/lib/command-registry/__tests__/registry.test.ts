@@ -84,4 +84,16 @@ describe('command registry', () => {
     cmds.find((c) => c.id === 'create-location')?.action()
     expect(navigate).toHaveBeenCalledWith('/locations?createLocation=true')
   })
+
+  it('offers Archive Containers to users who can write and omits it for viewers', () => {
+    const navigate = vi.fn()
+    const memberCmds = buildAllCommands(mockDeps({ canWrite: true, navigate: navigate as CommandDependencies['navigate'] }))
+    const archiveCmd = memberCmds.find((c) => c.id === 'archive-containers')
+    expect(archiveCmd).toBeDefined()
+    archiveCmd?.action()
+    expect(navigate).toHaveBeenCalledWith('/archive-containers')
+
+    const viewerCmds = buildAllCommands(mockDeps({ canWrite: false }))
+    expect(viewerCmds.some((c) => c.id === 'archive-containers')).toBe(false)
+  })
 })

@@ -32,5 +32,12 @@ export function buildBulkCommands(d: CommandDependencies): Command[] {
       keywords: ['move collections', 'collection move'],
       action: () => d.navigate('/collection-move'),
     },
+    {
+      id: 'archive-containers',
+      label: 'Archive Containers',
+      category: 'Bulk Operations',
+      keywords: ['archive containers', 'bulk archive', 'barcode archive', 'retire tubes'],
+      action: () => d.navigate('/archive-containers'),
+    },
   ]
 }
