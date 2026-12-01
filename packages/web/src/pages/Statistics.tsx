@@ -1,7 +1,14 @@
 import { useState, useMemo } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { FilterChip } from '@eppicenter/ui/react'
+import { FilterChip, SegmentedControl } from '@eppicenter/ui/react'
 import type { StatisticsData } from '../lib/api/statistics'
+import {
+  CUSTODY_FILTER_OPTIONS,
+  custodyFilterChipValue,
+  custodyFilterToMode,
+  custodyModeToFilter,
+  type CustodyFilterMode,
+} from '../lib/custody'
 import StatisticsFilter, { type StatisticsFilters } from '../components/StatisticsFilter'
 import StatCard from '../components/StatCard'
 import StatChart from '../components/StatChart'
@@ -52,6 +59,8 @@ function buildFilterChips(f: StatisticsFilters): FilterChipItem[] {
     chips.push({ key: 'containerType', label: 'Container', value: label })
   }
   if (f.tagIds?.length) chips.push({ key: 'tagIds', label: 'Tags', value: `${f.tagIds.length} selected` })
+  const custodyChip = custodyFilterChipValue(f.custody)
+  if (custodyChip) chips.push({ key: 'custody', label: 'Custody', value: custodyChip })
   if (f.collectionDateFrom) chips.push({ key: 'collectionDateFrom', label: 'Collection from', value: f.collectionDateFrom })
   if (f.collectionDateTo) chips.push({ key: 'collectionDateTo', label: 'Collection to', value: f.collectionDateTo })
   if (f.createdFrom) chips.push({ key: 'createdFrom', label: 'Specimen created from', value: f.createdFrom })
@@ -97,6 +106,18 @@ export default function Statistics() {
 
   const handleFilterSubmit = (newFilters: StatisticsFilters) => {
     setAppliedFilters(newFilters)
+  }
+
+  const handleCustodyChange = (mode: CustodyFilterMode) => {
+    const custody = custodyModeToFilter(mode)
+    const next: StatisticsFilters = { ...appliedFilters }
+    if (custody) {
+      next.custody = custody
+    } else {
+      delete next.custody
+    }
+    setFilters(next)
+    setAppliedFilters(next)
   }
 
   const handleRemoveFilter = (key: keyof StatisticsFilters) => {
@@ -365,11 +386,25 @@ export default function Statistics() {
     <div className="statistics-page relative z-10 min-h-full">
       <div className="container mx-auto px-4 py-8 relative z-10">
         {/* Hero */}
-        <div className="mb-6">
-          <h1 className="text-3xl font-bold">Statistics & Analytics</h1>
-          <p className="mt-1" style={{ color: 'rgb(var(--app-text-muted))' }}>
-            Comprehensive statistics about specimens, containers, and storage utilization
-          </p>
+        <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+          <div>
+            <h1 className="text-3xl font-bold">Statistics & Analytics</h1>
+            <p className="mt-1" style={{ color: 'rgb(var(--app-text-muted))' }}>
+              Comprehensive statistics about specimens, containers, and storage utilization
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-sm font-medium" style={{ color: 'rgb(var(--app-text-muted))' }}>
+              Custody
+            </span>
+            <SegmentedControl
+              size="sm"
+              label="Custody status"
+              value={custodyFilterToMode(appliedFilters.custody)}
+              onChange={handleCustodyChange}
+              options={CUSTODY_FILTER_OPTIONS}
+            />
+          </div>
         </div>
 
         <StatisticsFilter

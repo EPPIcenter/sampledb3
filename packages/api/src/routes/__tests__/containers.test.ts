@@ -10,6 +10,7 @@ import * as containerReadView from '../../lib/container-read-view'
 import * as identifierResolution from '../../lib/identifier-resolution'
 import { utcNow } from '../../lib/datetime'
 import {
+  createTestArchivedContainer,
   createTestStudy,
   createTestStudySubject,
   createTestSpecimen,
@@ -221,6 +222,60 @@ describe('Containers API', () => {
         containers: Array<{ id: number }>
       }
       expect(shelfOnly.containers.map((c) => c.id)).toEqual([onShelf])
+    })
+  })
+
+  describe('GET /api/containers custody filter', () => {
+    it('defaults to all custody statuses and filters by explicit custody values', async () => {
+      const storageType = await createTestStorageType(ctx.db, { name: 'Freezer', description: 'Test' })
+      const freezer = await createTestLocation(ctx.db, {
+        name: 'Freezer Custody',
+        storageTypeId: String(storageType.id),
+        canContainCollections: true,
+      })
+      const plate = await createTestMicronixPlate(ctx.db, { name: 'Plate Custody', locationId: freezer.id })
+      const unit = await createTestUnit(ctx.db, { symbol: 'uL', name: 'microliter', category: 'volume' })
+      const specimenType = await createTestSpecimenType(ctx.db, { name: 'Blood' })
+      const specimenId = (await createTestSpecimen(ctx.db, specimenType.id)).id
+
+      const onSite = await createTestStorageContainer(ctx.db, { specimenId, unitId: unit.id })
+      await createTestMicronixTube(ctx.db, {
+        containerId: onSite.id,
+        collectionId: plate.id,
+        barcode: 'CUST-ON-1',
+        position: 'A01',
+      })
+      const archived = await createTestArchivedContainer(ctx.db, {
+        containerType: 'micronix_tube',
+        barcode: 'CUST-ARCH-1',
+        specimenId,
+        unitId: unit.id,
+        archiveReason: 'discarded',
+      })
+
+      const fetchIds = async (query = '') => {
+        const res = await ctx.request(`/api/containers${query}`)
+        expect(res.status).toBe(200)
+        const data = (await res.json()) as {
+          containers: Array<{ id: number }>
+          pagination: { total: number }
+        }
+        return { ids: data.containers.map((c) => c.id).sort((a, b) => a - b), total: data.pagination.total }
+      }
+
+      expect(await fetchIds()).toEqual({ ids: [onSite.id, archived.id], total: 2 })
+      expect(await fetchIds('?custody=on_site')).toEqual({ ids: [onSite.id], total: 1 })
+      expect(await fetchIds('?custody=archived')).toEqual({ ids: [archived.id], total: 1 })
+      expect(await fetchIds('?custody=on_site&custody=archived')).toEqual({ ids: [onSite.id, archived.id], total: 2 })
+      expect(await fetchIds('?custody=on_site,archived')).toEqual({ ids: [onSite.id, archived.id], total: 2 })
+      expect(await fetchIds('?custody[]=archived')).toEqual({ ids: [archived.id], total: 1 })
+      expect(await fetchIds('?custody=off_site')).toEqual({ ids: [], total: 0 })
+    })
+
+    it('returns 400 for an invalid custody value', async () => {
+      const res = await ctx.request('/api/containers?custody=unknown_status')
+      expect(res.status).toBe(400)
+      expect(((await res.json()) as { error: string }).error).toContain('custody')
     })
   })
 

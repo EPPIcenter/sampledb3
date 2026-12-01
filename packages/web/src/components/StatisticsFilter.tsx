@@ -7,6 +7,7 @@ import { tagsApi } from '../lib/api/reference-data';
 import type { Tag } from '../lib/api/reference-data';
 import LocationTreePicker, { type LocationSelection } from './LocationTreePicker'
 import { toggleArrayFilterValue } from '../lib/filter-array-toggle'
+import type { CustodyStatus } from '../lib/custody'
 import { Modal } from '../ui'
 
 export interface StatisticsFilters {
@@ -15,6 +16,7 @@ export interface StatisticsFilters {
   specimenTypeId?: string
   containerType?: string
   tagIds?: string[] // Array of tag IDs for filtering
+  custody?: CustodyStatus[]
   collectionDateFrom?: string
   collectionDateTo?: string
   createdFrom?: string

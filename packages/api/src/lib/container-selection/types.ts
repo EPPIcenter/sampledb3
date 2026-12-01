@@ -2,6 +2,10 @@ import type { SubjectDateFilter } from '@sampledb/contract'
 import type { specimen, storageContainer } from '../../db/schema'
 import type { ContainerSubtype } from '../container-placement'
 
+/** Where a Container is held, derived from its record (CONTEXT.md, ADR 0015). */
+export const CUSTODY_STATUSES = ['on_site', 'off_site', 'archived'] as const
+export type CustodyStatus = (typeof CUSTODY_STATUSES)[number]
+
 /** An inclusive date range. A bare `YYYY-MM-DD` upper bound includes that whole day. */
 export interface DateRange {
   from?: string
@@ -28,6 +32,12 @@ export interface ContainerSelectionFilters {
   tagIds?: readonly number[]
   /** Containers stored in this Location or any Location under it. A Container-level filter. */
   locationId?: number
+  /**
+   * Custody status filter (ADR 0011, ADR 0015). Omitted means every status; an empty list
+   * matches no Containers. Narrows Containers only — not a Container-level filter, so
+   * Specimens with no Containers are kept when no Container-level filter is set.
+   */
+  custody?: readonly CustodyStatus[]
 }
 
 /** One listed Subject of a subject-list selection. */
