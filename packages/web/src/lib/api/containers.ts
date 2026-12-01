@@ -1,4 +1,13 @@
-import type { ArchiveContainerRequest, RestoreContainerRequest } from '@sampledb/contract'
+import {
+  bulkArchivePreviewSchema,
+  bulkArchiveResultSchema,
+  type ArchiveContainerRequest,
+  type BulkArchivePreview,
+  type BulkArchivePreviewRequest,
+  type BulkArchiveRequest,
+  type BulkArchiveResult,
+  type RestoreContainerRequest,
+} from '@sampledb/contract'
 import type { EnrichedContainerWire, SpecimenSummaryWire } from '@sampledb/contract/wire'
 import type { CustodyStatus } from '../custody'
 import { api } from './client'
@@ -8,6 +17,7 @@ import {
   parseContainerRestore,
   parseContainerUpdate,
   parseContainersList,
+  parseWithSchema,
   type ParsedContainerDetailWire,
 } from './parse-response'
 
@@ -120,5 +130,17 @@ export const containersApi = {
   restore: async (id: number, data: RestoreContainerRequest): Promise<EnrichedContainerWire> => {
     const body = await api.post<unknown>(`/containers/${id}/restore`, data)
     return parseContainerRestore(body)
+  },
+
+  /** What a bulk archive would archive and skip (ADR 0015). Changes nothing. */
+  previewBulkArchive: async (data: BulkArchivePreviewRequest): Promise<BulkArchivePreview> => {
+    const body = await api.post<unknown>('/containers/archive/preview', data)
+    return parseWithSchema(bulkArchivePreviewSchema, body, 'POST /containers/archive/preview')
+  },
+
+  /** Archive every archivable Container in a selection, in one transaction. */
+  bulkArchive: async (data: BulkArchiveRequest): Promise<BulkArchiveResult> => {
+    const body = await api.post<unknown>('/containers/archive', data)
+    return parseWithSchema(bulkArchiveResultSchema, body, 'POST /containers/archive')
   },
 }

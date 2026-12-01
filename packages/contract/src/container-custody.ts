@@ -70,3 +70,142 @@ export const restoreContainerRequestSchema = z
   })
 
 export type RestoreContainerRequest = z.infer<typeof restoreContainerRequestSchema>
+
+/** Collections whose Containers can be archived together. */
+export const BULK_ARCHIVE_COLLECTION_TYPES = ['micronix_plate', 'cryovial_box', 'sheet'] as const
+
+export type BulkArchiveCollectionType = (typeof BULK_ARCHIVE_COLLECTION_TYPES)[number]
+
+/**
+ * Which Containers of a Collection to archive: every one, or only its Unplaced containers (on a plate
+ * or cryovial box, those with no Grid position or one that is not a cell of the grid).
+ */
+export const BULK_ARCHIVE_COLLECTION_SCOPES = ['all', 'unplaced'] as const
+
+export type BulkArchiveCollectionScope = (typeof BULK_ARCHIVE_COLLECTION_SCOPES)[number]
+
+/** The most Container ids one bulk archive accepts. */
+export const MAX_BULK_ARCHIVE_CONTAINER_IDS = 2000
+
+const positiveId = z.number().int().positive()
+
+/**
+ * The Containers a bulk archive targets, discriminated by `kind`. Selections that name Containers
+ * by something other than id (such as tube barcodes) add a variant here.
+ */
+export const bulkArchiveSelectionSchema = z.discriminatedUnion('kind', [
+  z
+    .object({
+      kind: z.literal('containers'),
+      containerIds: z.array(positiveId).min(1).max(MAX_BULK_ARCHIVE_CONTAINER_IDS),
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal('collection'),
+      collection: z
+        .object({
+          type: z.enum(BULK_ARCHIVE_COLLECTION_TYPES),
+          id: positiveId,
+          scope: z.enum(BULK_ARCHIVE_COLLECTION_SCOPES),
+        })
+        .strict()
+        .refine((collection) => !(collection.type === 'sheet' && collection.scope === 'unplaced'), {
+          message: 'A Sheet has no grid, so it has no Unplaced containers',
+          path: ['scope'],
+        }),
+    })
+    .strict(),
+])
+
+export type BulkArchiveSelection = z.infer<typeof bulkArchiveSelectionSchema>
+
+/** Body of `POST /api/containers/archive/preview`. Previewing never changes data. */
+export const bulkArchivePreviewRequestSchema = z.object({ selection: bulkArchiveSelectionSchema }).strict()
+
+export type BulkArchivePreviewRequest = z.infer<typeof bulkArchivePreviewRequestSchema>
+
+/** Body of `POST /api/containers/archive`. */
+export const bulkArchiveRequestSchema = z
+  .object({
+    selection: bulkArchiveSelectionSchema,
+    reason: archiveReasonSchema.optional(),
+    /** Set remaining quantity to zero on every archived Container. */
+    zeroRemainingQuantity: z.boolean().optional(),
+  })
+  .strict()
+
+export type BulkArchiveRequest = z.infer<typeof bulkArchiveRequestSchema>
+
+/**
+ * Why a selected item will not be archived: no Container has that id, the Container is already
+ * archived, or it has no type and so no Collection to leave.
+ */
+export const BULK_ARCHIVE_PROBLEM_CODES = ['not_found', 'already_archived', 'untyped'] as const
+
+export type BulkArchiveProblemCode = (typeof BULK_ARCHIVE_PROBLEM_CODES)[number]
+
+export const bulkArchiveProblemSchema = z
+  .object({
+    code: z.enum(BULK_ARCHIVE_PROBLEM_CODES),
+    containerId: positiveId.optional(),
+    /** The Container's barcode or sublabel, when it has one. */
+    identifier: z.string().optional(),
+    message: z.string(),
+  })
+  .strict()
+
+export type BulkArchiveProblem = z.infer<typeof bulkArchiveProblemSchema>
+
+const bulkArchiveCollectionRefSchema = z
+  .object({
+    type: z.enum(BULK_ARCHIVE_COLLECTION_TYPES),
+    id: positiveId,
+    name: z.string(),
+  })
+  .strict()
+
+/** A source Collection and how many of the archived Containers leave it. */
+export const bulkArchiveSourceCollectionSchema = bulkArchiveCollectionRefSchema.extend({ count: z.number().int().positive() }).strict()
+
+export type BulkArchiveSourceCollection = z.infer<typeof bulkArchiveSourceCollectionSchema>
+
+/** A Container the bulk archive will take out of storage. */
+export const bulkArchiveContainerSchema = z
+  .object({
+    id: positiveId,
+    containerType: z.enum(['micronix_tube', 'cryovial_tube', 'static_well', 'paper']),
+    identifier: z.string().optional(),
+    /** Missing for a typed Container that has no Collection but is not archived. */
+    collection: bulkArchiveCollectionRefSchema.optional(),
+    position: z.string().optional(),
+  })
+  .strict()
+
+export type BulkArchiveContainer = z.infer<typeof bulkArchiveContainerSchema>
+
+/** Response of `POST /api/containers/archive/preview`. */
+export const bulkArchivePreviewSchema = z
+  .object({
+    /** Distinct items the selection names. */
+    selectedCount: z.number().int().nonnegative(),
+    archivableCount: z.number().int().nonnegative(),
+    containers: z.array(bulkArchiveContainerSchema),
+    sourceCollections: z.array(bulkArchiveSourceCollectionSchema),
+    problems: z.array(bulkArchiveProblemSchema),
+  })
+  .strict()
+
+export type BulkArchivePreview = z.infer<typeof bulkArchivePreviewSchema>
+
+/** Response of `POST /api/containers/archive`. Selected items that could not be archived are `skipped`. */
+export const bulkArchiveResultSchema = z
+  .object({
+    archivedCount: z.number().int().positive(),
+    zeroedCount: z.number().int().nonnegative(),
+    sourceCollections: z.array(bulkArchiveSourceCollectionSchema),
+    skipped: z.array(bulkArchiveProblemSchema),
+  })
+  .strict()
+
+export type BulkArchiveResult = z.infer<typeof bulkArchiveResultSchema>

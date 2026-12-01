@@ -69,6 +69,20 @@ The container leaves its collection and grid position, so its cell or sheet slot
 
 An **Archived** status comes from archiving, not from a tag named `Archived`.
 
+### Archive containers in bulk
+
+To retire a spent plate, a box of discarded cryovials, or a sheet of used spots, archive its containers together from the micronix plate, cryovial box, or sheet detail page. Members and administrators see these buttons; viewers don't.
+
+- **Archive all containers** archives every container in the collection, including Unplaced containers.
+- **Archive Unplaced** (plates and cryovial boxes) archives only the containers listed under **Unplaced**.
+- **Archive selected** archives the rows you tick in **Table** view.
+
+1. Click one of the buttons. SampleDB previews the archive: how many containers leave storage, the collections they leave, and any selected container it will skip, such as one that is already archived.
+2. Optional: choose a reason and whether to set the remaining quantity to 0, as for a single container.
+3. Click **Archive _N_ containers**.
+
+Every container is archived in one step: if any of them fails, none is archived. The archive appears once in the record history of the collection and of each container. When you archive every container on a plate or cryovial box, the collection is empty, so a member can delete it with **Delete collection**.
+
 ## Position and barcode rules
 
 Micronix and static wells: letter plus two digits. `A01` is stored; `A1` is padded to `A01`. Cryovial: match the box and stay consistent inside it.

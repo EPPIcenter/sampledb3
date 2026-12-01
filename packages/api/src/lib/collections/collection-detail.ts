@@ -12,7 +12,7 @@ import {
   sheet,
   location,
 } from '../../db/schema'
-import { gridPositionKey } from '@sampledb/contract'
+import { partitionCryovialBoxContainers, partitionPlateContainers } from './unplaced-containers'
 import { formatLocationPath } from '../container-enrichment'
 import {
   collectAuditUserIds,
@@ -77,17 +77,7 @@ export async function getMicronixPlateDetail(database: Database, id: number) {
     container: enrichedById.get(w.id) ?? null,
   }))
 
-  // A Container whose position is missing or not a cell of the plate grid is
-  // unplaced. A second Container normalizing to an occupied cell is also listed
-  // as unplaced so that no Container drops out of the response.
-  type PlateEntry = (typeof tubeEntries)[number] | (typeof wellEntries)[number]
-  const wellsByPosition: Record<string, PlateEntry> = {}
-  const unplaced: PlateEntry[] = []
-  for (const entry of [...tubeEntries, ...wellEntries]) {
-    const key = gridPositionKey(entry.position, 'micronix_plate')
-    if (key != null && !(key in wellsByPosition)) wellsByPosition[key] = entry
-    else unplaced.push(entry)
-  }
+  const { byCell: wellsByPosition, unplaced } = partitionPlateContainers([...tubeEntries, ...wellEntries])
 
   return {
     plate: {
@@ -119,13 +109,7 @@ export async function getCryovialBoxDetail(database: Database, id: number) {
     container: cryovialEnrichedById.get(t.id) ?? null,
   }))
 
-  const positions: Record<string, typeof tubeEntries> = {}
-  const unplaced: typeof tubeEntries = []
-  for (const entry of tubeEntries) {
-    const key = gridPositionKey(entry.position, 'cryovial_box')
-    if (key == null) unplaced.push(entry)
-    else (positions[key] ??= []).push(entry)
-  }
+  const { byCell: positions, unplaced } = partitionCryovialBoxContainers(tubeEntries)
 
   return {
     box: {

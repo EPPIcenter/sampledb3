@@ -13,7 +13,8 @@ export const ARCHIVE_REASON_LABELS: Record<ArchiveReason, string> = {
 
 export const ARCHIVE_REASON_OPTIONS = ARCHIVE_REASONS.map((value) => ({ value, label: ARCHIVE_REASON_LABELS[value] }))
 
-const COLLECTION_TYPE_LABELS: Record<ContainerLastPlacementWire['collectionType'], string> = {
+/** Display labels for the Collections a Container can be archived from. */
+export const COLLECTION_TYPE_LABELS: Record<ContainerLastPlacementWire['collectionType'], string> = {
   micronix_plate: 'Micronix plate',
   cryovial_box: 'Cryovial box',
   sheet: 'Sheet',

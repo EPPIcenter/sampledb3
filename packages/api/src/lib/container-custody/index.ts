@@ -4,3 +4,9 @@
  */
 export { archiveContainer, type ArchiveContainerInput } from './archive-container'
 export { restoreContainer, type RestoreContainerInput } from './restore-container'
+export {
+  executeBulkArchive,
+  previewBulkArchive,
+  type BulkArchiveInput,
+  type BulkArchivePreviewInput,
+} from './bulk-archive'

@@ -1,17 +1,13 @@
 import { eq } from 'drizzle-orm'
 import type { ArchiveReason } from '@sampledb/contract'
 import type { Database } from '../../db/client'
-import { cryovialTube, micronixTube, paper, staticWell, storageContainer, type StorageContainer } from '../../db/schema'
+import { storageContainer, type StorageContainer } from '../../db/schema'
 import { withWriteTransaction } from '../../db/write-transaction'
 import { recordActivity, type ActivityTarget } from '../activity'
-import {
-  resolveContainerPlacementBundle,
-  type CollectionType,
-  type ContainerSubtypeMaps,
-  type KnownContainerSubtype,
-} from '../container-placement'
+import { resolveContainerPlacementBundle } from '../container-placement'
 import { utcNow } from '../datetime'
 import { ConflictError, NotFoundError, ValidationError } from '../error-handler'
+import { archiveSnapshotColumns, containerLabel, detachFromCollection } from './archive-snapshot'
 
 export type ArchiveContainerInput = {
   containerId: number
@@ -20,58 +16,6 @@ export type ArchiveContainerInput = {
   zeroRemainingQuantity?: boolean
   /** Recorded as `archived_by` and `updated_by`. */
   userId?: number
-}
-
-/** The Collection type each Container type lives in, for a snapshot when the Collection is already gone. */
-const COLLECTION_TYPE_BY_CONTAINER_TYPE: Record<KnownContainerSubtype, CollectionType> = {
-  micronix_tube: 'micronix_plate',
-  cryovial_tube: 'cryovial_box',
-  static_well: 'micronix_plate',
-  paper: 'sheet',
-}
-
-const CONTAINER_TYPE_LABEL: Record<KnownContainerSubtype, string> = {
-  micronix_tube: 'Micronix tube',
-  cryovial_tube: 'Cryovial tube',
-  static_well: 'Static well',
-  paper: 'Paper',
-}
-
-/** The Container's own barcode or sublabel, else its type and position; never a list of identifiers. */
-function containerLabel(
-  id: number,
-  containerType: KnownContainerSubtype,
-  position: string | null,
-  subtypes: ContainerSubtypeMaps,
-): string {
-  const identifier =
-    containerType === 'micronix_tube'
-      ? subtypes.micronixById.get(id)?.barcode
-      : containerType === 'cryovial_tube'
-        ? subtypes.cryovialById.get(id)?.barcode
-        : containerType === 'paper'
-          ? subtypes.paperById.get(id)?.sublabel
-          : null
-  if (identifier) return identifier
-  const typeLabel = CONTAINER_TYPE_LABEL[containerType]
-  return position ? `${typeLabel} ${position}` : typeLabel
-}
-
-async function detachFromCollection(tx: Database, id: number, containerType: KnownContainerSubtype): Promise<void> {
-  switch (containerType) {
-    case 'micronix_tube':
-      await tx.update(micronixTube).set({ collectionId: null, position: null }).where(eq(micronixTube.id, id))
-      return
-    case 'cryovial_tube':
-      await tx.update(cryovialTube).set({ collectionId: null, position: null }).where(eq(cryovialTube.id, id))
-      return
-    case 'static_well':
-      await tx.update(staticWell).set({ collectionId: null, position: null }).where(eq(staticWell.id, id))
-      return
-    case 'paper':
-      await tx.update(paper).set({ sheetId: null }).where(eq(paper.id, id))
-      return
-  }
 }
 
 /**
@@ -108,18 +52,14 @@ export async function archiveContainer(database: Database, input: ArchiveContain
         archivedAt: now,
         archivedBy: userId ?? null,
         archiveReason: reason ?? null,
-        archivedFromCollectionType: collection?.type ?? COLLECTION_TYPE_BY_CONTAINER_TYPE[containerType],
-        archivedFromCollectionId: collection?.id ?? null,
-        archivedFromCollectionName: collection?.name ?? null,
-        archivedFromPosition: position,
-        archivedFromLocationPath: placement.locationPath ?? null,
+        ...archiveSnapshotColumns(placement),
         ...(zeroRemainingQuantity ? { remainingQuantity: 0 } : {}),
         lastUpdated: now,
         updatedBy: userId ?? null,
       })
       .where(eq(storageContainer.id, id))
       .returning()
-    await detachFromCollection(tx, id, containerType)
+    await detachFromCollection(tx, containerType, [id])
 
     const quantityChanged = zeroRemainingQuantity && container.remainingQuantity !== 0
     const targets: ActivityTarget[] = [

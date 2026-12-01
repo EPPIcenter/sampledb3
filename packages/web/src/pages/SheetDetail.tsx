@@ -17,6 +17,8 @@ import { useTableViewConfigurations } from '../hooks/useTableViewConfigurations'
 import { Link } from 'react-router-dom'
 import '../styles/storage.css'
 import { EMPTY_LIST } from '../lib/empty-list'
+import CollectionBulkArchiveActions from '../components/CollectionBulkArchiveActions'
+import { useUser } from '../contexts/UserContext'
 
 export default function SheetDetail() {
   const { id } = useParams<{ id: string }>()
@@ -27,6 +29,8 @@ export default function SheetDetail() {
   const data = dataQuery.data ?? null
   const detailStatus = fromQuery(dataQuery)
   const [viewMode, setViewMode] = useState<'cards' | 'table'>('cards')
+  const { canWrite } = useUser()
+  const [selectedIds, setSelectedIds] = useState<ReadonlySet<number>>(() => new Set())
   const {
     configurations: viewConfigurations,
     selectedConfigId,
@@ -53,7 +57,8 @@ export default function SheetDetail() {
 
   // Derive once so hooks below can run unconditionally (Rules of Hooks)
   const sheet = data?.sheet ?? null
-  const papers = (data?.papers ?? EMPTY_LIST) as CollectionTableEntry[]
+  const papers = (data?.papers ?? EMPTY_LIST) as Array<CollectionTableEntry & { id: number }>
+  const paperIds = useMemo(() => papers.map((p) => p.id), [papers])
 
   const tableRows = useMemo(() => {
     const context = sheet
@@ -129,10 +134,20 @@ export default function SheetDetail() {
     <div className="storage-page">
       <div className="container mx-auto px-4 py-8 relative z-10">
       <div className="mb-6 storage-reveal storage-reveal-1">
+        <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
+          <div>
         <EntityBreadcrumbs items={breadcrumbItems} />
         <h1 className="text-3xl font-bold">
           Sheet: {sheet.name}
         </h1>
+          </div>
+          <CollectionBulkArchiveActions
+            collection={{ type: 'sheet', id: sheet.id, name: String(sheet.name) }}
+            containerCount={papers.length}
+            selectedContainerIds={viewMode === 'table' ? paperIds.filter((paperId) => selectedIds.has(paperId)) : []}
+            onArchived={() => setSelectedIds(new Set())}
+          />
+        </div>
         {sheet.locationPath && (
           <p className="mt-1 text-sm font-mono" style={{ color: 'rgb(var(--app-text-muted))' }}>{sheet.locationPath}</p>
         )}
@@ -215,6 +230,7 @@ export default function SheetDetail() {
             columns={tableColumns}
             rows={tableRows}
             exportFilename={`sheet-${sheet.name || 'unnamed'}.csv`}
+            selection={canWrite ? { rowContainerIds: paperIds, selectedIds, onChange: setSelectedIds } : undefined}
           />
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3">

@@ -124,6 +124,37 @@ function joinList(items: readonly string[], maxShown = 3): string {
   return `${shown} and ${items.length - maxShown} more`
 }
 
+/**
+ * A bulk `container.archived` event: counts, reason and the source Collections (capped, with the
+ * total when truncated). Its summary never holds identifiers.
+ */
+function formatBulkArchive(summary: Record<string, unknown>, archivedCount: number, contextType: string | undefined): string {
+  const sources = asCollectionRefs(summary.sourceCollections)
+  const total = asNumber(summary.sourceCollectionsTotal) ?? sources.length
+  let fromText = ''
+  if (sources.length === 1 && total === 1) {
+    fromText = ` from ${formatCollectionType(sources[0].type)} ${sources[0].name}`
+  } else if (sources.length > 0) {
+    const hidden = total - sources.length
+    const shown = sources.length > 3 ? sources.slice(0, 3) : sources
+    const more = hidden + (sources.length - shown.length)
+    fromText = ` from ${shown.map((source) => source.name).join(', ')}${more > 0 ? ` and ${more} more` : ''}`
+  }
+  const zeroedCount = asNumber(summary.zeroedCount)
+  const skippedCount = asNumber(summary.skippedCount)
+  const details = [
+    asString(summary.reason),
+    zeroedCount ? `remaining quantity set to 0 on ${zeroedCount.toLocaleString()}` : undefined,
+    skippedCount ? `${skippedCount.toLocaleString()} skipped` : undefined,
+  ].filter((part): part is string => part != null)
+  const detailText = details.length > 0 ? ` (${details.join('; ')})` : ''
+  if (contextType === 'container') {
+    return `Archived${fromText} in a bulk archive of ${plural(archivedCount, 'Container')}${detailText}`
+  }
+  const unplaced = summary.scope === 'unplaced' ? 'Unplaced ' : ''
+  return `Archived ${archivedCount.toLocaleString()} ${unplaced}${archivedCount === 1 ? 'Container' : 'Containers'}${fromText}${detailText}`
+}
+
 export function formatActivityActor(actor: ActivityEventWire['actor']): string {
   if (actor.type === 'system') return actor.name ?? 'System'
   if (actor.name) {
@@ -294,6 +325,8 @@ export function formatActivitySentence(
     }
 
     case 'container.archived': {
+      const archivedCount = asNumber(summary.archivedCount)
+      if (archivedCount != null) return formatBulkArchive(summary, archivedCount, contextType)
       const label = contextType !== 'container' && targetLabel ? ` Container ${targetLabel}` : ''
       const source = asRecord(summary.sourceCollection)
       const sourceName = source ? asString(source.name) : undefined

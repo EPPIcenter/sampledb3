@@ -44,6 +44,20 @@ vi.mock('../../lib/api/collections', async () => {
   })
 })
 
+vi.mock('../../lib/api/containers', async () => {
+  const { createMockedDomainModule } = await import('../../__tests__/helpers/mock-api')
+  return createMockedDomainModule('containers', {
+    containersApi: {
+      list: vi.fn(),
+      get: vi.fn(),
+      update: vi.fn(),
+      archive: vi.fn(),
+      previewBulkArchive: vi.fn(),
+      bulkArchive: vi.fn(),
+    },
+  })
+})
+
 vi.mock('../../hooks/useTableViewConfigurations', () => ({
   useTableViewConfigurations: () => ({
     configurations: [
@@ -58,6 +72,7 @@ vi.mock('../../hooks/useTableViewConfigurations', () => ({
 }))
 
 import { collectionsApi } from '../../lib/api/collections'
+import { containersApi } from '../../lib/api/containers'
 import { authApi } from '../../lib/api/auth'
 
 describe('CryovialBoxDetail', () => {
@@ -160,6 +175,24 @@ describe('CryovialBoxDetail', () => {
       ])
     })
 
+    it('lets a Member preview archiving the Unplaced containers of the box', async () => {
+      vi.mocked(containersApi.previewBulkArchive).mockResolvedValue({
+        selectedCount: 3,
+        archivableCount: 3,
+        containers: [],
+        sourceCollections: [{ type: 'cryovial_box', id: 1, name: 'CRYO1', count: 3 }],
+        problems: [],
+      })
+      await render(<CryovialBoxDetail />)
+
+      await userEvent.click(await screen.findByRole('button', { name: /^Archive Unplaced \(\d+\)…$/ }))
+
+      expect(await screen.findByText('3 containers will leave storage', { exact: false })).toBeInTheDocument()
+      expect(containersApi.previewBulkArchive).toHaveBeenCalledWith({
+        selection: { kind: 'collection', collection: { type: 'cryovial_box', id: 1, scope: 'unplaced' } },
+      })
+    })
+
     it('includes unplaced Containers in the table view and its export', async () => {
       const downloadSpy = vi.spyOn(csv, 'downloadCsv').mockImplementation(() => {})
       await render(<CryovialBoxDetail />)
@@ -168,12 +201,14 @@ describe('CryovialBoxDetail', () => {
 
       const table = await screen.findByRole('table')
       const rows = within(table).getAllByRole('row').slice(1)
-      expect(rows.map((row) => within(row).getAllByRole('cell').slice(0, 2).map((c) => c.textContent))).toEqual([
+      // The default user can write, so the first cell of each row selects its Container for archiving.
+      expect(rows.map((row) => within(row).getAllByRole('cell').slice(1, 3).map((c) => c.textContent))).toEqual([
         ['A01', 'CV-001'],
         ['--A01', 'CV-DASH'],
         ['NA01', 'CV-NA'],
         ['', 'CV-NOPOS'],
       ])
+      expect(within(rows[3]).getByRole('checkbox', { name: 'Select CV-NOPOS' })).not.toBeChecked()
 
       await userEvent.click(screen.getByRole('button', { name: /Export CSV/i }))
       const [csvContent] = downloadSpy.mock.calls[0]!

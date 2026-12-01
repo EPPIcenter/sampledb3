@@ -554,6 +554,37 @@ describe('activity recorder and action registry', () => {
       }
     })
 
+    it('accepts a bulk container.archived summary of counts and capped Collections, never identifiers', async () => {
+      const bulk = {
+        archivedCount: 12,
+        selection: 'collection',
+        scope: 'unplaced',
+        containerTypes: ['micronix_tube', 'static_well'],
+        reason: 'discarded',
+        zeroedCount: 3,
+        skippedCount: 1,
+        sourceCollections: [{ type: 'micronix_plate', id: 4, name: 'Plate 4' }],
+        sourceCollectionsTotal: 20,
+        sourceCollectionsTruncated: true,
+      }
+      await expect(
+        recordActivity(db, { action: 'container.archived', targetType: 'micronix_plate', targetId: 4, summary: bulk }),
+      ).resolves.toMatchObject({ foldedIntoScope: false })
+
+      for (const summary of [
+        { ...bulk, barcodes: ['MT-1', 'MT-2'] },
+        { ...bulk, containerIds: [1, 2] },
+        { ...bulk, archivedCount: 0 },
+        { ...bulk, selection: 'everything' },
+        // A bulk summary cannot borrow the single-Container fields.
+        { ...bulk, containerType: 'micronix_tube' },
+      ]) {
+        await expect(
+          recordActivity(db, { action: 'container.archived', targetType: 'micronix_plate', targetId: 4, summary }),
+        ).rejects.toThrow()
+      }
+    })
+
     it('registers actions needed by #170, #172, and #173', () => {
       const expectedActions = [
         // #170

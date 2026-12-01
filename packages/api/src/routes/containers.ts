@@ -3,7 +3,13 @@ import type { Database } from '../db/client'
 import { storageContainer, micronixTube, cryovialTube, paper, staticWell, tag, storageContainerTag, unit } from '../db/schema'
 import { eq, and, sql, inArray } from 'drizzle-orm'
 import { z } from 'zod'
-import { archiveContainerRequestSchema, containerQuantityBoundsError, restoreContainerRequestSchema } from '@sampledb/contract'
+import {
+  archiveContainerRequestSchema,
+  bulkArchivePreviewRequestSchema,
+  bulkArchiveRequestSchema,
+  containerQuantityBoundsError,
+  restoreContainerRequestSchema,
+} from '@sampledb/contract'
 import { validatePage, validateLimit } from '../lib/constants'
 import { createAuthMiddleware, createMemberMiddleware } from '../middleware/auth'
 import { utcNow } from '../lib/datetime'
@@ -20,7 +26,7 @@ import {
   ValidationError,
 } from '../lib/error-handler'
 import { withWriteTransaction } from '../db/write-transaction'
-import { archiveContainer, restoreContainer } from '../lib/container-custody'
+import { archiveContainer, executeBulkArchive, previewBulkArchive, restoreContainer } from '../lib/container-custody'
 import { validateUnitForContainerType } from '../lib/validation'
 import { containerAtLocation, containerHasAllTags, containerHasCustody, parseCustodyQueryParam } from '../lib/container-selection'
 import { idListQueryParam, idQueryParam } from '../lib/query-params'
@@ -29,6 +35,15 @@ import {
   exemptCurrentRequestFromActivityGuard,
   recordActivity,
 } from '../lib/activity'
+
+/** The request body as JSON; a body that is not JSON is a ValidationError. */
+async function readJsonBody(request: Request): Promise<unknown> {
+  try {
+    return (await request.json()) as unknown
+  } catch {
+    throw new ValidationError('Request body must be JSON')
+  }
+}
 
 /**
  * Create containers routes with database injection
@@ -421,6 +436,32 @@ containers.patch('/:id', memberMiddleware, async (c) => {
 
     const enriched = await enrichContainerForApi(database, updated)
     return c.json({ container: mapEnrichedContainerToWire(enriched) })
+  } catch (error: unknown) {
+    return handleRouteError(error, c)
+  }
+})
+
+// Preview a bulk archive (ADR 0015): what it would archive and skip. Changes nothing.
+containers.post('/archive/preview', memberMiddleware, async (c) => {
+  try {
+    const { selection } = bulkArchivePreviewRequestSchema.parse(await readJsonBody(c.req.raw))
+    return c.json(await previewBulkArchive(database, { selection }))
+  } catch (error: unknown) {
+    return handleRouteError(error, c)
+  }
+})
+
+// Archive many Containers at once, by id or by Collection (ADR 0015): one transaction, one Activity event.
+containers.post('/archive', memberMiddleware, async (c) => {
+  try {
+    const { selection, reason, zeroRemainingQuantity } = bulkArchiveRequestSchema.parse(await readJsonBody(c.req.raw))
+    const result = await executeBulkArchive(database, {
+      selection,
+      reason,
+      zeroRemainingQuantity,
+      userId: c.get('user')?.id,
+    })
+    return c.json(result)
   } catch (error: unknown) {
     return handleRouteError(error, c)
   }

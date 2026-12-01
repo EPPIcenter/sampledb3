@@ -46,6 +46,8 @@ const emptySummarySchema = z.object({}).strict()
 
 const nonNegInt = z.number().int().nonnegative()
 
+const archivedContainerTypeSchema = z.enum(['micronix_tube', 'cryovial_tube', 'paper', 'static_well'])
+
 export const ACTIVITY_ACTION_REGISTRY = {
   // ---------------------------------------------------------------------------
   // #170 — Imports, moves, and Location events
@@ -227,15 +229,33 @@ export const ACTIVITY_ACTION_REGISTRY = {
   'container.archived': {
     category: 'move',
     freeTextFields: [],
-    summarySchema: z
-      .object({
-        containerType: z.enum(['micronix_tube', 'cryovial_tube', 'paper', 'static_well']),
-        reason: archiveReasonSchema.optional(),
-        remainingQuantity: fieldChangeSchema.optional(),
-        sourceCollection: collectionRefSchema.optional(),
-        sourcePosition: z.string().min(1).optional(),
-      })
-      .strict(),
+    // One Container (from its detail page), or a bulk archive: counts and capped source Collections,
+    // never a list of barcodes or sublabels (ADR 0015).
+    summarySchema: z.union([
+      z
+        .object({
+          containerType: archivedContainerTypeSchema,
+          reason: archiveReasonSchema.optional(),
+          remainingQuantity: fieldChangeSchema.optional(),
+          sourceCollection: collectionRefSchema.optional(),
+          sourcePosition: z.string().min(1).optional(),
+        })
+        .strict(),
+      z
+        .object({
+          archivedCount: z.number().int().positive(),
+          selection: z.enum(['containers', 'collection']),
+          scope: z.enum(['all', 'unplaced']).optional(),
+          containerTypes: z.array(archivedContainerTypeSchema).max(4),
+          reason: archiveReasonSchema.optional(),
+          zeroedCount: nonNegInt.optional(),
+          skippedCount: nonNegInt.optional(),
+          sourceCollections: z.array(collectionRefSchema).optional(),
+          sourceCollectionsTotal: nonNegInt.optional(),
+          sourceCollectionsTruncated: z.boolean().optional(),
+        })
+        .strict(),
+    ]),
   },
   'container.restored': {
     category: 'move',
