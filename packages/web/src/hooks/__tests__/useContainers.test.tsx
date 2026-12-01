@@ -5,6 +5,7 @@ import type { ReactNode } from 'react'
 import {
   containerKeys,
   useAddSpecimenContainer,
+  useArchiveContainer,
   useCreateDerivation,
   useUpdateContainer,
 } from '../useContainers'
@@ -12,6 +13,7 @@ import { collectionKeys } from '../useCollections'
 import { specimenKeys } from '../useSpecimens'
 import { studyKeys } from '../useStudies'
 import { dashboardKeys } from '../useDashboard'
+import { subjectKeys } from '../useSubjects'
 import { containersApi } from '../../lib/api/containers'
 import { derivationsApi, type CreateDerivationPayload } from '../../lib/api/derivations'
 import { specimensApi, type AddContainerData } from '../../lib/api/specimens'
@@ -24,7 +26,7 @@ import {
 vi.mock('../../lib/api/containers', async () => {
   const { createMockedDomainModule } = await import('../../__tests__/helpers/mock-api')
   return createMockedDomainModule('containers', {
-    containersApi: { list: vi.fn(), get: vi.fn(), update: vi.fn() },
+    containersApi: { list: vi.fn(), get: vi.fn(), update: vi.fn(), archive: vi.fn() },
   })
 })
 
@@ -94,6 +96,35 @@ describe('useUpdateContainer', () => {
 
     const { result } = renderHook(() => useUpdateContainer(), { wrapper })
     result.current.mutate({ id: 5, data: { tagIds: [9] } })
+
+    await waitFor(() => expect(result.current.isError).toBe(true))
+    expect(keysNotInvalidated(queryClient, keys)).toEqual(keys)
+  })
+})
+
+describe('useArchiveContainer', () => {
+  it('archives and invalidates the Container, its Collection grid, Specimen, Subject and dashboard', async () => {
+    const archived = { id: 5, containerType: 'micronix_tube' as const, barcode: 'MT-5', archivedAt: '2026-11-30 12:00:00' }
+    vi.mocked(containersApi.archive).mockResolvedValue(archived as never)
+    const { queryClient, wrapper } = setup()
+    const keys = seed(queryClient, [subjectKeys.detail(3), dashboardKeys.count('specimens')])
+
+    const { result } = renderHook(() => useArchiveContainer(), { wrapper })
+    result.current.mutate({ id: 5, data: { reason: 'lost', zeroRemainingQuantity: false } })
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true))
+    expect(containersApi.archive).toHaveBeenCalledWith(5, { reason: 'lost', zeroRemainingQuantity: false })
+    expect(result.current.data).toEqual(archived)
+    expect(keysNotInvalidated(queryClient, keys)).toEqual([])
+  })
+
+  it('invalidates nothing when the archive fails', async () => {
+    vi.mocked(containersApi.archive).mockRejectedValue(new Error('Container is already archived'))
+    const { queryClient, wrapper } = setup()
+    const keys = seed(queryClient)
+
+    const { result } = renderHook(() => useArchiveContainer(), { wrapper })
+    result.current.mutate({ id: 5, data: {} })
 
     await waitFor(() => expect(result.current.isError).toBe(true))
     expect(keysNotInvalidated(queryClient, keys)).toEqual(keys)

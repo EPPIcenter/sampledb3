@@ -9,6 +9,7 @@ import {
   containersResolveRequestSchema,
   controlSourceWireSchema,
   generateIntegrationV1JsonSchemas,
+  integrationContainerWireSchema,
   provenanceLookupRequestSchema,
 } from '../integrations'
 
@@ -189,6 +190,29 @@ describe('integrations/v1 JSON Schema exports', () => {
         name: 'Null-Pct',
         controlType: 'blood',
         strains: [{ strainId: 1, name: '3D7', percentage: null }],
+      }).success,
+    ).toBe(false)
+  })
+
+  it('accepts optional archive fields on a Container and rejects their nulls (ADR 0015)', () => {
+    const archived = {
+      id: 7,
+      containerType: 'cryovial_tube',
+      barcode: 'CV-1',
+      archivedAt: '2026-11-30 12:00:00',
+      archiveReason: 'shipped',
+      archivedByUser: { id: 3, name: 'Ada', deactivated: true },
+      lastPlacement: { collectionType: 'cryovial_box', collectionId: 2, collectionName: 'Box 2', position: 'A1' },
+    }
+    expect(integrationContainerWireSchema.safeParse(archived).success).toBe(true)
+    expect(integrationContainerWireSchema.safeParse({ ...archived, archiveReason: 'gone' }).success).toBe(false)
+    for (const key of ['archivedAt', 'archiveReason', 'archivedByUser', 'lastPlacement'] as const) {
+      expect(integrationContainerWireSchema.safeParse({ ...archived, [key]: null }).success).toBe(false)
+    }
+    expect(
+      integrationContainerWireSchema.safeParse({
+        ...archived,
+        lastPlacement: { ...archived.lastPlacement, extra: true },
       }).success,
     ).toBe(false)
   })

@@ -163,5 +163,13 @@ export {
   quantityUsedError,
   type ContainerQuantityBounds,
 } from './container-quantity'
+export {
+  ARCHIVE_REASONS,
+  archiveContainerRequestSchema,
+  archiveReasonSchema,
+  archiveZeroesRemainingQuantityByDefault,
+  type ArchiveContainerRequest,
+  type ArchiveReason,
+} from './container-custody'
 export { newCollectionName, type NewCollectionIdentifiers } from './collection-name'
 export { parseStoredTimestamp } from './stored-timestamp'

@@ -1,4 +1,10 @@
-import type { EnrichedContainerWire, SpecimenSummaryWire, UserAttributionWire } from '@sampledb/contract/wire'
+import { archiveReasonSchema } from '@sampledb/contract'
+import type {
+  ContainerLastPlacementWire,
+  EnrichedContainerWire,
+  SpecimenSummaryWire,
+  UserAttributionWire,
+} from '@sampledb/contract/wire'
 import type { Specimen } from '../db/schema'
 import type { EnrichedContainerApi } from './container-api-enrichment'
 import {
@@ -6,6 +12,34 @@ import {
   projectContainerIdentity,
 } from './container-projection'
 import { stripRawAuditColumns } from './user-attribution'
+
+const LAST_PLACEMENT_COLLECTION_TYPES = new Set<string>(['micronix_plate', 'cryovial_box', 'sheet'])
+
+/** The last-known placement snapshot of an Archived container, or undefined when none was recorded. */
+function lastPlacementOf(enriched: EnrichedContainerApi): ContainerLastPlacementWire | undefined {
+  const collectionType = enriched.archivedFromCollectionType
+  if (collectionType == null || !LAST_PLACEMENT_COLLECTION_TYPES.has(collectionType)) return undefined
+  return {
+    collectionType: collectionType as ContainerLastPlacementWire['collectionType'],
+    ...(enriched.archivedFromCollectionId != null ? { collectionId: enriched.archivedFromCollectionId } : {}),
+    ...(enriched.archivedFromCollectionName != null ? { collectionName: enriched.archivedFromCollectionName } : {}),
+    ...(enriched.archivedFromPosition != null ? { position: enriched.archivedFromPosition } : {}),
+    ...(enriched.archivedFromLocationPath != null ? { locationPath: enriched.archivedFromLocationPath } : {}),
+  }
+}
+
+/** Archive fields of an Archived container (ADR 0015); none for a Container in storage. */
+function archiveFields(enriched: EnrichedContainerApi): Record<string, unknown> {
+  if (enriched.archivedAt == null) return {}
+  const reason = archiveReasonSchema.safeParse(enriched.archiveReason)
+  const lastPlacement = lastPlacementOf(enriched)
+  return {
+    archivedAt: enriched.archivedAt,
+    ...(reason.success ? { archiveReason: reason.data } : {}),
+    ...(enriched.archivedByUser ? { archivedByUser: enriched.archivedByUser } : {}),
+    ...(lastPlacement ? { lastPlacement } : {}),
+  }
+}
 
 function sharedFields(enriched: EnrichedContainerApi): Record<string, unknown> {
   return {
@@ -23,6 +57,7 @@ function sharedFields(enriched: EnrichedContainerApi): Record<string, unknown> {
     lastUpdated: enriched.lastUpdated,
     ...(enriched.createdByUser ? { createdByUser: enriched.createdByUser } : {}),
     ...(enriched.updatedByUser ? { updatedByUser: enriched.updatedByUser } : {}),
+    ...archiveFields(enriched),
   }
 }
 

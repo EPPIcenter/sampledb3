@@ -7,6 +7,7 @@ vi.mock('../client', () => ({
   api: {
     get: vi.fn(),
     patch: vi.fn(),
+    post: vi.fn(),
   },
 }))
 
@@ -56,6 +57,31 @@ describe('normalizeContainerDetail', () => {
 describe('containersApi', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+  })
+
+  describe('archive', () => {
+    it('posts the reason and zeroing choice and returns the Archived container', async () => {
+      const archived = {
+        id: 5,
+        containerType: 'micronix_tube',
+        barcode: 'MT-5',
+        archivedAt: '2026-11-30 12:00:00',
+        archiveReason: 'consumed',
+        lastPlacement: { collectionType: 'micronix_plate', collectionName: 'Plate 1' },
+      }
+      vi.mocked(api.post).mockResolvedValue({ container: archived })
+
+      const result = await containersApi.archive(5, { reason: 'consumed', zeroRemainingQuantity: true })
+
+      expect(api.post).toHaveBeenCalledWith('/containers/5/archive', { reason: 'consumed', zeroRemainingQuantity: true })
+      expect(result).toEqual(archived)
+    })
+
+    it('rejects a response whose container breaks the wire contract', async () => {
+      vi.mocked(api.post).mockResolvedValue({ container: { id: 5, containerType: 'micronix_tube', barcode: 'MT-5', archivedAt: null } })
+
+      await expect(containersApi.archive(5, {})).rejects.toBeInstanceOf(ApiContractError)
+    })
   })
 
   describe('get', () => {

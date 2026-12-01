@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { archiveReasonSchema } from '../container-custody'
 
 /** Resolved user attribution for Record authorship; raw createdBy/updatedBy integers stay off the wire. */
 export const userAttributionWireSchema = z
@@ -37,6 +38,22 @@ const cryovialBoxPlacementWireSchema = z
   })
   .strict()
 
+/**
+ * Where an Archived container was when it was archived (ADR 0015). A snapshot with no foreign key:
+ * the Collection may since have been renamed or deleted.
+ */
+export const containerLastPlacementWireSchema = z
+  .object({
+    collectionType: z.enum(['micronix_plate', 'cryovial_box', 'sheet']),
+    collectionId: z.number().optional(),
+    collectionName: z.string().optional(),
+    position: z.string().optional(),
+    locationPath: z.string().optional(),
+  })
+  .strict()
+
+export type ContainerLastPlacementWire = z.infer<typeof containerLastPlacementWireSchema>
+
 const sharedContainerFieldsSchema = {
   id: z.number(),
   specimenId: z.number().optional(),
@@ -49,6 +66,11 @@ const sharedContainerFieldsSchema = {
   lastUpdated: z.string().optional(),
   createdByUser: userAttributionWireSchema.optional(),
   updatedByUser: userAttributionWireSchema.optional(),
+  /** Set only on an Archived container (ADR 0015). */
+  archivedAt: z.string().optional(),
+  archiveReason: archiveReasonSchema.optional(),
+  archivedByUser: userAttributionWireSchema.optional(),
+  lastPlacement: containerLastPlacementWireSchema.optional(),
 }
 
 const tagWireSchema = z.object({ id: z.number(), name: z.string() })

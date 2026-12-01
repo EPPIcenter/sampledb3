@@ -339,4 +339,33 @@ describe('activity-sentences', () => {
     expect(formatActivitySentence(tagAdded, { contextEntityType: 'container' })).toBe('Added Tag QC')
     expect(formatActivitySentence(tagRemoved, { contextEntityType: 'container' })).toBe('Removed Tag QC')
   })
+
+  it('describes a Container archive with its source Collection, reason and zeroed quantity (ADR 0015)', () => {
+    const archived = makeEvent({
+      action: 'container.archived',
+      target: { type: 'container', id: '42', label: 'MT-0042' },
+      summary: {
+        containerType: 'micronix_tube',
+        reason: 'consumed',
+        remainingQuantity: { from: 0.5, to: 0 },
+        sourceCollection: { type: 'micronix_plate', id: 4, name: 'Plate 4' },
+        sourcePosition: 'B03',
+      },
+    })
+
+    expect(formatActivitySentence(archived)).toBe(
+      'Archived Container MT-0042 from micronix plate Plate 4 at B03 (consumed; remaining quantity set to 0)',
+    )
+    expect(formatActivitySentence(archived, { contextEntityType: 'container' })).toBe(
+      'Archived from micronix plate Plate 4 at B03 (consumed; remaining quantity set to 0)',
+    )
+
+    const bare = makeEvent({
+      action: 'container.archived',
+      target: { type: 'container', id: '43', label: 'Paper' },
+      summary: { containerType: 'paper' },
+    })
+    expect(formatActivitySentence(bare, { contextEntityType: 'container' })).toBe('Archived')
+    expect(formatActivitySentence(bare)).toBe('Archived Container Paper')
+  })
 })

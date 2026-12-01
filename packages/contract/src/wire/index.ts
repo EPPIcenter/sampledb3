@@ -1,5 +1,6 @@
 export { toWireJson } from './to-wire-json'
 export {
+  containerLastPlacementWireSchema,
   enrichedContainerWireSchema,
   micronixContainerWireSchema,
   cryovialContainerWireSchema,
@@ -10,6 +11,7 @@ export {
   parseContainersListWire,
   specimenSummaryWireSchema,
   userAttributionWireSchema,
+  type ContainerLastPlacementWire,
   type EnrichedContainerWire,
   type ContainerDetailWire,
   type ContainersListWire,

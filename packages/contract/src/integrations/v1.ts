@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { archiveReasonSchema } from '../container-custody'
 import { userAttributionWireSchema } from '../wire/container-wire'
 
 /** Maximum plate-map rows accepted by one `POST /api/integrations/v1/containers/resolve` request. */
@@ -153,6 +154,17 @@ const integrationLocationWireSchema = z
   })
   .passthrough()
 
+/** Last-known placement of an Archived container; a snapshot with no foreign key (ADR 0015). */
+const integrationContainerLastPlacementWireSchema = z
+  .object({
+    collectionType: z.enum(['micronix_plate', 'cryovial_box', 'sheet']),
+    collectionId: integrationEntityIdSchema.optional(),
+    collectionName: z.string().optional(),
+    position: z.string().optional(),
+    locationPath: z.string().optional(),
+  })
+  .strict()
+
 const sharedIntegrationContainerFields = {
   id: integrationEntityIdSchema,
   specimenId: integrationEntityIdSchema.optional(),
@@ -165,6 +177,11 @@ const sharedIntegrationContainerFields = {
   lastUpdated: z.string().optional(),
   createdByUser: userAttributionWireSchema.optional(),
   updatedByUser: userAttributionWireSchema.optional(),
+  /** Set only on an Archived container, which has no collection or location (ADR 0015). */
+  archivedAt: z.string().optional(),
+  archiveReason: archiveReasonSchema.optional(),
+  archivedByUser: userAttributionWireSchema.optional(),
+  lastPlacement: integrationContainerLastPlacementWireSchema.optional(),
   tags: z.array(integrationTagWireSchema).optional(),
   unit: integrationUnitWireSchema.optional(),
   location: integrationLocationWireSchema.optional(),

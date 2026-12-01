@@ -1,6 +1,8 @@
+import type { ArchiveContainerRequest } from '@sampledb/contract'
 import type { EnrichedContainerWire, SpecimenSummaryWire } from '@sampledb/contract/wire'
 import { api } from './client'
 import {
+  parseContainerArchive,
   parseContainerDetailWire,
   parseContainerUpdate,
   parseContainersList,
@@ -103,5 +105,11 @@ export const containersApi = {
   update: async (id: number, data: ContainerUpdate): Promise<EnrichedContainerWire> => {
     const body = await api.patch<unknown>(`/containers/${id}`, data)
     return parseContainerUpdate(body)
+  },
+
+  /** Archive a Container: it leaves its Collection and Grid position and keeps its record (ADR 0015). */
+  archive: async (id: number, data: ArchiveContainerRequest): Promise<EnrichedContainerWire> => {
+    const body = await api.post<unknown>(`/containers/${id}/archive`, data)
+    return parseContainerArchive(body)
   },
 }

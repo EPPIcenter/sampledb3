@@ -44,6 +44,8 @@ export type ContainerReadView = {
   source: SpecimenSource | null
   createdByUser?: UserAttributionWire
   updatedByUser?: UserAttributionWire
+  /** Who archived an Archived container (ADR 0015). */
+  archivedByUser?: UserAttributionWire
 }
 
 /**
@@ -122,6 +124,7 @@ export async function loadContainerReadViews(
       : null
     const createdByUser = container.createdBy != null ? userMap.get(container.createdBy) : undefined
     const updatedByUser = container.updatedBy != null ? userMap.get(container.updatedBy) : undefined
+    const archivedByUser = container.archivedBy != null ? userMap.get(container.archivedBy) : undefined
 
     return {
       container,
@@ -140,6 +143,7 @@ export async function loadContainerReadViews(
       source: sourceMap.get(container.specimenId) ?? null,
       ...(createdByUser ? { createdByUser } : {}),
       ...(updatedByUser ? { updatedByUser } : {}),
+      ...(archivedByUser ? { archivedByUser } : {}),
     }
   })
 }
