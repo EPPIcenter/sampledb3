@@ -298,6 +298,7 @@ describe('MCP Container export count & preview tools', () => {
         count: 3,
         summary: {
           totalContainers: 3,
+          custody: ['on_site'],
           study: {
             shortCode: 'MAL01',
             title: 'Malaria Cohort',
@@ -681,6 +682,7 @@ describe('MCP Container export count & preview tools', () => {
         count: 2,
         summary: {
           totalContainers: 2,
+          custody: ['on_site'],
           studies: [
             {
               studyShortCode: 'ALPHA',
@@ -838,6 +840,7 @@ describe('MCP Container export count & preview tools', () => {
         count: 2,
         summary: {
           totalContainers: 2,
+          archivedCount: 0,
           barcodesFound: ['BC-001', 'BC-CTRL'],
           barcodesFoundCount: 2,
           barcodesFoundTruncated: false,

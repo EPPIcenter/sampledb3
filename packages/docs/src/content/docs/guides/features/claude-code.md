@@ -113,6 +113,8 @@ Container exports support three selection modes:
 
 With a study or subject selection, you can filter by specimen type, collection date range, container type, tags where matching containers carry every listed tag, specimen or container created date range, and storage location including everything inside a freezer, room, or shelf. You can choose CSV, XLSX, or JSON format, and pick one of your saved export configurations by name, give an explicit column list, or rely on your default export configuration.
 
+Study and subject exports, counts, and previews include only containers in storage unless you ask for archived containers, which have left storage. For example, ask "include archived containers" or "count only archived containers." A barcode export always includes archived tubes, and its Export summary reports how many it found. Archived rows show the status `Archived`. Search results mark archived containers and include when and why each was archived and where it was last stored.
+
 To run an export from Claude Code:
 
 1. Open Claude Code in the folder where you want the exported file saved.

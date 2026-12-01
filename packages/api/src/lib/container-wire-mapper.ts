@@ -5,7 +5,7 @@ import type {
   SpecimenSummaryWire,
   UserAttributionWire,
 } from '@sampledb/contract/wire'
-import type { Specimen } from '../db/schema'
+import type { Specimen, StorageContainer } from '../db/schema'
 import type { EnrichedContainerApi } from './container-api-enrichment'
 import {
   mapCollectionInfoToWire,
@@ -15,8 +15,18 @@ import { stripRawAuditColumns } from './user-attribution'
 
 const LAST_PLACEMENT_COLLECTION_TYPES = new Set<string>(['micronix_plate', 'cryovial_box', 'sheet'])
 
+/** The archive snapshot columns of a Container row (ADR 0015). */
+export type ContainerArchiveSnapshot = Pick<
+  StorageContainer,
+  | 'archivedFromCollectionType'
+  | 'archivedFromCollectionId'
+  | 'archivedFromCollectionName'
+  | 'archivedFromPosition'
+  | 'archivedFromLocationPath'
+>
+
 /** The last-known placement snapshot of an Archived container, or undefined when none was recorded. */
-function lastPlacementOf(enriched: EnrichedContainerApi): ContainerLastPlacementWire | undefined {
+export function lastPlacementOf(enriched: ContainerArchiveSnapshot): ContainerLastPlacementWire | undefined {
   const collectionType = enriched.archivedFromCollectionType
   if (collectionType == null || !LAST_PLACEMENT_COLLECTION_TYPES.has(collectionType)) return undefined
   return {

@@ -1,5 +1,8 @@
+import { archiveReasonSchema } from '@sampledb/contract'
+import { containerLastPlacementWireSchema } from '@sampledb/contract/wire'
 import { z } from 'zod'
 import { searchUnified } from '../../search/unified-search'
+import { loadArchivedContainerMarkers } from '../archived-container-markers'
 import { defineMcpTool, jsonToolResult } from '../types'
 
 const DEFAULT_SEARCH_LIMIT = 25
@@ -51,6 +54,15 @@ const searchOutputSchema = z.object({
       name: z.string().optional(),
       barcode: z.string().optional(),
       locationPath: z.string().optional(),
+      archived: z
+        .literal(true)
+        .optional()
+        .describe('Present on an Archived container: it has left storage and has no Collection or Location.'),
+      archivedAt: z.string().optional().describe('When the Archived container was archived (UTC).'),
+      archiveReason: archiveReasonSchema.optional(),
+      lastPlacement: containerLastPlacementWireSchema
+        .optional()
+        .describe('Where the Archived container was stored when it was archived (a snapshot).'),
     }),
   ),
   count: z.number(),
@@ -62,7 +74,7 @@ export const searchTool = defineMcpTool({
   name: 'search',
   title: 'Search SampleDB',
   description:
-    'Run the same unified search the SampleDB web app uses across Studies, Subjects, Specimens, Containers, and Collections from a partial identifier, name, barcode, or numeric id.',
+    'Run the same unified search the SampleDB web app uses across Studies, Subjects, Specimens, Containers, and Collections from a partial identifier, name, barcode, or numeric id. Archived containers are included and marked archived: true with archivedAt, archiveReason, and lastPlacement (their last Collection, position, and Location path); they are no longer in storage.',
   access: 'read',
   inputSchema: searchInputSchema,
   outputSchema: searchOutputSchema,
@@ -78,6 +90,10 @@ export const searchTool = defineMcpTool({
       ? response.results.filter((r) => r.type === type)
       : response.results
     const sliced = filteredResults.slice(0, limit)
+    const archivedMarkers = await loadArchivedContainerMarkers(
+      ctx.db,
+      sliced.filter((r) => r.type === 'container').map((r) => r.id),
+    )
 
     const payload: z.infer<typeof searchOutputSchema> = {
       query: response.query,
@@ -90,6 +106,7 @@ export const searchTool = defineMcpTool({
         ...(r.name ? { name: r.name } : {}),
         ...(r.barcode ? { barcode: r.barcode } : {}),
         ...(r.locationPath ? { locationPath: r.locationPath } : {}),
+        ...(r.type === 'container' ? archivedMarkers.get(r.id) : undefined),
       })),
       count: sliced.length,
       total: filteredResults.length,
