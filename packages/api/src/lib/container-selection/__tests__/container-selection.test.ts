@@ -34,6 +34,7 @@ import {
   containerHasCustody,
   containerTypesFilter,
   parseCustodyQueryParam,
+  readCustodyQueryParams,
   selectContainers,
   selectContainerSelectionTypes,
   type ContainerSelection,
@@ -1106,6 +1107,27 @@ describe('parseCustodyQueryParam', () => {
   it('throws ValidationError naming custody for unrecognised values', () => {
     expect(() => parseCustodyQueryParam(['bogus'])).toThrow(ValidationError)
     expect(() => parseCustodyQueryParam(['on_site', 'bogus'])).toThrow(/custody.*bogus/)
+  })
+})
+
+describe('readCustodyQueryParams', () => {
+  function requestWith(params: Record<string, string[]>) {
+    return { queries: (key: string) => params[key] }
+  }
+
+  it('reads both `custody` and `custody[]` from the request', () => {
+    expect(readCustodyQueryParams(requestWith({ custody: ['on_site'], 'custody[]': ['archived'] }))).toEqual([
+      'on_site',
+      'archived',
+    ])
+  })
+
+  it('returns undefined when the request has neither', () => {
+    expect(readCustodyQueryParams(requestWith({}))).toBeUndefined()
+  })
+
+  it('throws ValidationError for an unrecognised value in either', () => {
+    expect(() => readCustodyQueryParams(requestWith({ 'custody[]': ['bogus'] }))).toThrow(ValidationError)
   })
 })
 

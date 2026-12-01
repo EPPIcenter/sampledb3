@@ -18,7 +18,7 @@ When there are no locations, members and administrators see **Create first locat
 - To add a root location, click **Add Root**.
 - To add a child, hold the pointer over a parent in the tree and click the plus icon.
 
-Required: a name. Root locations also require a storage type, for example **-80°C Freezer**. Child locations inherit storage type from the parent. Optional: a description, whether the location can contain collections (plates, boxes, bags), and—for root locations—whether it is an **External / off-site location**.
+Required: a name. Root locations also require a storage type, for example **-80°C Freezer**. Child locations inherit storage type from the parent. Optional: a description, whether the location can contain collections (plates, boxes, bags), and—for root locations, administrators only—whether it is an **External / off-site location**.
 
 Click **Create**. The tree updates in place.
 
@@ -26,7 +26,7 @@ Click **Create**. The tree updates in place.
 
 An **External Location** is a root location that represents storage outside the lab, such as a collaborator site, an external repository, or an outbound shipment destination (for example `Shipped → Collaborator X → Shipment 2026-11`).
 
-- **Root-only setting with automatic inheritance.** Only root locations show the **External / off-site location** checkbox (in **Add Root Location** for members and administrators, or in **Edit Location** for administrators). Every child and descendant location under an external root inherits the off-site status automatically—you never set it per child.
+- **Admin-only, root-only setting with automatic inheritance.** Only administrators can mark a location as external, and only on a root location: the **External / off-site location** checkbox appears in **Add Root Location** and in **Edit Location** for administrators. Members can create root locations, but not external ones. Every child and descendant location under an external root inherits the off-site status automatically—you never set it per child.
 - **Moving intact collections vs. archiving individual containers.** When a whole collection (micronix plate, cryovial box, box, or bag) leaves the lab with its grid layout still tracked, move it into an external location with **Operations → Move Collections** (see [Move collections](/docs/guides/features/collection-move/)). Its well positions stay intact and you can move the collection back to an on-site location if it returns. When individual containers leave tracked storage with no collection or grid layout kept for them, archive them with reason **Shipped** instead (see [Archiving containers](/docs/guides/workflows/containers/#archiving-containers)).
 - **Off-site badges.** Locations in an external subtree, collections stored in them (plates, cryovial boxes, boxes, bags, and sheets), and their containers display an **Off-site** badge so staff can tell at a glance that the material is not physically sitting in lab freezers.
 - **Inventory, statistics, and exports.** Off-site containers are excluded by default from [Statistics](/docs/guides/advanced/statistics/), [Multi-study export](/docs/guides/bulk-operations/export/), study exports, and [Blood controls](/docs/guides/features/blood-controls/) in-stock counts. Turn on **Off-site** in the **Custody** toggle on Statistics or export screens to include or isolate them. [Micronix Barcode Export](/docs/guides/advanced/barcode-export/) always includes on-site, off-site, and archived tubes.

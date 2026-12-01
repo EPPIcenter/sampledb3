@@ -1,5 +1,5 @@
 import type { Context } from 'hono'
-import { parseCustodyQueryParam } from '../container-selection'
+import { readCustodyQueryParams } from '../container-selection'
 import { collectionDateFilter, timestampFilter } from '../date-filters'
 import { idListQueryParam, idQueryParam } from '../query-params'
 import type { StatisticsFilters } from './types'
@@ -10,10 +10,7 @@ import type { StatisticsFilters } from './types'
  */
 export function parseStatisticsFilters(c: Context): StatisticsFilters {
   const tagIds = idListQueryParam('tag_ids', c.req.queries('tag_ids') || c.req.queries('tag_ids[]'))
-  const custody = parseCustodyQueryParam([
-    ...(c.req.queries('custody') ?? []),
-    ...(c.req.queries('custody[]') ?? []),
-  ])
+  const custody = readCustodyQueryParams(c.req)
 
   return {
     study: c.req.query('study'),

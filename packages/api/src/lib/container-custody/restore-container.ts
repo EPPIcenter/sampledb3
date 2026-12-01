@@ -21,11 +21,11 @@ import { recordActivity, type ActivityTarget } from '../activity'
 import { checkGridPositionOccupancy, occupiedGridPositionMessage } from '../container-occupancy'
 import {
   resolveContainerPlacementBundle,
-  type ContainerSubtypeMaps,
   type KnownContainerSubtype,
 } from '../container-placement'
 import { utcNow } from '../datetime'
 import { ConflictError, NotFoundError, ValidationError } from '../error-handler'
+import { COLLECTION_TYPE_BY_CONTAINER_TYPE, CONTAINER_TYPE_LABEL, containerLabel } from './archive-snapshot'
 
 export type RestoreContainerInput = {
   containerId: number
@@ -41,43 +41,10 @@ export type RestoreContainerInput = {
   userId?: number
 }
 
-const EXPECTED_COLLECTION_TYPE: Record<KnownContainerSubtype, RestoreCollectionType> = {
-  micronix_tube: 'micronix_plate',
-  cryovial_tube: 'cryovial_box',
-  static_well: 'micronix_plate',
-  paper: 'sheet',
-}
-
-const CONTAINER_TYPE_LABEL: Record<KnownContainerSubtype, string> = {
-  micronix_tube: 'Micronix tube',
-  cryovial_tube: 'Cryovial tube',
-  static_well: 'Static well',
-  paper: 'Paper',
-}
-
 const COLLECTION_TYPE_LABEL: Record<RestoreCollectionType, string> = {
   micronix_plate: 'micronix plate',
   cryovial_box: 'cryovial box',
   sheet: 'Sheet',
-}
-
-function containerLabel(
-  id: number,
-  containerType: KnownContainerSubtype,
-  position: string | null,
-  subtypes: ContainerSubtypeMaps,
-): string {
-  const identifier =
-    containerType === 'micronix_tube'
-      ? subtypes.micronixById.get(id)?.barcode
-      : containerType === 'cryovial_tube'
-        ? subtypes.cryovialById.get(id)?.barcode
-        : containerType === 'paper'
-          ? subtypes.paperById.get(id)?.sublabel
-          : null
-  if (identifier) return identifier
-  const typeLabel = CONTAINER_TYPE_LABEL[containerType]
-  return position ? `${typeLabel} ${position}` : typeLabel
 }
 
 async function loadTargetCollectionName(
@@ -160,7 +127,7 @@ export async function restoreContainer(database: Database, input: RestoreContain
       throw new ValidationError('This Container has no type, so it cannot be returned to a Collection')
     }
     const containerType = placement.containerType
-    const expectedType = EXPECTED_COLLECTION_TYPE[containerType]
+    const expectedType = COLLECTION_TYPE_BY_CONTAINER_TYPE[containerType]
     if (collection.type !== expectedType) {
       throw new ConflictError(
         `Cannot return a ${CONTAINER_TYPE_LABEL[containerType].toLowerCase()} to a ${COLLECTION_TYPE_LABEL[collection.type]}; expected a ${COLLECTION_TYPE_LABEL[expectedType]}`,

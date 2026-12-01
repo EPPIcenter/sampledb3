@@ -1,8 +1,7 @@
 import { archiveReasonSchema, type ArchiveReason } from '@sampledb/contract'
 import type { ContainerLastPlacementWire } from '@sampledb/contract/wire'
-import { and, inArray, isNotNull } from 'drizzle-orm'
 import type { Database } from '../../db/client'
-import { storageContainer } from '../../db/schema'
+import { loadContainerReadViewsByIds } from '../container-read-view'
 import { lastPlacementOf } from '../container-wire-mapper'
 
 /** How an MCP read result marks an Archived container (ADR 0015). Unset fields are omitted. */
@@ -24,27 +23,16 @@ export async function loadArchivedContainerMarkers(
   const markers = new Map<number, ArchivedContainerMarker>()
   if (containerIds.length === 0) return markers
 
-  const rows = await db
-    .select({
-      id: storageContainer.id,
-      archivedAt: storageContainer.archivedAt,
-      archiveReason: storageContainer.archiveReason,
-      archivedFromCollectionType: storageContainer.archivedFromCollectionType,
-      archivedFromCollectionId: storageContainer.archivedFromCollectionId,
-      archivedFromCollectionName: storageContainer.archivedFromCollectionName,
-      archivedFromPosition: storageContainer.archivedFromPosition,
-      archivedFromLocationPath: storageContainer.archivedFromLocationPath,
-    })
-    .from(storageContainer)
-    .where(and(inArray(storageContainer.id, [...new Set(containerIds)]), isNotNull(storageContainer.archivedAt)))
+  // ADR 0009: what a response reports about a Container comes from its read view.
+  const views = await loadContainerReadViewsByIds(db, [...containerIds])
 
-  for (const row of rows) {
-    if (row.archivedAt == null) continue
-    const reason = archiveReasonSchema.safeParse(row.archiveReason)
-    const lastPlacement = lastPlacementOf(row)
-    markers.set(row.id, {
+  for (const [id, { container }] of views) {
+    if (container.archivedAt == null) continue
+    const reason = archiveReasonSchema.safeParse(container.archiveReason)
+    const lastPlacement = lastPlacementOf(container)
+    markers.set(id, {
       archived: true,
-      archivedAt: row.archivedAt,
+      archivedAt: container.archivedAt,
       ...(reason.success ? { archiveReason: reason.data } : {}),
       ...(lastPlacement ? { lastPlacement } : {}),
     })

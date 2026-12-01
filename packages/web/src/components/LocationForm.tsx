@@ -5,6 +5,7 @@ import { Modal } from '../ui'
 import type { Location } from '../lib/api/types';
 import type { StorageType } from '../lib/api/reference-data';
 import { locationParentId } from '../lib/location-tree'
+import { useUser } from '../contexts/UserContext'
 
 interface LocationFormProps {
   location?: Location | null
@@ -21,6 +22,9 @@ export default function LocationForm({ location, parentId, parentLocation, onSav
     ? locationParentId(location) === null
     : parentId == null
   const isChild = !isRoot && !isEdit
+  // Only an Admin marks a root Location as an External Location (#185).
+  const { isAdmin } = useUser()
+  const canSetExternal = isRoot && isAdmin
 
   const [formData, setFormData] = useState({
     name: location?.name || '',
@@ -75,7 +79,7 @@ export default function LocationForm({ location, parentId, parentLocation, onSav
         }
         submitData.storageTypeId = formData.storageTypeId
         submitData.parentId = null
-        submitData.isExternal = formData.isExternal
+        if (canSetExternal) submitData.isExternal = formData.isExternal
       } else {
         // Child location - no storageTypeId, inherit from parent
         submitData.parentId = isChild ? parentId : (location ? locationParentId(location) : null)
@@ -252,8 +256,8 @@ export default function LocationForm({ location, parentId, parentLocation, onSav
               </p>
             </div>
 
-            {/* External Location: root Locations only; children inherit it */}
-            {isRoot && (
+            {/* External Location: Admins only, on root Locations; children inherit it */}
+            {canSetExternal && (
               <div>
                 <label className="flex items-center">
                   <input

@@ -28,7 +28,14 @@ import type {
 
 export * from './types'
 export { containerAtLocation, containerHasAllTags, containerHasCustody, containerOffSite, containerOnSite } from './conditions'
-export { containerTypesFilter, isCustodyStatus, parseCustodyQueryParam, specimenSourceType } from './filters'
+export {
+  containerTypesFilter,
+  isCustodyStatus,
+  parseCustodyQueryParam,
+  readCustodyQueryParams,
+  specimenSourceType,
+  type QueryParamsReader,
+} from './filters'
 
 /** Select the Containers and Specimens a selection matches, with each Container's type. */
 export async function selectContainers(

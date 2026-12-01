@@ -141,6 +141,36 @@ describe('Locations API', () => {
       expect(data.location.name).toBe('Root')
     })
 
+    it('returns each child Location as an explicit wire object, without raw audit columns', async () => {
+      const storageType = await createTestStorageType(ctx.db, { name: 'Freezer' })
+      const root = await createTestLocation(ctx.db, { name: 'Root', storageTypeId: String(storageType.id) })
+      const child = await createTestLocation(ctx.db, {
+        name: 'Shelf 1',
+        parentId: root.id,
+        description: 'Top shelf',
+        canContainCollections: true,
+      })
+
+      const res = await ctx.request(`/api/locations/${root.id}`)
+
+      expect(res.status).toBe(200)
+      const { children } = (await res.json()) as { children: Array<Record<string, unknown>> }
+      expect(children).toEqual([
+        {
+          id: child.id,
+          parentId: root.id,
+          name: 'Shelf 1',
+          description: 'Top shelf',
+          canContainCollections: true,
+          isExternal: false,
+          effectiveIsExternal: false,
+          ...(child.path ? { path: child.path } : {}),
+          created: child.created,
+          lastUpdated: child.lastUpdated,
+        },
+      ])
+    })
+
     it('returns 404 when location does not exist', async () => {
       const res = await ctx.request('/api/locations/99999', {
         method: 'GET',
@@ -389,11 +419,12 @@ describe('Locations API', () => {
     }
 
     describe('POST /api/locations', () => {
-      it('creates a root External Location and records isExternal on location.created', async () => {
+      it('lets an admin create a root External Location and records isExternal on location.created', async () => {
         const storageType = await createTestStorageType(ctx.db, { name: 'Shipment' })
 
         const res = await ctx.request('/api/locations', {
           method: 'POST',
+          cookie: ctx.cookies.admin,
           json: { name: 'Shipped', storageTypeId: String(storageType.id), isExternal: true },
         })
 
@@ -403,6 +434,32 @@ describe('Locations API', () => {
         expect(await loadLocation(body.location.id as number)).toMatchObject({ isExternal: true })
         const [event] = locationEvents('location.created')
         expect(event?.summary).toMatchObject({ path: 'Shipped', isExternal: true })
+      })
+
+      it('returns 403 to a member creating an External Location, and creates nothing', async () => {
+        const storageType = await createTestStorageType(ctx.db, { name: 'Shipment' })
+
+        const res = await ctx.request('/api/locations', {
+          method: 'POST',
+          json: { name: 'Shipped', storageTypeId: String(storageType.id), isExternal: true },
+        })
+
+        expect(res.status).toBe(403)
+        expect(((await res.json()) as ErrorBody).error).toBe('Only an admin can mark a Location as external')
+        expect(await ctx.db.select().from(location).where(eq(location.name, 'Shipped'))).toHaveLength(0)
+        expect(locationEvents('location.created')).toHaveLength(0)
+      })
+
+      it('lets a member create an on-site root Location with isExternal: false', async () => {
+        const storageType = await createTestStorageType(ctx.db, { name: 'Freezer' })
+
+        const res = await ctx.request('/api/locations', {
+          method: 'POST',
+          json: { name: 'Freezer 1', storageTypeId: String(storageType.id), isExternal: false },
+        })
+
+        expect(res.status).toBe(201)
+        expect(((await res.json()) as LocationBody).location).toMatchObject({ isExternal: false })
       })
 
       it('leaves a root Location on-site when isExternal is omitted, and keeps it out of the event summary', async () => {

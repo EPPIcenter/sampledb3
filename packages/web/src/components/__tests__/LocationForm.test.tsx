@@ -5,6 +5,13 @@ import { fireEvent } from '@testing-library/react'
 import LocationForm from '../LocationForm'
 import { storageTypesApi } from '../../lib/api/reference-data'
 
+const userState = vi.hoisted(() => ({ isAdmin: true }))
+
+vi.mock('../../contexts/UserContext', async () => {
+  const actual = await vi.importActual<typeof import('../../contexts/UserContext')>('../../contexts/UserContext')
+  return { ...actual, useUser: () => ({ isAdmin: userState.isAdmin }) }
+})
+
 vi.mock('../../lib/api/reference-data', async () => {
   const { createMockedDomainModule } = await import('../../__tests__/helpers/mock-api')
   return createMockedDomainModule('reference-data', {
@@ -32,6 +39,7 @@ describe('LocationForm', () => {
 
   beforeEach(() => {
     vi.clearAllMocks()
+    userState.isAdmin = true
     vi.mocked(storageTypesApi.list).mockResolvedValue({
       data: [
         { id: 1, name: 'Freezer', description: '-80°C' },
@@ -242,6 +250,44 @@ describe('LocationForm', () => {
       )
 
       expect(await screen.findByRole('checkbox', { name: offSiteLabel })).toBeChecked()
+    })
+
+    it('does not offer a member the checkbox on a new root Location, and sends no isExternal', async () => {
+      userState.isAdmin = false
+      onSave.mockResolvedValue(undefined)
+      const user = userEvent.setup()
+      await render(<LocationForm onSave={onSave} onCancel={onCancel} />)
+      await waitFor(() => {
+        expect(screen.getByRole('combobox', { name: /storage type/i })).toBeInTheDocument()
+      })
+      expect(screen.queryByRole('checkbox', { name: offSiteLabel })).not.toBeInTheDocument()
+
+      await user.type(screen.getByLabelText(/^name/i), 'Freezer 1')
+      await user.selectOptions(screen.getByRole('combobox', { name: /storage type/i }), '1')
+      await user.click(screen.getByRole('button', { name: /create/i }))
+
+      await waitFor(() => expect(onSave).toHaveBeenCalled())
+      expect(onSave.mock.calls[0][0]).toMatchObject({ name: 'Freezer 1', parentId: null })
+      expect(onSave.mock.calls[0][0]).not.toHaveProperty('isExternal')
+    })
+
+    it('does not offer a member the checkbox when editing a root Location', async () => {
+      userState.isAdmin = false
+      await render(
+        <LocationForm
+          location={{
+            id: 5, name: 'Shipped', storageTypeId: '1', parentId: null,
+            canContainCollections: false, isExternal: true, effectiveIsExternal: true,
+          } as never}
+          onSave={onSave}
+          onCancel={onCancel}
+        />
+      )
+      await waitFor(() => {
+        expect(screen.getByRole('heading', { name: /edit location/i })).toBeInTheDocument()
+      })
+
+      expect(screen.queryByRole('checkbox', { name: offSiteLabel })).not.toBeInTheDocument()
     })
 
     it('does not offer the checkbox when editing a child Location, even under an External root', async () => {

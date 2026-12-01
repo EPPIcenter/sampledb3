@@ -28,7 +28,7 @@ import {
 import { withWriteTransaction } from '../db/write-transaction'
 import { archiveContainer, executeBulkArchive, previewBulkArchive, restoreContainer } from '../lib/container-custody'
 import { validateUnitForContainerType } from '../lib/validation'
-import { containerAtLocation, containerHasAllTags, containerHasCustody, parseCustodyQueryParam } from '../lib/container-selection'
+import { containerAtLocation, containerHasAllTags, containerHasCustody, readCustodyQueryParams } from '../lib/container-selection'
 import { idListQueryParam, idQueryParam } from '../lib/query-params'
 import {
   buildFieldChanges,
@@ -36,10 +36,15 @@ import {
   recordActivity,
 } from '../lib/activity'
 
-/** The request body as JSON; a body that is not JSON is a ValidationError. */
-async function readJsonBody(request: Request): Promise<unknown> {
+/**
+ * The request body as JSON; a body that is not JSON is a ValidationError. With `allowEmpty`,
+ * an empty or blank body reads as `{}` for a request whose fields are all optional.
+ */
+async function readJsonBody(request: Request, options: { allowEmpty?: boolean } = {}): Promise<unknown> {
+  const raw = await request.text()
+  if (options.allowEmpty && raw.trim() === '') return {}
   try {
-    return (await request.json()) as unknown
+    return JSON.parse(raw) as unknown
   } catch {
     throw new ValidationError('Request body must be JSON')
   }
@@ -60,10 +65,7 @@ containers.get('/', authMiddleware, async (c) => {
     const specimenId = idQueryParam('specimen_id', c.req.query('specimen_id'))
     const locationId = idQueryParam('location_id', c.req.query('location_id'))
     const tagIds = idListQueryParam('tag_ids', c.req.queries('tag_ids'))
-    const custody = parseCustodyQueryParam([
-      ...(c.req.queries('custody') ?? []),
-      ...(c.req.queries('custody[]') ?? []),
-    ])
+    const custody = readCustodyQueryParams(c.req)
     const page = validatePage(c.req.query('page'))
     const limit = await validateLimit(database, c.req.query('limit'))
     const offset = (page - 1) * limit
@@ -475,16 +477,9 @@ containers.post('/:id/archive', memberMiddleware, async (c) => {
       throw new ValidationError('Invalid container ID')
     }
     // Every field is optional, so an empty body archives with no reason.
-    const raw = await c.req.text()
-    let json: unknown = {}
-    if (raw.trim() !== '') {
-      try {
-        json = JSON.parse(raw)
-      } catch {
-        throw new ValidationError('Request body must be JSON')
-      }
-    }
-    const { reason, zeroRemainingQuantity } = archiveContainerRequestSchema.parse(json)
+    const { reason, zeroRemainingQuantity } = archiveContainerRequestSchema.parse(
+      await readJsonBody(c.req.raw, { allowEmpty: true }),
+    )
 
     const archived = await archiveContainer(database, {
       containerId: id,
@@ -507,13 +502,9 @@ containers.post('/:id/restore', memberMiddleware, async (c) => {
     if (isNaN(id)) {
       throw new ValidationError('Invalid container ID')
     }
-    let json: unknown
-    try {
-      json = await c.req.json()
-    } catch {
-      throw new ValidationError('Request body must be JSON')
-    }
-    const { collection, position, remainingQuantity } = restoreContainerRequestSchema.parse(json)
+    const { collection, position, remainingQuantity } = restoreContainerRequestSchema.parse(
+      await readJsonBody(c.req.raw),
+    )
 
     const restored = await restoreContainer(database, {
       containerId: id,

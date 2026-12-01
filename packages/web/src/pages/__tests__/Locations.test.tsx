@@ -243,11 +243,12 @@ describe('Locations page: what each role can do (#141)', () => {
       expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     })
 
-    it('creates a root Location with its storage type', async () => {
+    it('creates a root Location with its storage type, and is not offered the External Location flag', async () => {
       const user = await renderAs('member')
 
       await user.click(await screen.findByRole('button', { name: 'Add Root' }))
       const dialog = await screen.findByRole('dialog')
+      expect(within(dialog).queryByRole('checkbox', { name: /external \/ off-site location/i })).not.toBeInTheDocument()
       await user.type(within(dialog).getByLabelText(/^Name/), 'Room 325')
       await user.selectOptions(await within(dialog).findByLabelText(/^Storage Type/), 'Freezer')
       await user.click(within(dialog).getByRole('button', { name: 'Create' }))
@@ -259,7 +260,6 @@ describe('Locations page: what each role can do (#141)', () => {
           canContainCollections: false,
           parentId: null,
           storageTypeId: '7',
-          isExternal: false,
         })
       })
     })
@@ -406,6 +406,28 @@ describe('Locations page: what each role can do (#141)', () => {
       expect(screen.getAllByRole('button', { name: 'Add child location' })).toHaveLength(2)
       expect(screen.getAllByRole('button', { name: 'Edit location' })).toHaveLength(2)
       expect(screen.getAllByRole('button', { name: 'Delete location' })).toHaveLength(2)
+    })
+
+    it('creates a root External Location', async () => {
+      const user = await renderAs('admin')
+
+      await user.click(await screen.findByRole('button', { name: 'Add Root' }))
+      const dialog = await screen.findByRole('dialog')
+      await user.type(within(dialog).getByLabelText(/^Name/), 'Shipped')
+      await user.selectOptions(await within(dialog).findByLabelText(/^Storage Type/), 'Freezer')
+      await user.click(within(dialog).getByRole('checkbox', { name: /external \/ off-site location/i }))
+      await user.click(within(dialog).getByRole('button', { name: 'Create' }))
+
+      await waitFor(() => {
+        expect(locationsApi.create).toHaveBeenCalledWith({
+          name: 'Shipped',
+          description: null,
+          canContainCollections: false,
+          parentId: null,
+          storageTypeId: '7',
+          isExternal: true,
+        })
+      })
     })
   })
 })

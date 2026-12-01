@@ -99,6 +99,21 @@ describe('POST /api/containers/:id/archive', () => {
     expect(body.container.remainingQuantity).toBe(1)
   })
 
+  it('refuses a body that is not JSON with 400 and leaves the Container in storage', async () => {
+    const { container } = await storedTube()
+
+    const res = await ctx.createRequestApp().request(`/api/containers/${container.id}/archive`, {
+      method: 'POST',
+      headers: { Cookie: ctx.cookie, 'Content-Type': 'application/json' },
+      body: '{not json',
+    })
+
+    expect(res.status).toBe(400)
+    expect(((await res.json()) as { error: string }).error).toBe('Request body must be JSON')
+    const row = await ctx.db.select().from(storageContainer).where(eq(storageContainer.id, container.id)).get()
+    expect(row?.archivedAt).toBeNull()
+  })
+
   it('refuses a Viewer with 403 and leaves the Container in storage', async () => {
     const { plate, container } = await storedTube()
 

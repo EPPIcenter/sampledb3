@@ -14,6 +14,7 @@ import { z } from 'zod'
 import {
   CUSTODY_STATUSES,
   parseCustodyQueryParam,
+  readCustodyQueryParams,
   selectContainerSelectionTypes,
   type CustodyStatus,
 } from '../lib/container-selection'
@@ -126,7 +127,7 @@ function buildGetFilters(c: { req: { query: (key: string) => string | undefined;
   const locationId = idQueryParam('location_id', c.req.query('location_id'))
   if (locationId !== undefined) filters.location_id = locationId
 
-  const custody = parseCustodyQueryParam([...(c.req.queries('custody') ?? []), ...(c.req.queries('custody[]') ?? [])])
+  const custody = readCustodyQueryParams(c.req)
   if (custody) filters.custody = custody
 
   if (c.req.query('date_from')) filters.date_from = c.req.query('date_from') as string

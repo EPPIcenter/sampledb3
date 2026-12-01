@@ -13,15 +13,18 @@ import { chunkArray, SQL_IN_CHUNK_SIZE } from '../sql-helpers'
 /** A typed Container's placement: in a Collection, or (for a damaged record) with none. */
 export type TypedContainerPlacement = KnownContainerPlacement | ArchivedContainerPlacement
 
-/** The Collection type each Container type lives in, for a snapshot when the Collection is already gone. */
-const COLLECTION_TYPE_BY_CONTAINER_TYPE: Record<KnownContainerSubtype, CollectionType> = {
+/**
+ * The Collection type each Container type lives in: the snapshot type when the Collection is
+ * already gone, and the only Collection type a restore may return the Container to.
+ */
+export const COLLECTION_TYPE_BY_CONTAINER_TYPE: Record<KnownContainerSubtype, CollectionType> = {
   micronix_tube: 'micronix_plate',
   cryovial_tube: 'cryovial_box',
   static_well: 'micronix_plate',
   paper: 'sheet',
 }
 
-const CONTAINER_TYPE_LABEL: Record<KnownContainerSubtype, string> = {
+export const CONTAINER_TYPE_LABEL: Record<KnownContainerSubtype, string> = {
   micronix_tube: 'Micronix tube',
   cryovial_tube: 'Cryovial tube',
   static_well: 'Static well',

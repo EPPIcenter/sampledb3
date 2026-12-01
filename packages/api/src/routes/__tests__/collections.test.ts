@@ -24,7 +24,6 @@ import {
   createTestStaticWell,
   createTestCryovialBox,
   createTestCryovialTube,
-  createTestArchivedContainer,
 } from '../../__tests__/helpers/factories'
 import { setScannerConfigurations } from '../../lib/settings'
 import { eq } from 'drizzle-orm'

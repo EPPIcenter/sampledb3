@@ -44,3 +44,16 @@ export function parseCustodyQueryParam(
   }
   return result
 }
+
+/** The part of a Hono request that reads repeated query parameters. */
+export interface QueryParamsReader {
+  queries(key: string): string[] | undefined
+}
+
+/**
+ * Read and parse the Custody filter from a request's `custody` and `custody[]` query parameters
+ * (see `parseCustodyQueryParam`). Shared by the containers list, Container export, and statistics.
+ */
+export function readCustodyQueryParams(request: QueryParamsReader): CustodyStatus[] | undefined {
+  return parseCustodyQueryParam([...(request.queries('custody') ?? []), ...(request.queries('custody[]') ?? [])])
+}

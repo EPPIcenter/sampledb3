@@ -227,5 +227,14 @@ describe('POST /api/containers/:id/restore', () => {
     expect(
       (await restore(archived.id, { collection: { type: 'sheet', id: 1 }, position: 'A01' })).status,
     ).toBe(400)
+    for (const body of ['', '{not json']) {
+      const res = await ctx.createRequestApp().request(`/api/containers/${archived.id}/restore`, {
+        method: 'POST',
+        headers: { Cookie: ctx.cookie, 'Content-Type': 'application/json' },
+        body,
+      })
+      expect(res.status).toBe(400)
+      expect(((await res.json()) as { error: string }).error).toBe('Request body must be JSON')
+    }
   })
 })

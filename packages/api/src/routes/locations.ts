@@ -16,7 +16,7 @@ import {
   countCollectionsAtLocation,
 } from '../lib/location-helpers'
 import { createLocation, EXTERNAL_LOCATION_ROOT_ONLY_MESSAGE } from '../lib/location-creation'
-import { ConflictError, handleRouteError, NotFoundError, ValidationError } from '../lib/error-handler'
+import { ConflictError, handleRouteError, NotFoundError, RouteError, ValidationError } from '../lib/error-handler'
 import { createAdminMiddleware, createAuthMiddleware, createMemberMiddleware } from '../middleware/auth'
 import { utcNow } from '../lib/datetime'
 import { requireParam } from '../lib/common-validators'
@@ -169,7 +169,19 @@ locations.get('/:id', authMiddleware, async (c) => {
       effectiveStorageTypeName: storageTypeName, // Include storage type name
       effectiveIsExternal,
     },
-    children: children.map((child) => ({ ...stripRawAuditColumns(child), effectiveIsExternal })),
+    children: children.map((child) => ({
+      id: child.id,
+      parentId: child.parentId,
+      name: child.name,
+      storageTypeId: child.storageTypeId,
+      description: child.description,
+      canContainCollections: child.canContainCollections,
+      isExternal: child.isExternal,
+      effectiveIsExternal,
+      path: child.path,
+      created: child.created,
+      lastUpdated: child.lastUpdated,
+    })),
     ancestors: ancestors.map((a) => stripRawAuditColumns(a as unknown as Record<string, unknown>)),
     contents: {
       micronixPlates: plates.map(stripRawAuditColumns),
@@ -236,6 +248,11 @@ locations.post('/', memberMiddleware, async (c) => {
 
     const data = schema.parse(body)
     const user = c.get('user')
+    // Members create Locations; only an Admin marks a root Location as an External Location
+    // (#185). A child Location asking for it gets createLocation's root-only 400 instead.
+    if (data.parentId == null && data.isExternal === true && user?.role !== 'admin') {
+      throw new RouteError(403, { error: 'Only an admin can mark a Location as external' })
+    }
     const created = await createLocation(database, {
       parentId: data.parentId ?? null,
       name: data.name,
