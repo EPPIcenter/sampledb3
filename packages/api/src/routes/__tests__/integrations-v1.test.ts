@@ -32,6 +32,7 @@ import {
 } from '../../__tests__/helpers/auth-helpers'
 import { loginAndGetCookie } from '../../__tests__/helpers/test-client'
 import {
+  createTestArchivedContainer,
   createTestBox,
   createTestControlBatch,
   createTestControlDefinition,
@@ -1260,6 +1261,244 @@ describe('Integrations v1 API (/api/integrations/v1)', () => {
       if (orphanPair.status === 'resolved') {
         expect(orphanPair.match.container.id).toBe(cGoodWithOrphanDup.id)
       }
+    })
+
+    it('resolves Archived containers by barcode, container_id, and subject with archive metadata, omitted collection, and container_archived warning while position and paper sheet lookups miss them', async () => {
+      const storageTypeRow = await createTestStorageType(db, { name: 'FreezerArch' })
+      const loc = await createTestLocation(db, {
+        name: 'FArch',
+        storageTypeId: String(storageTypeRow.id),
+        canContainCollections: true,
+      })
+      const unitUl = await createTestUnit(db, { symbol: 'uL', name: 'uL', category: 'volume' })
+      const dnaType = await createTestSpecimenType(db, { name: 'DNA' })
+      const dbsType = await createTestSpecimenType(db, { name: 'DBS' })
+      const studyRow = await createTestStudy(db, { title: 'Archive Study', shortCode: 'ARCH' })
+      const subj = await createTestStudySubject(db, { studyId: studyRow.id, name: 'ARCH-SUBJ-1' })
+      const specShipped = await createTestSpecimen(db, dnaType.id, {
+        studySubjectId: subj.id,
+        collectionDate: '2026-07-01',
+      })
+      const specConsumed = await createTestSpecimen(db, dnaType.id, {
+        studySubjectId: subj.id,
+        collectionDate: '2026-07-02',
+      })
+      const specPaper = await createTestSpecimen(db, dbsType.id, {
+        studySubjectId: subj.id,
+        collectionDate: '2026-07-03',
+      })
+
+      const plate = await createTestMicronixPlate(db, { name: 'ArchPlate-1', locationId: loc.id })
+      const paperBox = await createTestBox(db, { name: 'ArchPaperBox', locationId: loc.id })
+      const formerSheet = await createTestSheet(db, { name: 'ArchSheet-1', boxId: paperBox.id })
+
+      // 1. Archived micronix tube with remaining quantity > 0 (only container_archived, not container_exhausted)
+      const archivedMicronix = await createTestArchivedContainer(db, {
+        containerType: 'micronix_tube',
+        barcode: 'MX-ARCH-1',
+        specimenId: specShipped.id,
+        unitId: unitUl.id,
+        remainingQuantity: 5,
+        archivedAt: '2026-11-28 15:30:00',
+        archivedBy: activeMemberId,
+        archiveReason: 'shipped',
+        lastPlacement: {
+          collectionType: 'micronix_plate',
+          collectionId: plate.id,
+          collectionName: plate.name,
+          position: 'C04',
+          locationPath: 'FArch',
+        },
+      })
+
+      // 2. Archived cryovial tube with remaining quantity = 0 (both container_archived and container_exhausted)
+      const archivedExhausted = await createTestArchivedContainer(db, {
+        containerType: 'cryovial_tube',
+        barcode: 'CV-ARCH-0',
+        specimenId: specConsumed.id,
+        unitId: unitUl.id,
+        remainingQuantity: 0,
+        archivedAt: '2026-11-28 16:00:00',
+        archivedBy: activeAdminId,
+        archiveReason: 'consumed',
+        lastPlacement: {
+          collectionType: 'cryovial_box',
+          collectionName: 'Deleted-Box',
+          position: 'A01',
+        },
+      })
+
+      // 3. Archived paper container formerly on formerSheet
+      const archivedPaper = await createTestArchivedContainer(db, {
+        containerType: 'paper',
+        sublabel: 'SPOT-ARCH',
+        specimenId: specPaper.id,
+        unitId: unitUl.id,
+        remainingQuantity: 1,
+        archivedAt: '2026-11-28 17:00:00',
+        lastPlacement: {
+          collectionType: 'sheet',
+          collectionId: formerSheet.id,
+          collectionName: formerSheet.name,
+          locationPath: 'FArch',
+        },
+      })
+
+      // Batch 1: all rows resolve (warnings must keep valid = true)
+      const resolveRes = await integrationFetch('/containers/resolve', {
+        actingUser: activeViewerId,
+        json: {
+          rows: [
+            { rowKey: 'by-barcode', identifier: { type: 'barcode', barcode: 'MX-ARCH-1' } },
+            {
+              rowKey: 'by-id-exhausted',
+              identifier: { type: 'container_id', containerId: archivedExhausted.id },
+            },
+            {
+              rowKey: 'by-subject',
+              identifier: {
+                type: 'subject',
+                studyShortCode: 'ARCH',
+                subjectName: 'ARCH-SUBJ-1',
+                specimenTypeName: 'DBS',
+                collectionDate: '2026-07-03',
+              },
+            },
+          ],
+        },
+      })
+
+      expect(resolveRes.status).toBe(200)
+      const rawResolve = await resolveRes.json()
+      assertNoNullValues(rawResolve)
+      const resolveBody = containersResolveResponseSchema.parse(rawResolve)
+
+      expect(resolveBody.valid).toBe(true)
+      expect(resolveBody.summary).toEqual({
+        total: 3,
+        resolved: 3,
+        notFound: 0,
+        ambiguous: 0,
+        subjectSpecimens: 3,
+        controlSpecimens: 0,
+        // by-barcode: container_archived (1)
+        // by-id-exhausted: container_exhausted + container_archived (2)
+        // by-subject: container_archived (1)
+        warnings: 4,
+      })
+
+      const byKey = new Map(resolveBody.rows.map((r) => [r.rowKey, r]))
+
+      const rBarcode = byKey.get('by-barcode')!
+      expect(rBarcode.status).toBe('resolved')
+      if (rBarcode.status === 'resolved') {
+        expect(rBarcode.match.container.id).toBe(archivedMicronix.id)
+        expect(rBarcode.match.container.containerType).toBe('micronix_tube')
+        expect(rBarcode.match.container.archivedAt).toBe('2026-11-28 15:30:00')
+        expect(rBarcode.match.container.archiveReason).toBe('shipped')
+        expect(rBarcode.match.container.archivedByUser).toEqual({
+          id: activeMemberId,
+          name: 'Mina Member',
+        })
+        expect(rBarcode.match.container.lastPlacement).toEqual({
+          collectionType: 'micronix_plate',
+          collectionId: plate.id,
+          collectionName: 'ArchPlate-1',
+          position: 'C04',
+          locationPath: 'FArch',
+        })
+        expect('collection' in rBarcode.match.container).toBe(false)
+        expect('location' in rBarcode.match.container).toBe(false)
+        expect(rBarcode.issues).toEqual([
+          {
+            code: 'container_archived',
+            message: `Container ${archivedMicronix.id} is archived.`,
+            rowIndex: 0,
+            storageContainerId: archivedMicronix.id,
+          },
+        ])
+      }
+
+      const rExhausted = byKey.get('by-id-exhausted')!
+      expect(rExhausted.status).toBe('resolved')
+      if (rExhausted.status === 'resolved') {
+        expect(rExhausted.match.container.id).toBe(archivedExhausted.id)
+        expect(rExhausted.match.container.archivedAt).toBe('2026-11-28 16:00:00')
+        expect(rExhausted.match.container.archiveReason).toBe('consumed')
+        expect(rExhausted.match.container.archivedByUser).toEqual({
+          id: activeAdminId,
+          name: 'Ada Admin',
+        })
+        expect(rExhausted.match.container.lastPlacement).toEqual({
+          collectionType: 'cryovial_box',
+          collectionName: 'Deleted-Box',
+          position: 'A01',
+        })
+        expect('collection' in rExhausted.match.container).toBe(false)
+        expect(rExhausted.issues?.map((i) => i.code)).toEqual([
+          'container_exhausted',
+          'container_archived',
+        ])
+      }
+
+      const rSubject = byKey.get('by-subject')!
+      expect(rSubject.status).toBe('resolved')
+      if (rSubject.status === 'resolved') {
+        expect(rSubject.match.container.id).toBe(archivedPaper.id)
+        expect(rSubject.match.container.containerType).toBe('paper')
+        expect(rSubject.match.container.archivedAt).toBe('2026-11-28 17:00:00')
+        expect('collection' in rSubject.match.container).toBe(false)
+        expect(rSubject.issues?.map((i) => i.code)).toEqual(['container_archived'])
+      }
+
+      // Batch 2: position and paper sheet lookups naturally do not match Archived containers
+      const missRes = await integrationFetch('/containers/resolve', {
+        actingUser: activeViewerId,
+        json: {
+          rows: [
+            {
+              rowKey: 'former-position',
+              identifier: { type: 'position', collectionName: plate.name, position: 'C04' },
+            },
+            {
+              rowKey: 'former-sheet',
+              identifier: { type: 'paper', sheetId: formerSheet.id },
+            },
+            {
+              rowKey: 'by-archived-id',
+              identifier: { type: 'container_id', containerId: archivedMicronix.id },
+            },
+          ],
+        },
+      })
+      expect(missRes.status).toBe(200)
+      const rawMiss = await missRes.json()
+      assertNoNullValues(rawMiss)
+      const missBody = containersResolveResponseSchema.parse(rawMiss)
+      const missByKey = new Map(missBody.rows.map((r) => [r.rowKey, r]))
+
+      expect(missByKey.get('former-position')?.status).toBe('not_found')
+      expect(missByKey.get('former-sheet')?.status).toBe('not_found')
+      const byId = missByKey.get('by-archived-id')!
+      expect(byId.status).toBe('resolved')
+      if (byId.status === 'resolved') {
+        expect(byId.match.container.id).toBe(archivedMicronix.id)
+        expect(byId.issues?.map((i) => i.code)).toEqual(['container_archived'])
+      }
+
+      // Provenance lookup also returns archived container metadata with omitted collection
+      const provRes = await integrationFetch('/provenance/lookup', {
+        actingUser: activeViewerId,
+        json: { containerIds: [archivedMicronix.id] },
+      })
+      expect(provRes.status).toBe(200)
+      const rawProv = await provRes.json()
+      assertNoNullValues(rawProv)
+      const provBody = provenanceLookupResponseSchema.parse(rawProv)
+      expect(provBody.containers).toHaveLength(1)
+      expect(provBody.containers[0]!.container.archivedAt).toBe('2026-11-28 15:30:00')
+      expect(provBody.containers[0]!.container.archiveReason).toBe('shipped')
+      expect('collection' in provBody.containers[0]!.container).toBe(false)
     })
   })
 

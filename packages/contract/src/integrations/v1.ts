@@ -426,6 +426,7 @@ export const resolveIssueCodeSchema = z.enum([
   'invalid_position',
   'duplicate_container',
   'container_exhausted',
+  'container_archived',
   'no_qpcr_result',
 ])
 
