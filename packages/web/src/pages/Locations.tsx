@@ -18,6 +18,7 @@ import { getRootLocations, getLocationChildren, getLocationDescendants, getLocat
 import { Modal, PageError, SectionMessage, fromQuery, getQueryErrorMessage } from '../ui'
 import { LocationDetailsSkeleton, SkeletonCard } from '../ui'
 import LocationForm from '../components/LocationForm'
+import OffSiteBadge from '../components/OffSiteBadge'
 import LocationHierarchyStatsDisplay from '../components/LocationHierarchyStats'
 import LocationCapabilityBadge from '../components/LocationCapabilityBadge'
 import { useUser } from '../contexts/UserContext'
@@ -37,6 +38,8 @@ interface Location {
   effectiveStorageTypeName?: string | null
   description?: string
   canContainCollections: boolean
+  isExternal?: boolean
+  effectiveIsExternal?: boolean
   path?: string
   created: string
   lastUpdated: string
@@ -481,6 +484,7 @@ export default function Locations() {
                 {loc.canContainCollections && (
                   <LocationCapabilityBadge canContainCollections={true} size="sm" />
                 )}
+                <OffSiteBadge offSite={loc.effectiveIsExternal} size="sm" />
                 {children.length > 0 && (
                   <span className="text-[10px] px-1.5 py-0.5 rounded" style={{ color: 'rgb(var(--app-text-muted))', backgroundColor: 'rgb(var(--app-surface))' }}>
                     {children.length} child{children.length !== 1 ? 'ren' : ''}
@@ -668,6 +672,7 @@ export default function Locations() {
                   Location preview
                 </h2>
                 <LocationCapabilityBadge canContainCollections={location.canContainCollections} />
+                <OffSiteBadge offSite={location.effectiveIsExternal} />
               </div>
               <p className="text-sm font-mono" style={{ color: 'rgb(var(--app-text-muted))' }}>
                 {displayPath}

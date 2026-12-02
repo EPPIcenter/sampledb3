@@ -1,4 +1,4 @@
-import { and, or, sql } from 'drizzle-orm'
+import { and, inArray, or, sql } from 'drizzle-orm'
 import type { Database } from '../../db/client'
 import { location, storageType, type Location } from '../../db/schema'
 import { likeContains } from '../sql-like'
@@ -16,6 +16,10 @@ export interface EnrichedLocation {
   effectiveStorageTypeName: string | null
   description: string | null
   canContainCollections: boolean
+  /** Set only on a root Location (#185). */
+  isExternal: boolean
+  /** True when the Location's root is an External Location, so the Location is off-site. */
+  effectiveIsExternal: boolean
   path: string | null
   created: string
   lastUpdated: string
@@ -130,6 +134,73 @@ function buildEffectiveStorageTypeIdMap(
 }
 
 /**
+ * Map each Location id to whether its root Location is an External Location.
+ * Only the root's flag counts: a child Location holding the flag (possible only through direct SQL,
+ * and flagged by the Data Integrity Report) inherits its root's value like every other descendant.
+ */
+export function buildEffectiveIsExternalMap(
+  rows: readonly Pick<Location, 'id' | 'parentId' | 'isExternal'>[],
+): Map<number, boolean> {
+  const byId = new Map(rows.map((row) => [row.id, row]))
+  const memo = new Map<number, boolean>()
+
+  const resolve = (id: number, visiting: Set<number>): boolean => {
+    const known = memo.get(id)
+    if (known !== undefined) return known
+    const row = byId.get(id)
+    if (!row) return false
+    if (row.parentId == null) {
+      memo.set(id, row.isExternal)
+      return row.isExternal
+    }
+    if (!byId.has(row.parentId) || visiting.has(row.parentId)) {
+      memo.set(id, false)
+      return false
+    }
+    visiting.add(id)
+    const inherited = resolve(row.parentId, visiting)
+    visiting.delete(id)
+    memo.set(id, inherited)
+    return inherited
+  }
+
+  for (const row of rows) {
+    resolve(row.id, new Set())
+  }
+  return memo
+}
+
+/**
+ * Whether each of `locationIds` sits under an External root Location, walking up to the root in SQL.
+ * Ids that do not exist are left out of the map.
+ */
+export async function loadEffectiveIsExternal(
+  database: Database,
+  locationIds: readonly number[],
+): Promise<Map<number, boolean>> {
+  const ids = [...new Set(locationIds)]
+  const result = new Map<number, boolean>()
+  if (ids.length === 0) return result
+
+  // The walk starts with each Location itself, so every existing id gets a group; only the row
+  // with no parent (its root) contributes the flag.
+  const rows = await database.all<{ startId: number; isExternal: number }>(sql`
+    WITH RECURSIVE walk(start_id, parent_id, is_external, depth) AS (
+      SELECT id, parent_id, is_external, 0 FROM location WHERE ${inArray(location.id, ids)}
+      UNION ALL
+      SELECT walk.start_id, l.parent_id, l.is_external, walk.depth + 1
+      FROM location l JOIN walk ON l.id = walk.parent_id
+      WHERE walk.depth < 64
+    )
+    SELECT start_id AS startId,
+           MAX(CASE WHEN parent_id IS NULL THEN is_external ELSE 0 END) AS isExternal
+    FROM walk GROUP BY start_id
+  `)
+  for (const row of rows) result.set(row.startId, row.isExternal === 1)
+  return result
+}
+
+/**
  * List Locations with optional multi-word search and pagination, enriched with storage type names.
  * Shared domain function called by `GET /api/locations` and MCP Location tools.
  */
@@ -171,6 +242,7 @@ export async function listLocations(
       storageTypeId: location.storageTypeId,
       description: location.description,
       canContainCollections: location.canContainCollections,
+      isExternal: location.isExternal,
       path: location.path,
       created: location.created,
       lastUpdated: location.lastUpdated,
@@ -190,6 +262,7 @@ export async function listLocations(
         id: location.id,
         parentId: location.parentId,
         storageTypeId: location.storageTypeId,
+        isExternal: location.isExternal,
       })
       .from(location),
     database.select({ id: storageType.id, name: storageType.name }).from(storageType),
@@ -198,6 +271,7 @@ export async function listLocations(
   const total = countResult[0]?.count || 0
   const storageTypeMap = new Map(allStorageTypes.map((st) => [String(st.id), st.name]))
   const effectiveStorageTypeIds = buildEffectiveStorageTypeIdMap(allLocations)
+  const effectiveIsExternal = buildEffectiveIsExternalMap(allLocations)
 
   const enrichedLocations: EnrichedLocation[] = locationsList.map((loc) => {
     const effectiveStorageTypeId = effectiveStorageTypeIds.get(loc.id) ?? loc.storageTypeId ?? null
@@ -215,6 +289,8 @@ export async function listLocations(
       effectiveStorageTypeName,
       description: loc.description,
       canContainCollections: loc.canContainCollections,
+      isExternal: loc.isExternal,
+      effectiveIsExternal: effectiveIsExternal.get(loc.id) ?? false,
       path: loc.path,
       created: loc.created,
       lastUpdated: loc.lastUpdated,

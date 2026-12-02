@@ -25,14 +25,18 @@ import { projectContainerCollection } from './container-projection'
 import { toSpecimenSummaryWire } from './container-wire-mapper'
 import { resolveSpecimenSources, type SpecimenSource } from './specimens/provenance'
 import { collectAuditUserIds, loadUserAttributions } from './user-attribution'
+import { loadEffectiveIsExternal } from './locations/location-read'
 import type { CollectionInfo } from '../types/collections'
+
+/** A Container's Location row, marked off-site when its root is an External Location (#185). */
+export type ContainerReadViewLocation = Location & { effectiveIsExternal: boolean }
 
 export type ContainerReadView = {
   container: StorageContainer
   containerType: 'micronix_tube' | 'cryovial_tube' | 'paper' | 'static_well' | 'unknown'
   tags: Array<{ id: number; name: string }>
   unit: Unit | undefined
-  location: Location | null
+  location: ContainerReadViewLocation | null
   locationPath: string
   collection: CollectionInfo | null
   placement: ContainerPlacement
@@ -44,6 +48,8 @@ export type ContainerReadView = {
   source: SpecimenSource | null
   createdByUser?: UserAttributionWire
   updatedByUser?: UserAttributionWire
+  /** Who archived an Archived container (ADR 0015). */
+  archivedByUser?: UserAttributionWire
 }
 
 /**
@@ -87,7 +93,7 @@ export async function loadContainerReadViews(
   ]
   const auditUserIds = collectAuditUserIds([...containers, ...specimens])
 
-  const [specimenTypes, locations, userMap] = await Promise.all([
+  const [specimenTypes, locations, effectiveIsExternal, userMap] = await Promise.all([
     specimenTypeIds.length > 0
       ? database
           .select({ id: specimenType.id, name: specimenType.name })
@@ -97,11 +103,14 @@ export async function loadContainerReadViews(
     locationIds.length > 0
       ? database.select().from(location).where(inArray(location.id, locationIds))
       : [],
+    loadEffectiveIsExternal(database, locationIds),
     loadUserAttributions(database, auditUserIds),
   ])
 
   const unitById = new Map(units.map((row) => [row.id, row]))
-  const locationById = new Map(locations.map((row) => [row.id, row]))
+  const locationById = new Map<number, ContainerReadViewLocation>(
+    locations.map((row) => [row.id, { ...row, effectiveIsExternal: effectiveIsExternal.get(row.id) ?? false }]),
+  )
   const specimenById = new Map(specimens.map((row) => [row.id, row]))
   const typeById = new Map(specimenTypes.map((row) => [row.id, row]))
   const tagsByContainerId = new Map<number, Array<{ id: number; name: string }>>()
@@ -122,6 +131,7 @@ export async function loadContainerReadViews(
       : null
     const createdByUser = container.createdBy != null ? userMap.get(container.createdBy) : undefined
     const updatedByUser = container.updatedBy != null ? userMap.get(container.updatedBy) : undefined
+    const archivedByUser = container.archivedBy != null ? userMap.get(container.archivedBy) : undefined
 
     return {
       container,
@@ -140,6 +150,7 @@ export async function loadContainerReadViews(
       source: sourceMap.get(container.specimenId) ?? null,
       ...(createdByUser ? { createdByUser } : {}),
       ...(updatedByUser ? { updatedByUser } : {}),
+      ...(archivedByUser ? { archivedByUser } : {}),
     }
   })
 }

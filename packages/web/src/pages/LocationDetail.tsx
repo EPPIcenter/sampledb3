@@ -8,6 +8,7 @@ import EntityBreadcrumbs from '../components/EntityBreadcrumbs'
 import LocationHierarchyTree from '../components/LocationHierarchyTree'
 import LocationHierarchyStatsDisplay from '../components/LocationHierarchyStats'
 import LocationCapabilityBadge from '../components/LocationCapabilityBadge'
+import OffSiteBadge from '../components/OffSiteBadge'
 import Pagination from '../components/Pagination'
 import { DetailPageSkeleton, PageError, fromQuery, getQueryErrorMessage } from '../ui'
 import ContentCard from '../components/ContentCard'
@@ -147,7 +148,10 @@ export default function LocationDetail() {
             { label: pathLabel || `Location #${location.id}` },
           ]}
         />
-        <h1 className="text-3xl font-bold">Location Details</h1>
+        <div className="flex items-center gap-2">
+          <h1 className="text-3xl font-bold">Location Details</h1>
+          <OffSiteBadge offSite={location.effectiveIsExternal} />
+        </div>
         <p className="mt-1 font-mono" style={{ color: 'rgb(var(--app-text-muted))' }}>{pathLabel}</p>
       </div>
 

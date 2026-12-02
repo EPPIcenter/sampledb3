@@ -152,4 +152,29 @@ describe('collection-table-columns', () => {
     expect(legacy.created_by).toBe('')
     expect(legacy.updated_by).toBe('')
   })
+
+  it('reports Archived status when archivedAt is set even if remainingQuantity > 0 (#195)', () => {
+    const gridRow = buildCollectionTableRow({
+      position: 'A01',
+      barcode: 'MTX-ARCH-1',
+      container: {
+        remainingQuantity: 10,
+        archivedAt: '2026-04-01 12:00:00',
+      },
+    })
+    expect(gridRow.status).toBe('Archived')
+
+    const sheetRow = buildSheetPaperTableRow(
+      {
+        position: 'P1',
+        barcode: 'PAPER-ARCH-1',
+        container: {
+          remainingQuantity: 3,
+          archivedAt: '2026-04-01 12:00:00',
+        },
+      },
+      'Sheet-1'
+    )
+    expect(sheetRow.status).toBe('Archived')
+  })
 })

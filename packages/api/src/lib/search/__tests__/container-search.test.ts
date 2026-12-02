@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import type { Database } from '../../../db/client'
 import { setupTestDatabase, cleanupTestDatabase } from '../../../__tests__/helpers/db-setup'
 import {
+  createTestArchivedContainer,
   createTestLocation,
   createTestMicronixPlate,
   createTestSpecimen,
@@ -62,5 +63,72 @@ describe('container-search', () => {
       locationPath: 'Search Freezer',
       url: `/containers/${container.id}`,
     })
+  })
+
+  it('finds an Archived container by barcode with an Archived subtitle and no placeholder Collection', async () => {
+    const archived = await createTestArchivedContainer(testDb, { containerType: 'cryovial_tube', barcode: 'CV-GONE-1' })
+
+    const results = await searchContainers(testDb, 'CV-GONE')
+
+    expect(results).toEqual([
+      expect.objectContaining({
+        id: archived.id,
+        title: 'Cryovial Tube: CV-GONE-1',
+        subtitle: 'Archived',
+        archived: true,
+        locationId: null,
+        locationPath: undefined,
+      }),
+    ])
+  })
+
+  it('includes last-known Collection name from snapshot in Archived container search subtitle', async () => {
+    const archived = await createTestArchivedContainer(testDb, {
+      containerType: 'micronix_tube',
+      barcode: 'MX-SNAP-9',
+      lastPlacement: {
+        collectionType: 'micronix_plate',
+        collectionId: 12,
+        collectionName: 'Plate 9',
+        position: 'B03',
+        locationPath: 'Freezer 1',
+      },
+    })
+
+    const results = await searchContainers(testDb, 'MX-SNAP')
+
+    expect(results).toEqual([
+      expect.objectContaining({
+        id: archived.id,
+        title: 'Micronix Tube: MX-SNAP-9',
+        subtitle: 'Archived • Last in Plate 9 (B03)',
+        archived: true,
+        locationId: null,
+        locationPath: undefined,
+      }),
+    ])
+  })
+
+  it('finds an Archived container by id with an Archived subtitle', async () => {
+    const archived = await createTestArchivedContainer(testDb, {
+      containerType: 'micronix_tube',
+      barcode: 'MX-GONE-7',
+      lastPlacement: {
+        collectionType: 'micronix_plate',
+        collectionName: 'Retired Plate',
+      },
+    })
+
+    const results = await searchContainers(testDb, String(archived.id))
+
+    expect(results).toEqual([
+      expect.objectContaining({
+        id: archived.id,
+        title: `Micronix Tube #${archived.id}`,
+        subtitle: 'Archived • Barcode: MX-GONE-7 • Last in Retired Plate',
+        archived: true,
+        locationId: null,
+      }),
+    ])
   })
 })

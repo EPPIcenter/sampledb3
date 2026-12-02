@@ -7,6 +7,7 @@ import {
 import { createDataAuditRoutes } from '../data-audit'
 import { utcNow } from '../../lib/datetime'
 import {
+  createTestArchivedContainer,
   createTestLocation,
   createTestStorageType,
   createTestMicronixPlate,
@@ -25,6 +26,7 @@ import {
   createTestBag,
   createTestSheet,
   createTestPaper,
+  createTestStaticWell,
   createTestSpecimenTypeContainerType,
 } from '../../__tests__/helpers/factories'
 import {
@@ -32,6 +34,8 @@ import {
   micronixPlate,
   cryovialTube,
   cryovialBox,
+  staticWell,
+  paper,
   storageContainer,
   specimen,
   studySubject,
@@ -41,6 +45,7 @@ import {
   containerDerivation,
   storageContainerTag,
   location,
+  users,
 } from '../../db/schema'
 import { eq } from 'drizzle-orm'
 import { withForeignKeysDisabled } from '../../db/apply-initial-schema'
@@ -262,6 +267,10 @@ describe('Data audit API', () => {
         exhaustedContainersWithRemainingQuantity: unknown[]
         specimensWithPlaceholderCollectionDate: unknown[]
         specimensWithFutureCollectionDate: unknown[]
+        archivedContainersWithPlacement: unknown[]
+        unarchivedContainersWithoutCollection: unknown[]
+        unarchivedContainersWithArchiveMetadata: unknown[]
+        nonRootExternalLocations: unknown[]
       }
       expect(Array.isArray(data.emptyCollections)).toBe(true)
       expect(Array.isArray(data.collectionsWithMissingLocation)).toBe(true)
@@ -284,6 +293,10 @@ describe('Data audit API', () => {
       expect(data.exhaustedContainersWithRemainingQuantity).toEqual([])
       expect(data.specimensWithPlaceholderCollectionDate).toEqual([])
       expect(data.specimensWithFutureCollectionDate).toEqual([])
+      expect(data.archivedContainersWithPlacement).toEqual([])
+      expect(data.unarchivedContainersWithoutCollection).toEqual([])
+      expect(data.unarchivedContainersWithArchiveMetadata).toEqual([])
+      expect(data.nonRootExternalLocations).toEqual([])
     })
 
     it('flags specimens whose collection date is not YYYY-MM-DD', async () => {
@@ -537,6 +550,280 @@ describe('Data audit API', () => {
       expect(match).toBeDefined()
       expect(match!.containerType).toBe('micronix_tube')
       expect(match!.collectionId).toBe(plate.id)
+    })
+
+    it('does not list an Archived container as missing a grid position', async () => {
+      const archived = await createTestArchivedContainer(ctx.db, { containerType: 'micronix_tube', barcode: 'BC-archived' })
+
+      const rows = (await report('containersWithNoGridPosition')) as Array<{ id: number }>
+
+      expect(rows.map((row) => row.id)).not.toContain(archived.id)
+    })
+
+    it('produces zero warnings across the entire report for legitimate Archived containers of every type', async () => {
+      const adminUser = await ctx.db.select({ id: users.id }).from(users).where(eq(users.email, 'admin@test.com')).get()
+      expect(adminUser).toBeDefined()
+      const specType = await createTestSpecimenType(ctx.db, { name: 'STArchClean' })
+      for (const ct of ['micronix_tube', 'cryovial_tube', 'static_well', 'paper'] as const) {
+        await createTestSpecimenTypeContainerType(ctx.db, { specimenTypeId: specType.id, containerType: ct })
+      }
+      const spec = await createTestSpecimen(ctx.db, specType.id, { collectionDate: '2024-05-07' })
+      const unit = await createTestUnit(ctx.db, { symbol: 'uL-arch', name: 'microliter arch', category: 'volume' })
+
+      await createTestArchivedContainer(ctx.db, {
+        containerType: 'micronix_tube',
+        barcode: 'ARCH-CLEAN-MX',
+        specimenId: spec.id,
+        unitId: unit.id,
+        archivedBy: adminUser!.id,
+        archiveReason: 'consumed',
+        lastPlacement: {
+          collectionType: 'micronix_plate',
+          collectionId: 99999, // snapshot has no FK; deleted plate must not produce warnings
+          collectionName: 'DeletedPlate',
+          position: 'A01',
+          locationPath: 'Freezer 1 → Shelf A',
+        },
+      })
+      await createTestArchivedContainer(ctx.db, {
+        containerType: 'cryovial_tube',
+        barcode: 'ARCH-CLEAN-CV',
+        specimenId: spec.id,
+        unitId: unit.id,
+        archivedBy: adminUser!.id,
+        archiveReason: 'discarded',
+        lastPlacement: {
+          collectionType: 'cryovial_box',
+          collectionId: 99998,
+          collectionName: 'DeletedBox',
+          position: 'B02',
+          locationPath: 'Freezer 1 → Shelf B',
+        },
+      })
+      await createTestArchivedContainer(ctx.db, {
+        containerType: 'static_well',
+        specimenId: spec.id,
+        unitId: unit.id,
+        archivedBy: adminUser!.id,
+        archiveReason: 'damaged',
+        lastPlacement: {
+          collectionType: 'micronix_plate',
+          collectionId: 99997,
+          collectionName: 'DeletedStaticPlate',
+          position: 'C03',
+          locationPath: 'Freezer 1 → Shelf C',
+        },
+      })
+      await createTestArchivedContainer(ctx.db, {
+        containerType: 'paper',
+        sublabel: 'SPOT-1',
+        specimenId: spec.id,
+        unitId: unit.id,
+        archivedBy: adminUser!.id,
+        archiveReason: 'lost',
+        lastPlacement: {
+          collectionType: 'sheet',
+          collectionId: 99996,
+          collectionName: 'DeletedSheet',
+          locationPath: 'Cabinet 1 → Box 1',
+        },
+      })
+
+      const res = await ctx.request('/api/admin/data-audit/integrity-report', { method: 'GET' })
+      expect(res.status).toBe(200)
+      const fullReport = (await res.json()) as Record<string, unknown[]>
+      for (const [key, items] of Object.entries(fullReport)) {
+        expect(items, `expected ${key} to be empty for legitimate Archived containers`).toEqual([])
+      }
+    })
+
+    it('flags Archived containers that still have a Collection or Grid position across all subtypes', async () => {
+      const storageType = await createTestStorageType(ctx.db, { name: 'ShelfArchPlace', description: '' })
+      const loc = await createTestLocation(ctx.db, { name: 'LocArchPlace', storageTypeId: String(storageType.id), canContainCollections: true })
+      const plate = await createTestMicronixPlate(ctx.db, { name: 'PlateArchPlace', locationId: loc.id })
+      const cvBox = await createTestCryovialBox(ctx.db, { name: 'BoxArchPlace', locationId: loc.id })
+      const paperBox = await createTestBox(ctx.db, { name: 'PaperBoxArchPlace', locationId: loc.id })
+      const sheetRec = await createTestSheet(ctx.db, { name: 'SheetArchPlace', boxId: paperBox.id })
+      const specType = await createTestSpecimenType(ctx.db, { name: 'STArchPlace' })
+      const spec = await createTestSpecimen(ctx.db, specType.id)
+      const unit = await createTestUnit(ctx.db, { symbol: 'uL-ap', name: 'microliter ap', category: 'volume' })
+      const archivedAt = '2026-01-15 10:00:00'
+
+      const mx = await createTestStorageContainer(ctx.db, { specimenId: spec.id, unitId: unit.id })
+      await createTestMicronixTube(ctx.db, { containerId: mx.id, collectionId: plate.id, barcode: 'ARCH-MX-POS', position: 'A01' })
+      await ctx.db.update(storageContainer).set({ archivedAt }).where(eq(storageContainer.id, mx.id))
+
+      const cv = await createTestStorageContainer(ctx.db, { specimenId: spec.id, unitId: unit.id })
+      await createTestCryovialTube(ctx.db, { containerId: cv.id, collectionId: cvBox.id, barcode: 'ARCH-CV-COL', position: null })
+      await ctx.db.update(storageContainer).set({ archivedAt }).where(eq(storageContainer.id, cv.id))
+
+      const sw = await createTestStorageContainer(ctx.db, { specimenId: spec.id, unitId: unit.id })
+      await createTestStaticWell(ctx.db, { containerId: sw.id, collectionId: plate.id, position: 'B02' })
+      await ctx.db.update(storageContainer).set({ archivedAt }).where(eq(storageContainer.id, sw.id))
+
+      const pp = await createTestStorageContainer(ctx.db, { specimenId: spec.id, unitId: unit.id })
+      await createTestPaper(ctx.db, { containerId: pp.id, sheetId: sheetRec.id })
+      await ctx.db.update(storageContainer).set({ archivedAt }).where(eq(storageContainer.id, pp.id))
+
+      // Corrupted row with position set and collectionId NULL (only possible if CHECK constraint bypassed)
+      const posOnly = await createTestStorageContainer(ctx.db, { specimenId: spec.id, unitId: unit.id })
+      ctx.sqlite.exec('PRAGMA ignore_check_constraints = ON')
+      try {
+        await ctx.db.insert(micronixTube).values({ id: posOnly.id, collectionId: null, barcode: 'ARCH-POS-ONLY', position: 'C03' })
+      } finally {
+        ctx.sqlite.exec('PRAGMA ignore_check_constraints = OFF')
+      }
+      await ctx.db.update(storageContainer).set({ archivedAt }).where(eq(storageContainer.id, posOnly.id))
+
+      // Valid archived and valid stored containers should not be flagged
+      await createTestArchivedContainer(ctx.db, { containerType: 'micronix_tube', barcode: 'ARCH-OK-1', specimenId: spec.id, unitId: unit.id })
+      const stored = await createTestStorageContainer(ctx.db, { specimenId: spec.id, unitId: unit.id })
+      await createTestMicronixTube(ctx.db, { containerId: stored.id, collectionId: plate.id, barcode: 'STORED-OK-1', position: 'D04' })
+
+      expect(await report('archivedContainersWithPlacement')).toEqual([
+        { id: mx.id, containerType: 'micronix_tube', archivedAt, collectionId: plate.id, position: 'A01' },
+        { id: cv.id, containerType: 'cryovial_tube', archivedAt, collectionId: cvBox.id },
+        { id: sw.id, containerType: 'static_well', archivedAt, collectionId: plate.id, position: 'B02' },
+        { id: pp.id, containerType: 'paper', archivedAt, collectionId: sheetRec.id },
+        { id: posOnly.id, containerType: 'micronix_tube', archivedAt, position: 'C03' },
+      ])
+      // Archived container with collectionId and null position must not also be flagged as no grid position
+      const noGrid = (await report('containersWithNoGridPosition')) as Array<{ id: number }>
+      expect(noGrid.map((r) => r.id)).not.toContain(cv.id)
+    })
+
+    it('flags non-archived typed Containers whose subtype row has no Collection, and skips untyped or archived ones', async () => {
+      const storageType = await createTestStorageType(ctx.db, { name: 'ShelfNoCol', description: '' })
+      const loc = await createTestLocation(ctx.db, { name: 'LocNoCol', storageTypeId: String(storageType.id), canContainCollections: true })
+      const plate = await createTestMicronixPlate(ctx.db, { name: 'PlateNoCol', locationId: loc.id })
+      const specType = await createTestSpecimenType(ctx.db, { name: 'STNoCol' })
+      const spec = await createTestSpecimen(ctx.db, specType.id)
+      const unit = await createTestUnit(ctx.db, { symbol: 'uL-nc', name: 'microliter nc', category: 'volume' })
+
+      const mx = await createTestStorageContainer(ctx.db, { specimenId: spec.id, unitId: unit.id })
+      await ctx.db.insert(micronixTube).values({ id: mx.id, collectionId: null, barcode: 'UNARCH-MX', position: null })
+
+      const cv = await createTestStorageContainer(ctx.db, { specimenId: spec.id, unitId: unit.id })
+      await ctx.db.insert(cryovialTube).values({ id: cv.id, collectionId: null, barcode: 'UNARCH-CV', position: null })
+
+      const sw = await createTestStorageContainer(ctx.db, { specimenId: spec.id, unitId: unit.id })
+      await ctx.db.insert(staticWell).values({ id: sw.id, collectionId: null, position: null })
+
+      const pp = await createTestStorageContainer(ctx.db, { specimenId: spec.id, unitId: unit.id })
+      await ctx.db.insert(paper).values({ id: pp.id, sheetId: null, sublabel: 'UNARCH-PP' })
+
+      // Excluded: untyped container (subtype orphan), legitimate archived container, legitimate stored container
+      await createTestStorageContainer(ctx.db, { specimenId: spec.id, unitId: unit.id })
+      await createTestArchivedContainer(ctx.db, { containerType: 'micronix_tube', barcode: 'ARCH-NC-OK', specimenId: spec.id, unitId: unit.id })
+      const stored = await createTestStorageContainer(ctx.db, { specimenId: spec.id, unitId: unit.id })
+      await createTestMicronixTube(ctx.db, { containerId: stored.id, collectionId: plate.id, barcode: 'STORED-NC-OK', position: 'A01' })
+
+      expect(await report('unarchivedContainersWithoutCollection')).toEqual([
+        { id: mx.id, containerType: 'micronix_tube' },
+        { id: cv.id, containerType: 'cryovial_tube' },
+        { id: sw.id, containerType: 'static_well' },
+        { id: pp.id, containerType: 'paper' },
+      ])
+    })
+
+    it('flags non-archived Containers carrying stale archive metadata or snapshot columns', async () => {
+      const adminUser = await ctx.db.select({ id: users.id }).from(users).where(eq(users.email, 'admin@test.com')).get()
+      const specType = await createTestSpecimenType(ctx.db, { name: 'STStaleMeta' })
+      const spec = await createTestSpecimen(ctx.db, specType.id)
+      const unit = await createTestUnit(ctx.db, { symbol: 'uL-sm', name: 'microliter sm', category: 'volume' })
+
+      const withReasonAndBy = await createTestStorageContainer(ctx.db, { specimenId: spec.id, unitId: unit.id })
+      await ctx.db
+        .update(storageContainer)
+        .set({ archivedBy: adminUser!.id, archiveReason: 'consumed' })
+        .where(eq(storageContainer.id, withReasonAndBy.id))
+
+      const withSnapshot = await createTestStorageContainer(ctx.db, { specimenId: spec.id, unitId: unit.id })
+      await ctx.db
+        .update(storageContainer)
+        .set({
+          archivedFromCollectionType: 'micronix_plate',
+          archivedFromCollectionId: 12,
+          archivedFromCollectionName: 'Plate-1',
+          archivedFromPosition: 'A01',
+          archivedFromLocationPath: 'Freezer 1',
+        })
+        .where(eq(storageContainer.id, withSnapshot.id))
+
+      const withSingleField = await createTestStorageContainer(ctx.db, { specimenId: spec.id, unitId: unit.id })
+      await ctx.db
+        .update(storageContainer)
+        .set({ archivedFromLocationPath: 'Stale path' })
+        .where(eq(storageContainer.id, withSingleField.id))
+
+      // Excluded: clean non-archived container and legitimate archived container with full metadata
+      await createTestStorageContainer(ctx.db, { specimenId: spec.id, unitId: unit.id })
+      await createTestArchivedContainer(ctx.db, {
+        containerType: 'micronix_tube',
+        barcode: 'ARCH-META-OK',
+        specimenId: spec.id,
+        unitId: unit.id,
+        archivedBy: adminUser!.id,
+        archiveReason: 'discarded',
+        lastPlacement: {
+          collectionType: 'micronix_plate',
+          collectionId: 42,
+          collectionName: 'Plate-42',
+          position: 'B02',
+          locationPath: 'Freezer 2',
+        },
+      })
+
+      expect(await report('unarchivedContainersWithArchiveMetadata')).toEqual([
+        { id: withReasonAndBy.id, populatedFields: ['archived_by', 'archive_reason'] },
+        {
+          id: withSnapshot.id,
+          populatedFields: [
+            'archived_from_collection_type',
+            'archived_from_collection_id',
+            'archived_from_collection_name',
+            'archived_from_position',
+            'archived_from_location_path',
+          ],
+        },
+        { id: withSingleField.id, populatedFields: ['archived_from_location_path'] },
+      ])
+    })
+
+    it('flags non-root Locations with is_external = 1, and skips root External Locations and normal child Locations', async () => {
+      const storageType = await createTestStorageType(ctx.db, { name: 'ExtCheckType', description: '' })
+      const onSiteRoot = await createTestLocation(ctx.db, {
+        name: 'Freezer 1',
+        storageTypeId: String(storageType.id),
+        isExternal: false,
+      })
+      const externalRoot = await createTestLocation(ctx.db, {
+        name: 'Shipped',
+        storageTypeId: String(storageType.id),
+        isExternal: true,
+      })
+      // Valid children (is_external = 0)
+      await createTestLocation(ctx.db, { name: 'Shelf 1', parentId: onSiteRoot.id, isExternal: false })
+      await createTestLocation(ctx.db, { name: 'Collaborator A', parentId: externalRoot.id, isExternal: false })
+
+      // Invalid non-root Locations with is_external = 1 (under on-site root and under external root)
+      const badUnderOnSite = await createTestLocation(ctx.db, {
+        name: 'Bad Shelf',
+        parentId: onSiteRoot.id,
+        path: 'Freezer 1 → Bad Shelf',
+        isExternal: true,
+      })
+      const badUnderExternal = await createTestLocation(ctx.db, {
+        name: 'Bad Collaborator',
+        parentId: externalRoot.id,
+        path: 'Shipped → Bad Collaborator',
+        isExternal: true,
+      })
+
+      expect(await report('nonRootExternalLocations')).toEqual([
+        { id: badUnderOnSite.id, name: 'Bad Shelf', parentId: onSiteRoot.id, path: 'Freezer 1 → Bad Shelf' },
+        { id: badUnderExternal.id, name: 'Bad Collaborator', parentId: externalRoot.id, path: 'Shipped → Bad Collaborator' },
+      ])
     })
 
     async function report<K extends string>(key: K): Promise<unknown> {

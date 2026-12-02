@@ -25,6 +25,8 @@ function statusLabel(s: WellStatus): string {
       return 'Extra in scan'
     case 'unplaced_in_scan':
       return 'Unplaced in plate'
+    case 'archived_in_scan':
+      return 'Archived in scan'
     default:
       return s
   }
@@ -42,6 +44,8 @@ function statusClass(s: WellStatus): string {
       return 'bg-app-info/10 text-app-info-text border-app-info/30'
     case 'unplaced_in_scan':
       return 'bg-app-surface text-app-text border-app-border'
+    case 'archived_in_scan':
+      return 'bg-app-trend-down/10 text-app-danger-text border-app-trend-down/40'
     default:
       return 'bg-app-surface text-app-text'
   }
@@ -56,7 +60,7 @@ function csvEscape(value: string): string {
 }
 
 /** Build a CSV report from validation result: summary block then well rows. */
-function buildValidationReportCsv(result: ValidatePlateScanResult): string {
+export function buildValidationReportCsv(result: ValidatePlateScanResult): string {
   const { plate, summary, wells } = result
   const lines: string[] = []
   lines.push('Plate scan validation report')
@@ -74,15 +78,30 @@ function buildValidationReportCsv(result: ValidatePlateScanResult): string {
   lines.push(`Missing in scan,${summary.missingInScan}`)
   lines.push(`Extra in scan,${summary.extraInScan}`)
   lines.push(`Unplaced in plate (found in scan),${summary.unplacedInScan}`)
+  lines.push(`Archived in scan,${summary.archivedInScan}`)
   lines.push(`Exhausted count,${summary.exhaustedCount}`)
   lines.push(`Tagged count,${summary.taggedCount}`)
   lines.push('')
-  const header = ['Position', 'Scanned', 'Expected', 'Scanned barcode from (plate)', 'Scanned barcode from (position)', 'Status', 'Exhausted', 'Tags']
+  const header = [
+    'Position',
+    'Scanned',
+    'Expected',
+    'Scanned barcode from (plate)',
+    'Scanned barcode from (position)',
+    'Status',
+    'Exhausted',
+    'Tags',
+    'Archived at',
+    'Archive reason',
+    'Archived from (collection)',
+    'Archived from (position)',
+  ]
   lines.push(header.map(csvEscape).join(','))
   for (const w of wells) {
     const originPlate = w.scanBarcodeOrigin ? w.scanBarcodeOrigin.plateName : ''
     const originPos = w.scanBarcodeOrigin ? w.scanBarcodeOrigin.position : ''
     const tags = w.tags.length ? w.tags.join('; ') : ''
+    const archive = w.scanBarcodeArchive
     const row = [
       w.position,
       w.scanBarcode ?? '',
@@ -92,6 +111,10 @@ function buildValidationReportCsv(result: ValidatePlateScanResult): string {
       statusLabel(w.status),
       w.exhausted ? 'Yes' : 'No',
       tags,
+      archive?.archivedAt ?? '',
+      archive?.archiveReason ?? '',
+      archive?.archivedFromCollectionName ?? '',
+      archive?.archivedFromPosition ?? '',
     ]
     lines.push(row.map((c) => csvEscape(String(c))).join(','))
   }
@@ -118,12 +141,18 @@ function downloadReport(result: ValidatePlateScanResult): void {
   URL.revokeObjectURL(url)
 }
 
-/** Build CSV from inference report (unknown barcodes + plate breakdown). */
-function buildInferenceReportCsv(report: InferenceReport): string {
+/** Build CSV from inference report (archived barcodes + unknown barcodes + plate breakdown). */
+export function buildInferenceReportCsv(report: InferenceReport): string {
   const lines: string[] = []
   lines.push('Plate scan inference report')
   lines.push('No single plate could be inferred from the scan.')
   lines.push(`Generated,${new Date().toISOString()}`)
+  lines.push('')
+  lines.push('Archived barcodes (no longer in tracked storage)')
+  lines.push(`Count,${report.archivedBarcodes.length}`)
+  if (report.archivedBarcodes.length > 0) {
+    lines.push(report.archivedBarcodes.map(csvEscape).join(','))
+  }
   lines.push('')
   lines.push('Unknown barcodes (not in database)')
   lines.push(`Count,${report.unknownBarcodes.length}`)
@@ -596,7 +625,7 @@ export default function PlateScanValidation() {
                   Download report
                 </button>
               </div>
-              <div className="grid grid-cols-2 sm:grid-cols-5 gap-4 mb-4">
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4 mb-4">
                 <div className="p-3 rounded-lg bg-app-surface border border-app-border">
                   <div className="text-2xl font-semibold text-app-text">{result.summary.matched}</div>
                   <div className="text-sm text-app-text-muted">Matched</div>
@@ -617,6 +646,22 @@ export default function PlateScanValidation() {
                   <div className="text-2xl font-semibold text-app-text">{result.summary.unplacedInScan}</div>
                   <div className="text-sm text-app-text-muted">Unplaced in plate</div>
                 </div>
+                <div
+                  className={`p-3 rounded-lg border ${
+                    result.summary.archivedInScan > 0
+                      ? 'bg-app-trend-down/10 border-app-trend-down/40'
+                      : 'bg-app-surface border-app-border'
+                  }`}
+                >
+                  <div
+                    className={`text-2xl font-semibold ${
+                      result.summary.archivedInScan > 0 ? 'text-app-danger-text' : 'text-app-text'
+                    }`}
+                  >
+                    {result.summary.archivedInScan}
+                  </div>
+                  <div className="text-sm text-app-text-muted">Archived in scan</div>
+                </div>
               </div>
               {result.inferredPlate && (
                 <p className="text-sm text-app-text-muted mb-2">Plate was inferred from the barcodes on the scan.</p>
@@ -630,7 +675,10 @@ export default function PlateScanValidation() {
                 )}
               </div>
               <p className="mt-2 text-sm text-app-text-muted">
-                {result.summary.mismatch === 0 && result.summary.missingInScan === 0 && result.summary.extraInScan === 0
+                {result.summary.mismatch === 0 &&
+                result.summary.missingInScan === 0 &&
+                result.summary.extraInScan === 0 &&
+                result.summary.archivedInScan === 0
                   ? 'Scan matches the database.'
                   : 'There are discrepancies. Review the well grid below.'}
               </p>
@@ -668,6 +716,11 @@ export default function PlateScanValidation() {
                               {w.scanBarcodeOrigin.plateName}
                               {w.scanBarcodeOrigin.position ? `, ${w.scanBarcodeOrigin.position}` : ''}
                             </span>
+                          ) : w.scanBarcodeArchive?.archivedFromCollectionName ? (
+                            <span className="text-app-text-muted">
+                              Last: {w.scanBarcodeArchive.archivedFromCollectionName}
+                              {w.scanBarcodeArchive.archivedFromPosition ? `, ${w.scanBarcodeArchive.archivedFromPosition}` : ''}
+                            </span>
                           ) : (
                             '—'
                           )}
@@ -678,7 +731,21 @@ export default function PlateScanValidation() {
                           </span>
                         </td>
                         <td className="border border-app-border px-2 py-1">
-                          <div className="flex flex-wrap gap-1">
+                          <div className="flex flex-wrap items-center gap-1">
+                            {w.scanBarcodeArchive && (
+                              <span className="inline-flex flex-wrap items-center gap-1 text-xs text-app-text-muted">
+                                <span>
+                                  Archived {w.scanBarcodeArchive.archivedAt}
+                                  {w.scanBarcodeArchive.archiveReason ? ` (${w.scanBarcodeArchive.archiveReason})` : ''}
+                                </span>
+                                <Link
+                                  to={`/containers/${w.scanBarcodeArchive.containerId}`}
+                                  className="storage-link hover:underline"
+                                >
+                                  View container
+                                </Link>
+                              </span>
+                            )}
                             {w.exhausted && (
                               <span className="inline-block px-2 py-0.5 rounded bg-app-standard/12 text-app-warning-text text-xs">Exhausted</span>
                             )}
@@ -743,6 +810,19 @@ export default function PlateScanValidation() {
                 Download report
               </button>
             </div>
+            {inferenceReport.archivedBarcodes.length > 0 && (
+              <div className="mb-4 p-3 rounded-lg border border-app-standard/30 bg-app-standard/12">
+                <h3 className="text-sm font-medium text-app-warning-text mb-1">
+                  Archived barcodes (no longer in tracked storage): {inferenceReport.archivedBarcodes.length}
+                </h3>
+                <p className="text-xs text-app-text-muted mb-2">
+                  These barcodes belong to Archived containers and cannot be used to infer a plate. Verify whether the tubes were archived by mistake or use Return to storage.
+                </p>
+                <p className="text-sm text-app-text font-mono">
+                  {inferenceReport.archivedBarcodes.join(', ')}
+                </p>
+              </div>
+            )}
             {inferenceReport.unknownBarcodes.length > 0 && (
               <div className="mb-4">
                 <h3 className="text-sm font-medium text-app-text mb-2">
@@ -778,9 +858,11 @@ export default function PlateScanValidation() {
                 </div>
               </div>
             )}
-            {inferenceReport.unknownBarcodes.length === 0 && inferenceReport.plateBreakdown.length === 0 && (
-              <p className="text-sm text-app-text-muted">No known barcodes or plates found in the scan.</p>
-            )}
+            {inferenceReport.unknownBarcodes.length === 0 &&
+              inferenceReport.archivedBarcodes.length === 0 &&
+              inferenceReport.plateBreakdown.length === 0 && (
+                <p className="text-sm text-app-text-muted">No known barcodes or plates found in the scan.</p>
+              )}
           </div>
         )}
       </div>

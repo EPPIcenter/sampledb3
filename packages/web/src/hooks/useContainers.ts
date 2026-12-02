@@ -1,4 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import type {
+  ArchiveContainerRequest,
+  BulkArchiveRequest,
+  BulkArchiveSelection,
+  RestoreContainerRequest,
+} from '@sampledb/contract'
 import { containersApi, type ContainerDetail, type ContainerUpdate } from '../lib/api/containers'
 import { derivationsApi, type CreateDerivationPayload } from '../lib/api/derivations'
 import { specimensApi, type AddContainerData } from '../lib/api/specimens'
@@ -9,6 +15,7 @@ export const containerKeys = {
   detail: (id: number) => [...containerKeys.all, 'detail', id] as const,
   derivations: (id: number) => [...containerKeys.all, id, 'derivations'] as const,
   source: (id: number) => [...containerKeys.all, id, 'source'] as const,
+  bulkArchivePreview: (selection: BulkArchiveSelection) => [...containerKeys.all, 'bulk-archive-preview', selection] as const,
 }
 
 export function useContainer(id: number) {
@@ -83,6 +90,64 @@ export function useUpdateContainer() {
   return useMutation({
     mutationFn: ({ id, data }: { id: number; data: ContainerUpdate }) => containersApi.update(id, data),
     onSuccess: () => invalidateAfterBulkWrite(queryClient),
+  })
+}
+
+/**
+ * Archive a Container (ADR 0015). It leaves its Collection grid, which changes the Collection, the
+ * Specimen's and Subject's Containers, Location counts and dashboard statistics, so every query is
+ * invalidated, `dashboardKeys` included. Shows no toast; the caller reports the error.
+ */
+export function useArchiveContainer() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, data }: { id: number; data: ArchiveContainerRequest }) => containersApi.archive(id, data),
+    onSuccess: () => invalidateAfterBulkWrite(queryClient),
+  })
+}
+
+/**
+ * Return an Archived container to storage (ADR 0015). It re-enters a Collection, which changes the
+ * Collection, the Specimen's and Subject's Containers, Location counts and dashboard statistics,
+ * so every query is invalidated, `dashboardKeys` included. Shows no toast; the caller reports the error.
+ */
+export function useRestoreContainer() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, data }: { id: number; data: RestoreContainerRequest }) => containersApi.restore(id, data),
+    onSuccess: () => invalidateAfterBulkWrite(queryClient),
+  })
+}
+
+/**
+ * Preview a bulk archive of `selection` (ADR 0015): what it would archive and skip. Reads only; pass
+ * `null` to skip. Always refetched, so the confirm step reflects current storage.
+ */
+export function useBulkArchivePreview(selection: BulkArchiveSelection | null) {
+  return useQuery({
+    queryKey: selection ? containerKeys.bulkArchivePreview(selection) : [...containerKeys.all, 'bulk-archive-preview'],
+    queryFn: () => {
+      if (!selection) throw new Error('No selection to preview')
+      return containersApi.previewBulkArchive({ selection })
+    },
+    enabled: selection != null,
+    staleTime: 0,
+    gcTime: 0,
+  })
+}
+
+/**
+ * Archive many Containers at once. They leave Collection grids and Unplaced lists, and Specimen,
+ * Subject and dashboard counts change, so every query is invalidated.
+ */
+export function useBulkArchiveContainers() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (data: BulkArchiveRequest) => containersApi.bulkArchive(data),
+    onSuccess: () =>
+      invalidateAfterBulkWrite(queryClient, {
+        deleted: [[...containerKeys.all, 'bulk-archive-preview']],
+      }),
   })
 }
 

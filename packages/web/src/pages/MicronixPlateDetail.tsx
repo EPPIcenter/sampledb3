@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom'
 import EntityBreadcrumbs from '../components/EntityBreadcrumbs'
+import OffSiteBadge from '../components/OffSiteBadge'
 import RecordAuthorship from '../components/RecordAuthorship'
 import RecordHistoryPanel from '../components/RecordHistoryPanel'
 import CollectionGrid from '../components/CollectionGrid'
@@ -21,6 +22,8 @@ import EmptyCollectionDeleteDialog from '../components/EmptyCollectionDeleteDial
 import UnplacedContainersSection from '../components/UnplacedContainersSection'
 import { gridAxes } from '@sampledb/contract'
 import CollectionDeleteButton from '../components/CollectionDeleteButton'
+import CollectionBulkArchiveActions from '../components/CollectionBulkArchiveActions'
+import { useUser } from '../contexts/UserContext'
 import { getCollectionKindLabel } from '../lib/collections-browse'
 import '../styles/storage.css'
 
@@ -34,6 +37,8 @@ export default function MicronixPlateDetail() {
   const detailStatus = fromQuery(dataQuery)
   const [viewMode, setViewMode] = useState<'grid' | 'table'>('grid')
   const [deleteMode, setDeleteMode] = useState<'empty' | 'cascade' | null>(null)
+  const { canWrite } = useUser()
+  const [selectedIds, setSelectedIds] = useState<ReadonlySet<number>>(() => new Set())
   const {
     configurations: viewConfigurations,
     selectedConfigId,
@@ -87,10 +92,11 @@ export default function MicronixPlateDetail() {
     }
   }, [data])
 
-  const tableRows = useMemo(() => {
+  const { rows: tableRows, containerIds: tableContainerIds } = useMemo(() => {
+    const containerIds: (number | null)[] = []
     // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- layout/data.wells may be unset before load
-    if (!layout || !data?.wells) return []
-    const wells = data.wells as Record<string, (CollectionTableEntry & { type?: string }) | undefined>
+    if (!layout || !data?.wells) return { rows: [], containerIds }
+    const wells = data.wells as Record<string, (CollectionTableEntry & { type?: string; id?: number }) | undefined>
     const plate = data.plate
     const context = { collectionName: plate.name, locationPath: plate.locationPath ?? undefined }
     const rows: ReturnType<typeof buildCollectionTableRow>[] = []
@@ -98,6 +104,7 @@ export default function MicronixPlateDetail() {
       layout.cols.forEach((col) => {
         const key = `${row}${col.padStart(2, '0')}`
         const entry = wells[key]
+        containerIds.push(entry?.id ?? null)
         if (entry == null) {
           rows.push(
             buildCollectionTableRow({
@@ -122,7 +129,8 @@ export default function MicronixPlateDetail() {
       })
     })
     // Unplaced Containers follow the grid, labelled with their stored position.
-    for (const entry of data.unplaced as Array<CollectionTableEntry & { type?: string }>) {
+    for (const entry of data.unplaced as Array<CollectionTableEntry & { type?: string; id: number }>) {
+      containerIds.push(entry.id)
       rows.push(
         buildCollectionTableRow({
           position: entry.position ?? '',
@@ -133,7 +141,7 @@ export default function MicronixPlateDetail() {
         })
       )
     }
-    return rows
+    return { rows, containerIds }
   }, [data, layout])
 
   const tableColumns = useMemo(() => {
@@ -182,6 +190,7 @@ export default function MicronixPlateDetail() {
 
   const { plate, wells, unplaced } = data
   const isEmpty = Object.keys(wells).length === 0 && unplaced.length === 0
+  const selectedContainerIds = tableContainerIds.filter((id): id is number => id != null && selectedIds.has(id))
 
   const breadcrumbItems = [
     { label: 'Locations', to: '/locations' },
@@ -198,11 +207,23 @@ export default function MicronixPlateDetail() {
         <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
           <div>
         <EntityBreadcrumbs items={breadcrumbItems} />
-        <h1 className="text-3xl font-bold">
-          Micronix Plate {plate.name}
-        </h1>
+        <div className="flex flex-wrap items-center gap-2">
+          <h1 className="text-3xl font-bold">
+            Micronix Plate {plate.name}
+          </h1>
+          <OffSiteBadge offSite={plate.location?.effectiveIsExternal} />
+        </div>
           </div>
-          <CollectionDeleteButton isEmpty={isEmpty} onClick={() => setDeleteMode(isEmpty ? 'empty' : 'cascade')} />
+          <div className="flex flex-wrap items-center gap-2 sm:justify-end">
+            <CollectionBulkArchiveActions
+              collection={{ type: 'micronix_plate', id: plate.id, name: String(plate.name) }}
+              containerCount={Object.keys(wells).length + unplaced.length}
+              unplacedCount={unplaced.length}
+              selectedContainerIds={viewMode === 'table' ? selectedContainerIds : []}
+              onArchived={() => setSelectedIds(new Set())}
+            />
+            <CollectionDeleteButton isEmpty={isEmpty} onClick={() => setDeleteMode(isEmpty ? 'empty' : 'cascade')} />
+          </div>
         </div>
         {plate.barcode && (
           <p className="mt-1 text-sm font-mono" style={{ color: 'rgb(var(--app-text-muted))' }}>Barcode: {plate.barcode}</p>
@@ -393,6 +414,9 @@ export default function MicronixPlateDetail() {
               columns={tableColumns}
               rows={tableRows}
               exportFilename={`micronix-plate-${plate.name || 'unnamed'}.csv`}
+              selection={
+                canWrite ? { rowContainerIds: tableContainerIds, selectedIds, onChange: setSelectedIds } : undefined
+              }
             />
           )}
         </div>

@@ -26,6 +26,10 @@ function emptyIntegrityReport() {
     exhaustedContainersWithRemainingQuantity: [],
     specimensWithPlaceholderCollectionDate: [],
     specimensWithFutureCollectionDate: [],
+    archivedContainersWithPlacement: [],
+    unarchivedContainersWithoutCollection: [],
+    unarchivedContainersWithArchiveMetadata: [],
+    nonRootExternalLocations: [],
   }
 }
 
@@ -183,6 +187,75 @@ describe('AdminDataIntegrityReport', () => {
     expect(within(row).getByRole('cell', { name: 'cryovial_tube, micronix_tube' })).toBeInTheDocument()
     expect(within(row).getByRole('link', { name: '137291' })).toHaveAttribute('href', '/containers/137291')
     expect(screen.getByText('Duplicate tube barcodes')).toBeInTheDocument()
+  })
+
+  it('shows Archived Containers that still have a Collection or Grid position', async () => {
+    vi.mocked(adminApi.getIntegrityReport).mockResolvedValue({
+      ...emptyIntegrityReport(),
+      archivedContainersWithPlacement: [
+        { id: 101, containerType: 'micronix_tube', archivedAt: '2026-01-15 10:00:00', collectionId: 25, position: 'A01' },
+        { id: 102, containerType: 'paper', archivedAt: '2026-01-16 11:00:00', collectionId: 30 },
+        { id: 103, containerType: 'cryovial_tube', archivedAt: '2026-01-17 12:00:00', position: 'B02' },
+      ],
+    })
+    await render(<AdminDataIntegrityReport />)
+    expect(await screen.findByText('Archived Containers with a Collection or Grid position')).toBeInTheDocument()
+    const rows = screen.getAllByRole('row')
+    const mxRow = rows.find((row) => within(row).queryByRole('link', { name: '101' }))!
+    expect(within(mxRow).getByRole('link', { name: '101' })).toHaveAttribute('href', '/containers/101')
+    expect(within(mxRow).getByRole('link', { name: '25' })).toHaveAttribute('href', '/collections/micronix-plates/25')
+    expect(within(mxRow).getByText('A01')).toBeInTheDocument()
+    expect(within(mxRow).getByText('2026-01-15 10:00:00')).toBeInTheDocument()
+
+    const paperRow = rows.find((row) => within(row).queryByRole('link', { name: '102' }))!
+    expect(within(paperRow).getByRole('link', { name: '30' })).toHaveAttribute('href', '/collections/sheets/30')
+
+    const posOnlyRow = rows.find((row) => within(row).queryByRole('link', { name: '103' }))!
+    expect(within(posOnlyRow).getByText('B02')).toBeInTheDocument()
+  })
+
+  it('shows non-archived typed Containers without a Collection', async () => {
+    vi.mocked(adminApi.getIntegrityReport).mockResolvedValue({
+      ...emptyIntegrityReport(),
+      unarchivedContainersWithoutCollection: [
+        { id: 201, containerType: 'cryovial_tube' },
+        { id: 202, containerType: 'paper' },
+      ],
+    })
+    await render(<AdminDataIntegrityReport />)
+    expect(await screen.findByText('Non-archived Containers without a Collection')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: '201' })).toHaveAttribute('href', '/containers/201')
+    expect(screen.getByText('cryovial_tube')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: '202' })).toHaveAttribute('href', '/containers/202')
+    expect(screen.getByText('paper')).toBeInTheDocument()
+  })
+
+  it('shows non-archived Containers carrying stale archive metadata', async () => {
+    vi.mocked(adminApi.getIntegrityReport).mockResolvedValue({
+      ...emptyIntegrityReport(),
+      unarchivedContainersWithArchiveMetadata: [
+        { id: 301, populatedFields: ['archived_by', 'archive_reason', 'archived_from_position'] },
+      ],
+    })
+    await render(<AdminDataIntegrityReport />)
+    expect(await screen.findByText('Non-archived Containers with stale archive metadata')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: '301' })).toHaveAttribute('href', '/containers/301')
+    expect(screen.getByText('archived_by, archive_reason, archived_from_position')).toBeInTheDocument()
+  })
+
+  it('shows non-root External Locations with links to the Location and its parent', async () => {
+    vi.mocked(adminApi.getIntegrityReport).mockResolvedValue({
+      ...emptyIntegrityReport(),
+      nonRootExternalLocations: [
+        { id: 401, name: 'Bad Shelf', parentId: 10, path: 'Freezer 1 → Bad Shelf' },
+      ],
+    })
+    await render(<AdminDataIntegrityReport />)
+    expect(await screen.findByText('Non-root External Locations')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: '401' })).toHaveAttribute('href', '/locations/401')
+    expect(screen.getByText('Bad Shelf')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: '10' })).toHaveAttribute('href', '/locations/10')
+    expect(screen.getByText('Freezer 1 → Bad Shelf')).toBeInTheDocument()
   })
 
   it('shows retry when report load fails', async () => {

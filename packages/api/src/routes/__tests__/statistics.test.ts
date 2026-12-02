@@ -5,7 +5,13 @@ import {
   type AuthenticatedRouteTestContext,
 } from '../../__tests__/helpers/authenticated-route-test'
 import { createStatisticsRoutes } from '../statistics'
-import { createTestSpecimen, createTestSpecimenType, createTestStorageContainer } from '../../__tests__/helpers/factories'
+import {
+  createTestArchivedContainer,
+  createTestSpecimen,
+  createTestSpecimenType,
+  createTestStorageContainer,
+  createTestUnit,
+} from '../../__tests__/helpers/factories'
 
 describe('Statistics API', () => {
   let ctx: AuthenticatedRouteTestContext
@@ -93,6 +99,43 @@ describe('Statistics API', () => {
 
       expect(res.status).toBe(200)
       expect(((await res.json()) as { specimens: { total: number } }).specimens.total).toBe(1)
+    })
+
+    it('defaults to on-site Containers and respects explicit custody query filters', async () => {
+      const type = await createTestSpecimenType(ctx.db, { name: 'Blood' })
+      const unit = await createTestUnit(ctx.db, { symbol: 'uL', name: 'microliter', category: 'volume' })
+      const onSiteSpecimen = await createTestSpecimen(ctx.db, type.id)
+      await createTestStorageContainer(ctx.db, { specimenId: onSiteSpecimen.id, unitId: unit.id })
+      const archivedSpecimen = await createTestSpecimen(ctx.db, type.id)
+      await createTestArchivedContainer(ctx.db, {
+        containerType: 'micronix_tube',
+        specimenId: archivedSpecimen.id,
+        unitId: unit.id,
+        archiveReason: 'discarded',
+      })
+      // Specimen with zero Containers
+      await createTestSpecimen(ctx.db, type.id)
+
+      const fetchCounts = async (query = '') => {
+        const res = await ctx.request(`/api/statistics${query}`, { method: 'GET' })
+        expect(res.status).toBe(200)
+        const data = (await res.json()) as { specimens: { total: number }; containers: { total: number } }
+        return { specimens: data.specimens.total, containers: data.containers.total }
+      }
+
+      expect(await fetchCounts()).toEqual({ specimens: 3, containers: 1 })
+      expect(await fetchCounts('?custody=on_site')).toEqual({ specimens: 3, containers: 1 })
+      expect(await fetchCounts('?custody=archived')).toEqual({ specimens: 3, containers: 1 })
+      expect(await fetchCounts('?custody=on_site&custody=archived')).toEqual({ specimens: 3, containers: 2 })
+      expect(await fetchCounts('?custody=on_site,archived')).toEqual({ specimens: 3, containers: 2 })
+      expect(await fetchCounts('?custody[]=archived')).toEqual({ specimens: 3, containers: 1 })
+      expect(await fetchCounts('?custody=off_site')).toEqual({ specimens: 3, containers: 0 })
+    })
+
+    it('returns 400 for an invalid custody value', async () => {
+      const res = await ctx.request('/api/statistics?custody=bogus', { method: 'GET' })
+      expect(res.status).toBe(400)
+      expect(((await res.json()) as { error: string }).error).toContain('custody')
     })
 
     it('returns 401 without auth', async () => {

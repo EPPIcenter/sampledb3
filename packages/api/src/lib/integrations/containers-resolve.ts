@@ -739,6 +739,16 @@ export async function resolveIntegrationContainers(
       })
     }
 
+    if (view.container.archivedAt !== null) {
+      warnings++
+      issues.push({
+        code: 'container_archived',
+        message: `Container ${containerId} is archived.`,
+        rowIndex,
+        storageContainerId: containerId,
+      })
+    }
+
     if (includeQpcr && !latestQpcr) {
       warnings++
       issues.push({

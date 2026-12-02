@@ -5,6 +5,7 @@ import {
   specimenSourceType,
   type ContainerSelection,
   type ContainerSelectionFilters,
+  type CustodyStatus,
 } from '../container-selection'
 import { resolveStudyByShortCode } from '../identifier-resolution'
 import { computeContainerAggregates } from './container-aggregates'
@@ -37,6 +38,8 @@ function emptyDashboardStatistics(): DashboardStatistics {
   }
 }
 
+const DEFAULT_STATISTICS_CUSTODY: readonly CustodyStatus[] = ['on_site']
+
 /** Map the statistics query to Container selection filters (ADR 0011). */
 function selectionFilters(filters: StatisticsFilters): ContainerSelectionFilters {
   return {
@@ -46,6 +49,7 @@ function selectionFilters(filters: StatisticsFilters): ContainerSelectionFilters
     containerTypes: containerTypesFilter(filters.container_type ? [filters.container_type] : undefined),
     tagIds: filters.tag_ids,
     locationId: filters.location_id,
+    custody: filters.custody ?? DEFAULT_STATISTICS_CUSTODY,
   }
 }
 

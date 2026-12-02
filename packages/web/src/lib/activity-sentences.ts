@@ -77,6 +77,7 @@ const FIELD_LABELS: Record<string, string> = {
   leadPerson: 'lead person',
   isLongitudinal: 'longitudinal',
   canContainCollections: 'can hold Collections',
+  isExternal: 'external / off-site',
   productionDate: 'production date',
   targetDensity: 'target density',
   storageTypeId: 'storage type',
@@ -121,6 +122,37 @@ function joinList(items: readonly string[], maxShown = 3): string {
   if (items.length <= maxShown) return items.join(', ')
   const shown = items.slice(0, maxShown).join(', ')
   return `${shown} and ${items.length - maxShown} more`
+}
+
+/**
+ * A bulk `container.archived` event: counts, reason and the source Collections (capped, with the
+ * total when truncated). Its summary never holds identifiers.
+ */
+function formatBulkArchive(summary: Record<string, unknown>, archivedCount: number, contextType: string | undefined): string {
+  const sources = asCollectionRefs(summary.sourceCollections)
+  const total = asNumber(summary.sourceCollectionsTotal) ?? sources.length
+  let fromText = ''
+  if (sources.length === 1 && total === 1) {
+    fromText = ` from ${formatCollectionType(sources[0].type)} ${sources[0].name}`
+  } else if (sources.length > 0) {
+    const hidden = total - sources.length
+    const shown = sources.length > 3 ? sources.slice(0, 3) : sources
+    const more = hidden + (sources.length - shown.length)
+    fromText = ` from ${shown.map((source) => source.name).join(', ')}${more > 0 ? ` and ${more} more` : ''}`
+  }
+  const zeroedCount = asNumber(summary.zeroedCount)
+  const skippedCount = asNumber(summary.skippedCount)
+  const details = [
+    asString(summary.reason),
+    zeroedCount ? `remaining quantity set to 0 on ${zeroedCount.toLocaleString()}` : undefined,
+    skippedCount ? `${skippedCount.toLocaleString()} skipped` : undefined,
+  ].filter((part): part is string => part != null)
+  const detailText = details.length > 0 ? ` (${details.join('; ')})` : ''
+  if (contextType === 'container') {
+    return `Archived${fromText} in a bulk archive of ${plural(archivedCount, 'Container')}${detailText}`
+  }
+  const unplaced = summary.scope === 'unplaced' ? 'Unplaced ' : ''
+  return `Archived ${archivedCount.toLocaleString()} ${unplaced}${archivedCount === 1 ? 'Container' : 'Containers'}${fromText}${detailText}`
 }
 
 export function formatActivityActor(actor: ActivityEventWire['actor']): string {
@@ -292,9 +324,44 @@ export function formatActivitySentence(
       return `Moved ${plural(movedCount, 'Sheet')}${destText}`
     }
 
+    case 'container.archived': {
+      const archivedCount = asNumber(summary.archivedCount)
+      if (archivedCount != null) return formatBulkArchive(summary, archivedCount, contextType)
+      const label = contextType !== 'container' && targetLabel ? ` Container ${targetLabel}` : ''
+      const source = asRecord(summary.sourceCollection)
+      const sourceName = source ? asString(source.name) : undefined
+      const position = asString(summary.sourcePosition)
+      const fromText = sourceName
+        ? ` from ${formatCollectionType(asString(source?.type))} ${sourceName}${position ? ` at ${position}` : ''}`
+        : ''
+      const details = [
+        asString(summary.reason),
+        asRecord(summary.remainingQuantity) ? 'remaining quantity set to 0' : undefined,
+      ].filter((part): part is string => part != null)
+      const detailText = details.length > 0 ? ` (${details.join('; ')})` : ''
+      return `Archived${label}${fromText}${detailText}`
+    }
+
+    case 'container.restored': {
+      const label = contextType !== 'container' && targetLabel ? ` Container ${targetLabel}` : ''
+      const target = asRecord(summary.targetCollection)
+      const targetName = target ? asString(target.name) : undefined
+      const position = asString(summary.targetPosition)
+      const toText = targetName
+        ? ` to ${formatCollectionType(asString(target?.type))} ${targetName}${position ? ` at ${position}` : ''}`
+        : ' to storage'
+      const qtyDiff = asRecord(summary.remainingQuantity)
+      const qtyText =
+        qtyDiff && 'to' in qtyDiff
+          ? ` (remaining quantity ${formatScalarValue(qtyDiff.from)} → ${formatScalarValue(qtyDiff.to)})`
+          : ''
+      return `Returned${label}${toText}${qtyText}`
+    }
+
     case 'location.created': {
       const path = asString(summary.path) ?? targetLabel
-      return path ? `Created Location ${path}` : 'Created Location'
+      const noun = summary.isExternal === true ? 'External Location' : 'Location'
+      return path ? `Created ${noun} ${path}` : `Created ${noun}`
     }
     case 'location.updated': {
       const path = asString(summary.path) ?? targetLabel

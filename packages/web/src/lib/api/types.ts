@@ -61,6 +61,8 @@ export interface Location {
   effectiveStorageTypeName?: string | null  // Effective storage type name (from root)
   description?: string
   canContainCollections: boolean
+  isExternal?: boolean  // Set only on a root Location: an External Location (off-site storage)
+  effectiveIsExternal?: boolean  // True when the root is an External Location, so this Location is off-site
   path?: string  // Full path string
   created: string
   lastUpdated: string

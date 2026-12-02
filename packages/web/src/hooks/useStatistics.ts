@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query'
+import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { statisticsApi } from '../lib/api/statistics'
 import type { StatisticsData, StatisticsFilters as ApiFilters } from '../lib/api/statistics'
 import type { StatisticsFilters } from '../components/StatisticsFilter'
@@ -17,6 +17,7 @@ function filtersToApi(filters: StatisticsFilters): ApiFilters {
   if (filters.tagIds?.length) {
     apiFilters.tag_ids = filters.tagIds.map((id) => parseInt(id, 10)).filter((id) => !Number.isNaN(id))
   }
+  if (filters.custody?.length) apiFilters.custody = filters.custody
   if (filters.collectionDateFrom) apiFilters.collection_date_from = filters.collectionDateFrom
   if (filters.collectionDateTo) apiFilters.collection_date_to = filters.collectionDateTo
   if (filters.createdFrom) apiFilters.created_from = filters.createdFrom
@@ -60,5 +61,6 @@ export function useStatistics(filters: StatisticsFilters) {
       const response = await statisticsApi.get(filtersToApi(filters))
       return normalizeStatistics(response)
     },
+    placeholderData: keepPreviousData,
   })
 }

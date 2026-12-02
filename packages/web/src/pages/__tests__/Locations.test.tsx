@@ -243,11 +243,12 @@ describe('Locations page: what each role can do (#141)', () => {
       expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     })
 
-    it('creates a root Location with its storage type', async () => {
+    it('creates a root Location with its storage type, and is not offered the External Location flag', async () => {
       const user = await renderAs('member')
 
       await user.click(await screen.findByRole('button', { name: 'Add Root' }))
       const dialog = await screen.findByRole('dialog')
+      expect(within(dialog).queryByRole('checkbox', { name: /external \/ off-site location/i })).not.toBeInTheDocument()
       await user.type(within(dialog).getByLabelText(/^Name/), 'Room 325')
       await user.selectOptions(await within(dialog).findByLabelText(/^Storage Type/), 'Freezer')
       await user.click(within(dialog).getByRole('button', { name: 'Create' }))
@@ -406,5 +407,77 @@ describe('Locations page: what each role can do (#141)', () => {
       expect(screen.getAllByRole('button', { name: 'Edit location' })).toHaveLength(2)
       expect(screen.getAllByRole('button', { name: 'Delete location' })).toHaveLength(2)
     })
+
+    it('creates a root External Location', async () => {
+      const user = await renderAs('admin')
+
+      await user.click(await screen.findByRole('button', { name: 'Add Root' }))
+      const dialog = await screen.findByRole('dialog')
+      await user.type(within(dialog).getByLabelText(/^Name/), 'Shipped')
+      await user.selectOptions(await within(dialog).findByLabelText(/^Storage Type/), 'Freezer')
+      await user.click(within(dialog).getByRole('checkbox', { name: /external \/ off-site location/i }))
+      await user.click(within(dialog).getByRole('button', { name: 'Create' }))
+
+      await waitFor(() => {
+        expect(locationsApi.create).toHaveBeenCalledWith({
+          name: 'Shipped',
+          description: null,
+          canContainCollections: false,
+          parentId: null,
+          storageTypeId: '7',
+          isExternal: true,
+        })
+      })
+    })
+  })
+})
+
+describe('Locations page: External Locations (#200)', () => {
+  const shipped = {
+    id: 10, name: 'Shipped', parentId: null, storageTypeId: '7', path: 'Shipped',
+    canContainCollections: false, isExternal: true, effectiveIsExternal: true, created: '', lastUpdated: '',
+  }
+  const collaborator = {
+    id: 11, name: 'Collaborator X', parentId: 10, storageTypeId: null, path: 'Shipped → Collaborator X',
+    canContainCollections: true, isExternal: false, effectiveIsExternal: true, created: '', lastUpdated: '',
+  }
+  const freezer = {
+    id: 12, name: 'Freezer A', parentId: null, storageTypeId: '7', path: 'Freezer A',
+    canContainCollections: true, isExternal: false, effectiveIsExternal: false, created: '', lastUpdated: '',
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    signInAs('viewer')
+    vi.mocked(locationsApi.list).mockResolvedValue({ locations: [shipped, collaborator, freezer] })
+  })
+
+  it('marks an External root and the Locations under it Off-site in the tree, and leaves on-site ones unmarked', async () => {
+    vi.mocked(locationsApi.get).mockResolvedValue({
+      location: shipped,
+      contents: { micronixPlates: [], cryovialBoxes: [], boxes: [], bags: [] },
+    } as unknown as Awaited<ReturnType<typeof locationsApi.get>>)
+    const user = userEvent.setup()
+    await render(<Locations />)
+
+    await user.click(await screen.findByRole('button', { name: 'Expand Shipped' }))
+
+    expect(within(await screen.findByRole('button', { name: /^Shipped/ })).getByText('Off-site')).toBeInTheDocument()
+    expect(within(await screen.findByRole('button', { name: /^Collaborator X/ })).getByText('Off-site')).toBeInTheDocument()
+    expect(within(screen.getByRole('button', { name: /^Freezer A/ })).queryByText('Off-site')).not.toBeInTheDocument()
+  })
+
+  it('marks the selected Location Off-site in its preview', async () => {
+    vi.mocked(locationsApi.get).mockResolvedValue({
+      location: collaborator,
+      contents: { micronixPlates: [], cryovialBoxes: [], boxes: [], bags: [] },
+    } as unknown as Awaited<ReturnType<typeof locationsApi.get>>)
+    const user = userEvent.setup()
+    await render(<Locations />)
+    await user.click(await screen.findByRole('button', { name: 'Expand Shipped' }))
+    await user.click(await screen.findByRole('button', { name: /^Collaborator X/ }))
+
+    const preview = (await screen.findByRole('heading', { name: 'Location preview' })).parentElement!
+    expect(within(preview).getByText('Off-site')).toBeInTheDocument()
   })
 })

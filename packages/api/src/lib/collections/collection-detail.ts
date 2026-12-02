@@ -12,7 +12,7 @@ import {
   sheet,
   location,
 } from '../../db/schema'
-import { gridPositionKey } from '@sampledb/contract'
+import { partitionCryovialBoxContainers, partitionPlateContainers } from './unplaced-containers'
 import { formatLocationPath } from '../container-enrichment'
 import {
   collectAuditUserIds,
@@ -21,6 +21,14 @@ import {
   withUserAttribution,
 } from '../user-attribution'
 import { enrichPaperContainers, enrichStorageContainers } from './container-detail'
+import { loadEffectiveIsExternal } from '../locations/location-read'
+
+/** A Collection's Location for detail views, marked off-site when its root is an External Location. */
+async function projectCollectionLocation(database: Database, loc: typeof location.$inferSelect | null | undefined) {
+  if (!loc) return null
+  const effectiveIsExternal = (await loadEffectiveIsExternal(database, [loc.id])).get(loc.id) ?? false
+  return { ...stripRawAuditColumns(loc), effectiveIsExternal }
+}
 
 const naturalOrder = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
 
@@ -69,22 +77,12 @@ export async function getMicronixPlateDetail(database: Database, id: number) {
     container: enrichedById.get(w.id) ?? null,
   }))
 
-  // A Container whose position is missing or not a cell of the plate grid is
-  // unplaced. A second Container normalizing to an occupied cell is also listed
-  // as unplaced so that no Container drops out of the response.
-  type PlateEntry = (typeof tubeEntries)[number] | (typeof wellEntries)[number]
-  const wellsByPosition: Record<string, PlateEntry> = {}
-  const unplaced: PlateEntry[] = []
-  for (const entry of [...tubeEntries, ...wellEntries]) {
-    const key = gridPositionKey(entry.position, 'micronix_plate')
-    if (key != null && !(key in wellsByPosition)) wellsByPosition[key] = entry
-    else unplaced.push(entry)
-  }
+  const { byCell: wellsByPosition, unplaced } = partitionPlateContainers([...tubeEntries, ...wellEntries])
 
   return {
     plate: {
       ...withUserAttribution(plate, userMap),
-      location: loc ? stripRawAuditColumns(loc) : null,
+      location: await projectCollectionLocation(database, loc),
       locationPath: formatLocationPath(loc),
     },
     wells: wellsByPosition,
@@ -111,18 +109,12 @@ export async function getCryovialBoxDetail(database: Database, id: number) {
     container: cryovialEnrichedById.get(t.id) ?? null,
   }))
 
-  const positions: Record<string, typeof tubeEntries> = {}
-  const unplaced: typeof tubeEntries = []
-  for (const entry of tubeEntries) {
-    const key = gridPositionKey(entry.position, 'cryovial_box')
-    if (key == null) unplaced.push(entry)
-    else (positions[key] ??= []).push(entry)
-  }
+  const { byCell: positions, unplaced } = partitionCryovialBoxContainers(tubeEntries)
 
   return {
     box: {
       ...withUserAttribution(boxRecord, userMap),
-      location: loc ? stripRawAuditColumns(loc) : null,
+      location: await projectCollectionLocation(database, loc),
       locationPath: formatLocationPath(loc),
     },
     positions,
@@ -143,7 +135,8 @@ async function getSheetContentsForParent(
   const [sheets, papers] = await Promise.all([
     database.select().from(sheet).where(parentMatches),
     database
-      .select({ id: paper.id, sheetId: paper.sheetId, sublabel: paper.sublabel })
+      // The inner join keeps only papers on a Sheet, so sheet.id is never null here.
+      .select({ id: paper.id, sheetId: sheet.id, sublabel: paper.sublabel })
       .from(paper)
       .innerJoin(sheet, eq(sheet.id, paper.sheetId))
       .where(parentMatches)
@@ -178,7 +171,7 @@ export async function getGenericBoxDetail(database: Database, id: number) {
   return {
     box: {
       ...withUserAttribution(boxRecord, userMap),
-      location: loc ? stripRawAuditColumns(loc) : null,
+      location: await projectCollectionLocation(database, loc),
       locationPath: formatLocationPath(loc),
     },
     contents: { sheets: sheetContents },
@@ -197,7 +190,7 @@ export async function getBagDetail(database: Database, id: number) {
   return {
     bag: {
       ...withUserAttribution(bagRecord, userMap),
-      location: loc ? stripRawAuditColumns(loc) : null,
+      location: await projectCollectionLocation(database, loc),
       locationPath: formatLocationPath(loc),
     },
     contents: { sheets: contents },
@@ -245,7 +238,7 @@ export async function getSheetDetail(database: Database, id: number) {
   return {
     sheet: {
       ...withUserAttribution(sheetRecord, userMap),
-      location: locationInfo ? stripRawAuditColumns(locationInfo) : null,
+      location: await projectCollectionLocation(database, locationInfo),
       locationPath,
       box: parentBox,
       bag: parentBag,

@@ -79,6 +79,6 @@ Only administrators can delete a batch. On the batch page, click **Delete Batch*
 
 On specimen registration, select **Control** as source type, then the batch. Complete specimen type, optional collection date, and container fields as usual.
 
-Inventory counts spots, micronix tubes, cryovial tubes, and static wells. Definition pages sum inventory across batches of that definition.
+Inventory counts spots, micronix tubes, cryovial tubes, and static wells currently in on-site storage (off-site containers stored under an [External Location](/docs/guides/workflows/locations/#external--off-site-locations) and archived containers are excluded). Definition pages sum inventory across batches of that definition.
 
 If percentages will not save, they do not total 100%. If a definition is missing when creating a batch, open the composition and use **View**. CSV batch creation starts from the composition with **Add batches from CSV**.

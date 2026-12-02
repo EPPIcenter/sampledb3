@@ -13,6 +13,7 @@ import {
   createTestStorageContainer,
   createTestStorageType,
   createTestUnit,
+  createTestArchivedContainer,
 } from '../../__tests__/helpers/factories'
 import { setContainerDefaults } from '../../lib/settings'
 import { containerDerivation, containerTypeUnit, micronixTube, specimenTypeContainerType, storageContainer } from '../../db/schema'
@@ -233,6 +234,76 @@ describe('Derivations API', () => {
 
       expect(res.status).toBe(200)
       expect(await parentRemaining()).toBe(4)
+    })
+  })
+
+  describe('POST /api/containers/:id/derive from an Archived parent', () => {
+    let targetPlateId: number
+    let specimenId: number
+    let unitId: number
+
+    /** DNA allowed in micronix tubes, an empty target plate, and a Specimen for Archived parents. */
+    beforeEach(async () => {
+      unitId = (await createTestUnit(ctx.db, { symbol: 'uL', name: 'microliter', category: 'volume' })).id
+      await setContainerDefaults(ctx.db, { micronix_tube: { totalQuantity: 1, remainingQuantity: 1, defaultUnitSymbol: 'uL' } })
+      const specimenType = await createTestSpecimenType(ctx.db, { name: 'DNA' })
+      await ctx.db.insert(specimenTypeContainerType).values({ specimenTypeId: specimenType.id, containerType: 'micronix_tube', created: utcNow() })
+      await ctx.db.insert(containerTypeUnit).values({ containerType: 'micronix_tube', unitId })
+      specimenId = (await createTestSpecimen(ctx.db, specimenType.id)).id
+      const storageType = await createTestStorageType(ctx.db, { name: 'Freezer' })
+      const location = await createTestLocation(ctx.db, { name: 'Loc', storageTypeId: String(storageType.id) })
+      targetPlateId = (await createTestMicronixPlate(ctx.db, { name: 'TargetPlate', locationId: location.id })).id
+    })
+
+    async function archivedParent(containerType: 'micronix_tube' | 'cryovial_tube' | 'paper' | 'static_well') {
+      const parent = await createTestArchivedContainer(ctx.db, { containerType, specimenId, unitId, archiveReason: 'discarded' })
+      await ctx.db.update(storageContainer).set({ totalQuantity: 10, remainingQuantity: 4 }).where(eq(storageContainer.id, parent.id))
+      return parent.id
+    }
+
+    function derive(parentId: number, quantityUsed: number) {
+      return ctx.request(`${BASE}/containers/${parentId}/derive`, {
+        method: 'POST',
+        json: {
+          derivationType: 'extraction',
+          specimenTypeName: 'DNA',
+          quantityUsed,
+          container: {
+            containerType: 'micronix_tube',
+            barcode: 'MT-CHILD',
+            collection: { type: 'micronix_plate', id: targetPlateId, position: 'A01' },
+          },
+        },
+      })
+    }
+
+    it.each(['micronix_tube', 'cryovial_tube', 'paper', 'static_well'] as const)(
+      'derives from an Archived %s and reduces its remaining quantity',
+      async (containerType) => {
+        const parentId = await archivedParent(containerType)
+
+        const res = await derive(parentId, 3)
+
+        expect(res.status).toBe(200)
+        const body = (await res.json()) as { parentContainer: { id: number; archivedAt?: string; remainingQuantity: number } }
+        expect(body.parentContainer).toMatchObject({ id: parentId, remainingQuantity: 1 })
+        const [row] = await ctx.db.select().from(containerDerivation)
+        expect(row).toMatchObject({ parentContainerId: parentId, derivationType: 'extraction' })
+        const parent = await ctx.db.select().from(storageContainer).where(eq(storageContainer.id, parentId)).get()
+        expect(parent).toMatchObject({ remainingQuantity: 1, archivedAt: expect.any(String), archiveReason: 'discarded' })
+      },
+    )
+
+    it('refuses to draw more than an Archived parent has left', async () => {
+      const parentId = await archivedParent('micronix_tube')
+
+      const res = await derive(parentId, 5)
+
+      expect(res.status).toBe(400)
+      expect(((await res.json()) as { error: string }).error).toBe(
+        "Quantity used (5) exceeds the Parent container's remaining quantity (4).",
+      )
+      expect(await ctx.db.select().from(containerDerivation)).toHaveLength(0)
     })
   })
 

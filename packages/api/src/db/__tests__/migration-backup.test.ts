@@ -6,13 +6,14 @@ import { tmpdir } from 'os'
 import { CURRENT_SCHEMA_VERSION, evolveOperationalSchema, getRecordedSchemaVersion } from '../schema-evolution'
 import { openOperationalDatabase } from '../open'
 import { MigrationBackupError } from '../migration-backup'
+import { migrateEmptyDatabaseToVersion } from './fixtures/database-at-version'
 
 const PREVIOUS_VERSION = CURRENT_SCHEMA_VERSION - 1
 
 /** A database one version behind current, holding three studies. */
 function createDatabaseOneVersionBehind(path: string): void {
   const sqlite = new Database(path)
-  evolveOperationalSchema(sqlite)
+  migrateEmptyDatabaseToVersion(sqlite, PREVIOUS_VERSION)
   for (const code of ['A', 'B', 'C']) {
     sqlite
       .prepare(
@@ -21,7 +22,6 @@ function createDatabaseOneVersionBehind(path: string): void {
       )
       .run(`Study ${code}`, code)
   }
-  sqlite.prepare('UPDATE schema_version SET version = ?').run(PREVIOUS_VERSION)
   sqlite.close()
 }
 
@@ -128,8 +128,8 @@ describe('backup before startup migrations', () => {
     const previousCwd = process.cwd()
     process.chdir(dir)
     try {
-      const { sqlite } = openOperationalDatabase(':memory:', { backupBeforeMigrating: true })
-      sqlite.prepare('UPDATE schema_version SET version = ?').run(PREVIOUS_VERSION)
+      const sqlite = new Database(':memory:')
+      migrateEmptyDatabaseToVersion(sqlite, PREVIOUS_VERSION)
 
       evolveOperationalSchema(sqlite, { backupBeforeMigrating: true })
 

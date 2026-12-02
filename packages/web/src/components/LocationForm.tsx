@@ -5,6 +5,7 @@ import { Modal } from '../ui'
 import type { Location } from '../lib/api/types';
 import type { StorageType } from '../lib/api/reference-data';
 import { locationParentId } from '../lib/location-tree'
+import { useUser } from '../contexts/UserContext'
 
 interface LocationFormProps {
   location?: Location | null
@@ -21,12 +22,16 @@ export default function LocationForm({ location, parentId, parentLocation, onSav
     ? locationParentId(location) === null
     : parentId == null
   const isChild = !isRoot && !isEdit
+  // Only an Admin marks a root Location as an External Location (#185).
+  const { isAdmin } = useUser()
+  const canSetExternal = isRoot && isAdmin
 
   const [formData, setFormData] = useState({
     name: location?.name || '',
     description: location?.description || '',
     storageTypeId: location?.storageTypeId || '',
     canContainCollections: location?.canContainCollections || false,
+    isExternal: location?.isExternal || false,
     parentId: location ? locationParentId(location) : (isChild ? parentId : null),
   })
   const [storageTypes, setStorageTypes] = useState<StorageType[]>([])
@@ -74,6 +79,7 @@ export default function LocationForm({ location, parentId, parentLocation, onSav
         }
         submitData.storageTypeId = formData.storageTypeId
         submitData.parentId = null
+        if (canSetExternal) submitData.isExternal = formData.isExternal
       } else {
         // Child location - no storageTypeId, inherit from parent
         submitData.parentId = isChild ? parentId : (location ? locationParentId(location) : null)
@@ -249,6 +255,25 @@ export default function LocationForm({ location, parentId, parentLocation, onSav
                 Allow this location to store collections (plates, boxes, bags).
               </p>
             </div>
+
+            {/* External Location: Admins only, on root Locations; children inherit it */}
+            {canSetExternal && (
+              <div>
+                <label className="flex items-center">
+                  <input
+                    type="checkbox"
+                    checked={formData.isExternal}
+                    onChange={(e) => handleChange('isExternal', e.target.checked)}
+                    disabled={loading}
+                    className="form-checkbox mr-2 disabled:bg-app-surface disabled:cursor-not-allowed"
+                  />
+                  <span className="text-sm font-medium text-app-text">External / off-site location</span>
+                </label>
+                <p className="mt-1 text-xs text-app-text-muted">
+                  Storage outside the lab, such as a collaborator site or a shipment destination. Every child location inherits it, and collections stored here are marked off-site.
+                </p>
+              </div>
+            )}
 
             <div className="flex justify-end space-x-3 pt-4">
               <button

@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { runContainerExportPreview } from '../../export/container-export'
 import {
   containerSelectionInputSchema,
+  MCP_CONTAINER_CUSTODY_NOTE,
   formatMcpExportSummary,
   mcpExportSummarySchema,
   resolveMcpContainerSelection,
@@ -74,7 +75,7 @@ export const previewContainersTool = defineMcpTool({
   name: 'preview_containers',
   title: 'Preview Containers',
   description:
-    'Return the first rows of a Container export (5 by default, up to 50) along with the total count and Export summary. Columns come from configurationName, an explicit columns list (including opt-in created_by and updated_by user-name columns), or the user default Export configuration. Older records have no recorded creator; when created_by or updated_by is omitted on a row, report it as "not recorded" and do not guess.',
+    `Return the first rows of a Container export (5 by default, up to 50) along with the total count and Export summary. Columns come from configurationName, an explicit columns list (including opt-in created_by and updated_by user-name columns), or the user default Export configuration. Older records have no recorded creator; when created_by or updated_by is omitted on a row, report it as "not recorded" and do not guess. ${MCP_CONTAINER_CUSTODY_NOTE}`,
   access: 'read',
   inputSchema: previewContainersInputSchema,
   outputSchema: previewContainersOutputSchema,
@@ -116,7 +117,7 @@ export const previewContainersTool = defineMcpTool({
         ? { configurationName: resolvedColumns.configurationName }
         : {}),
       rows,
-      summary: formatMcpExportSummary(result.summary),
+      summary: formatMcpExportSummary(result.summary, resolvedSelection),
     }
 
     return jsonToolResult(payload)

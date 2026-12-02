@@ -1,6 +1,6 @@
 import type { UserAttributionWire } from '@sampledb/contract/wire'
 import type { Database } from '../db/client'
-import type { Location, StorageContainer, Unit } from '../db/schema'
+import type { StorageContainer, Unit } from '../db/schema'
 import type {
   CryovialSubtypeDetails,
   MicronixSubtypeDetails,
@@ -8,14 +8,18 @@ import type {
   StaticWellSubtypeDetails,
   ContainerSubtype,
 } from './container-placement'
-import { loadContainerReadViews, type ContainerReadView } from './container-read-view'
+import {
+  loadContainerReadViews,
+  type ContainerReadView,
+  type ContainerReadViewLocation,
+} from './container-read-view'
 import type { CollectionInfo } from '../types/collections'
 
 export type EnrichedContainerApi = StorageContainer & {
   containerType: ContainerSubtype
   tags: Array<{ id: number; name: string }>
   unit: Unit | undefined
-  location: Location | null
+  location: ContainerReadViewLocation | null
   locationPath: string
   collection: CollectionInfo | null
   micronixTube?: MicronixSubtypeDetails
@@ -24,6 +28,7 @@ export type EnrichedContainerApi = StorageContainer & {
   staticWell?: StaticWellSubtypeDetails
   createdByUser?: UserAttributionWire
   updatedByUser?: UserAttributionWire
+  archivedByUser?: UserAttributionWire
 }
 
 export function toEnrichedContainerApi(view: ContainerReadView): EnrichedContainerApi {
@@ -41,6 +46,7 @@ export function toEnrichedContainerApi(view: ContainerReadView): EnrichedContain
     staticWell: view.staticWell,
     ...(view.createdByUser ? { createdByUser: view.createdByUser } : {}),
     ...(view.updatedByUser ? { updatedByUser: view.updatedByUser } : {}),
+    ...(view.archivedByUser ? { archivedByUser: view.archivedByUser } : {}),
   }
 }
 

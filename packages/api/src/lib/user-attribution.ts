@@ -7,15 +7,18 @@ import { SQL_IN_CHUNK_SIZE } from './sql-helpers'
 export type AuditUserRow = {
   createdBy?: number | null
   updatedBy?: number | null
+  /** Set on an Archived container (ADR 0015). */
+  archivedBy?: number | null
 }
 
-/** Collect non-null createdBy / updatedBy user IDs across one or more rows. */
+/** Collect non-null createdBy / updatedBy / archivedBy user IDs across one or more rows. */
 export function collectAuditUserIds(rows: Iterable<AuditUserRow | null | undefined>): number[] {
   const ids = new Set<number>()
   for (const row of rows) {
     if (!row) continue
     if (row.createdBy != null) ids.add(row.createdBy)
     if (row.updatedBy != null) ids.add(row.updatedBy)
+    if (row.archivedBy != null) ids.add(row.archivedBy)
   }
   return [...ids]
 }

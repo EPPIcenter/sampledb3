@@ -2,6 +2,7 @@ import { z } from 'zod'
 import { runContainerExportCount } from '../../export/container-export'
 import {
   containerSelectionInputSchema,
+  MCP_CONTAINER_CUSTODY_NOTE,
   formatMcpExportSummary,
   mcpExportSummarySchema,
   resolveMcpContainerSelection,
@@ -23,7 +24,7 @@ export const countContainersTool = defineMcpTool({
   name: 'count_containers',
   title: 'Count Containers',
   description:
-    'Count matching Containers and return the Export summary for a Container selection (Study, Subject list, or micronix barcode list), with no rows. Reports Subjects or barcodes not found and Subjects with no matching Containers.',
+    `Count matching Containers and return the Export summary for a Container selection (Study, Subject list, or micronix barcode list), with no rows. Reports Subjects or barcodes not found and Subjects with no matching Containers. ${MCP_CONTAINER_CUSTODY_NOTE}`,
   access: 'read',
   inputSchema: countContainersInputSchema,
   outputSchema: countContainersOutputSchema,
@@ -43,7 +44,7 @@ export const countContainersTool = defineMcpTool({
 
     const payload: z.infer<typeof countContainersOutputSchema> = {
       count: result.count,
-      summary: formatMcpExportSummary(result.summary),
+      summary: formatMcpExportSummary(result.summary, resolvedSelection),
     }
 
     return jsonToolResult(payload)

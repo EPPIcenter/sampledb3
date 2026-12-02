@@ -507,6 +507,102 @@ describe('activity recorder and action registry', () => {
       ).rejects.toThrow()
     })
 
+    it('files container.archived under move and rejects barcode lists and unknown reasons in its summary', async () => {
+      expect(ACTIVITY_ACTION_REGISTRY['container.archived'].category).toBe('move')
+      const valid = {
+        containerType: 'micronix_tube',
+        reason: 'consumed',
+        remainingQuantity: { from: 0.5, to: 0 },
+        sourceCollection: { type: 'micronix_plate', id: 4, name: 'Plate 4' },
+        sourcePosition: 'B03',
+      }
+      await expect(
+        recordActivity(db, { action: 'container.archived', targetType: 'container', targetId: 1, summary: valid }),
+      ).resolves.toMatchObject({ foldedIntoScope: false })
+
+      for (const summary of [
+        { ...valid, barcodes: ['MT-1', 'MT-2'] },
+        { ...valid, reason: 'gone' },
+        { ...valid, containerType: 'unknown' },
+      ]) {
+        await expect(
+          recordActivity(db, { action: 'container.archived', targetType: 'container', targetId: 1, summary }),
+        ).rejects.toThrow()
+      }
+    })
+
+    it('files container.restored under move and rejects barcode lists and invalid summaries', async () => {
+      expect(ACTIVITY_ACTION_REGISTRY['container.restored'].category).toBe('move')
+      const valid = {
+        containerType: 'micronix_tube',
+        targetCollection: { type: 'micronix_plate', id: 4, name: 'Plate 4' },
+        targetPosition: 'B03',
+        remainingQuantity: { from: 0, to: 0.5 },
+      }
+      await expect(
+        recordActivity(db, { action: 'container.restored', targetType: 'container', targetId: 1, summary: valid }),
+      ).resolves.toMatchObject({ foldedIntoScope: false })
+
+      for (const summary of [
+        { ...valid, barcodes: ['MT-1', 'MT-2'] },
+        { ...valid, containerType: 'unknown' },
+        { containerType: 'micronix_tube' }, // missing targetCollection
+      ]) {
+        await expect(
+          recordActivity(db, { action: 'container.restored', targetType: 'container', targetId: 1, summary }),
+        ).rejects.toThrow()
+      }
+    })
+
+    it('accepts a bulk container.archived summary of counts and capped Collections, never identifiers', async () => {
+      const bulk = {
+        archivedCount: 12,
+        selection: 'collection',
+        scope: 'unplaced',
+        containerTypes: ['micronix_tube', 'static_well'],
+        reason: 'discarded',
+        zeroedCount: 3,
+        skippedCount: 1,
+        sourceCollections: [{ type: 'micronix_plate', id: 4, name: 'Plate 4' }],
+        sourceCollectionsTotal: 20,
+        sourceCollectionsTruncated: true,
+      }
+      await expect(
+        recordActivity(db, { action: 'container.archived', targetType: 'micronix_plate', targetId: 4, summary: bulk }),
+      ).resolves.toMatchObject({ foldedIntoScope: false })
+
+      await expect(
+        recordActivity(db, {
+          action: 'container.archived',
+          targetType: null,
+          targetId: null,
+          summary: {
+            archivedCount: 5,
+            selection: 'barcodes',
+            containerTypes: ['micronix_tube', 'cryovial_tube'],
+            reason: 'consumed',
+            zeroedCount: 5,
+            skippedCount: 2,
+            sourceCollections: [{ type: 'micronix_plate', id: 4, name: 'Plate 4' }],
+          },
+        }),
+      ).resolves.toMatchObject({ foldedIntoScope: false })
+
+      for (const summary of [
+        { ...bulk, barcodes: ['MT-1', 'MT-2'] },
+        { archivedCount: 2, selection: 'barcodes', containerTypes: ['micronix_tube'], barcodes: ['MT-1', 'MT-2'] },
+        { ...bulk, containerIds: [1, 2] },
+        { ...bulk, archivedCount: 0 },
+        { ...bulk, selection: 'everything' },
+        // A bulk summary cannot borrow the single-Container fields.
+        { ...bulk, containerType: 'micronix_tube' },
+      ]) {
+        await expect(
+          recordActivity(db, { action: 'container.archived', targetType: 'micronix_plate', targetId: 4, summary }),
+        ).rejects.toThrow()
+      }
+    })
+
     it('registers actions needed by #170, #172, and #173', () => {
       const expectedActions = [
         // #170
@@ -519,6 +615,9 @@ describe('activity recorder and action registry', () => {
         'paper.moved',
         'collection.moved',
         'sheet.moved',
+        // #187, #188 (ADR 0015)
+        'container.archived',
+        'container.restored',
         'location.created',
         'location.updated',
         'location.deleted',

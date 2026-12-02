@@ -106,6 +106,299 @@ function checkForeignKey(
   return null
 }
 
+interface InvariantCheckDefinition {
+  table: string
+  column: string
+  referencedTable: string
+  referencedColumn: string
+  description: string
+  countQuery: string
+  exportQuery: string
+}
+
+const CUSTODY_INVARIANT_CHECKS: readonly InvariantCheckDefinition[] = [
+  // 1. Archived Containers (archived_at IS NOT NULL) that still have a Collection or Grid position
+  {
+    table: 'micronix_tube',
+    column: 'archived_with_placement',
+    referencedTable: 'storage_container',
+    referencedColumn: 'archived_at',
+    description: 'Archived micronix tubes that still have a Collection or Grid position',
+    countQuery: `
+      SELECT COUNT(*) as count, GROUP_CONCAT(t.id) as ids
+      FROM micronix_tube t
+      INNER JOIN storage_container sc ON sc.id = t.id
+      WHERE sc.archived_at IS NOT NULL
+        AND (t.collection_id IS NOT NULL OR t.position IS NOT NULL)
+    `,
+    exportQuery: `
+      SELECT t.*, sc.archived_at
+      FROM micronix_tube t
+      INNER JOIN storage_container sc ON sc.id = t.id
+      WHERE sc.archived_at IS NOT NULL
+        AND (t.collection_id IS NOT NULL OR t.position IS NOT NULL)
+      LIMIT 10000
+    `,
+  },
+  {
+    table: 'cryovial_tube',
+    column: 'archived_with_placement',
+    referencedTable: 'storage_container',
+    referencedColumn: 'archived_at',
+    description: 'Archived cryovial tubes that still have a Collection or Grid position',
+    countQuery: `
+      SELECT COUNT(*) as count, GROUP_CONCAT(t.id) as ids
+      FROM cryovial_tube t
+      INNER JOIN storage_container sc ON sc.id = t.id
+      WHERE sc.archived_at IS NOT NULL
+        AND (t.collection_id IS NOT NULL OR t.position IS NOT NULL)
+    `,
+    exportQuery: `
+      SELECT t.*, sc.archived_at
+      FROM cryovial_tube t
+      INNER JOIN storage_container sc ON sc.id = t.id
+      WHERE sc.archived_at IS NOT NULL
+        AND (t.collection_id IS NOT NULL OR t.position IS NOT NULL)
+      LIMIT 10000
+    `,
+  },
+  {
+    table: 'static_well',
+    column: 'archived_with_placement',
+    referencedTable: 'storage_container',
+    referencedColumn: 'archived_at',
+    description: 'Archived static wells that still have a Collection or Grid position',
+    countQuery: `
+      SELECT COUNT(*) as count, GROUP_CONCAT(t.id) as ids
+      FROM static_well t
+      INNER JOIN storage_container sc ON sc.id = t.id
+      WHERE sc.archived_at IS NOT NULL
+        AND (t.collection_id IS NOT NULL OR t.position IS NOT NULL)
+    `,
+    exportQuery: `
+      SELECT t.*, sc.archived_at
+      FROM static_well t
+      INNER JOIN storage_container sc ON sc.id = t.id
+      WHERE sc.archived_at IS NOT NULL
+        AND (t.collection_id IS NOT NULL OR t.position IS NOT NULL)
+      LIMIT 10000
+    `,
+  },
+  {
+    table: 'paper',
+    column: 'archived_with_placement',
+    referencedTable: 'storage_container',
+    referencedColumn: 'archived_at',
+    description: 'Archived paper containers that still have a Sheet',
+    countQuery: `
+      SELECT COUNT(*) as count, GROUP_CONCAT(t.id) as ids
+      FROM paper t
+      INNER JOIN storage_container sc ON sc.id = t.id
+      WHERE sc.archived_at IS NOT NULL
+        AND t.sheet_id IS NOT NULL
+    `,
+    exportQuery: `
+      SELECT t.*, sc.archived_at
+      FROM paper t
+      INNER JOIN storage_container sc ON sc.id = t.id
+      WHERE sc.archived_at IS NOT NULL
+        AND t.sheet_id IS NOT NULL
+      LIMIT 10000
+    `,
+  },
+  // 2. Non-archived typed Containers (archived_at IS NULL) whose subtype row has no Collection
+  {
+    table: 'micronix_tube',
+    column: 'unarchived_without_collection',
+    referencedTable: 'storage_container',
+    referencedColumn: 'archived_at',
+    description: 'Non-archived micronix tubes whose collection_id is NULL',
+    countQuery: `
+      SELECT COUNT(*) as count, GROUP_CONCAT(t.id) as ids
+      FROM micronix_tube t
+      INNER JOIN storage_container sc ON sc.id = t.id
+      WHERE sc.archived_at IS NULL
+        AND t.collection_id IS NULL
+    `,
+    exportQuery: `
+      SELECT t.*
+      FROM micronix_tube t
+      INNER JOIN storage_container sc ON sc.id = t.id
+      WHERE sc.archived_at IS NULL
+        AND t.collection_id IS NULL
+      LIMIT 10000
+    `,
+  },
+  {
+    table: 'cryovial_tube',
+    column: 'unarchived_without_collection',
+    referencedTable: 'storage_container',
+    referencedColumn: 'archived_at',
+    description: 'Non-archived cryovial tubes whose collection_id is NULL',
+    countQuery: `
+      SELECT COUNT(*) as count, GROUP_CONCAT(t.id) as ids
+      FROM cryovial_tube t
+      INNER JOIN storage_container sc ON sc.id = t.id
+      WHERE sc.archived_at IS NULL
+        AND t.collection_id IS NULL
+    `,
+    exportQuery: `
+      SELECT t.*
+      FROM cryovial_tube t
+      INNER JOIN storage_container sc ON sc.id = t.id
+      WHERE sc.archived_at IS NULL
+        AND t.collection_id IS NULL
+      LIMIT 10000
+    `,
+  },
+  {
+    table: 'static_well',
+    column: 'unarchived_without_collection',
+    referencedTable: 'storage_container',
+    referencedColumn: 'archived_at',
+    description: 'Non-archived static wells whose collection_id is NULL',
+    countQuery: `
+      SELECT COUNT(*) as count, GROUP_CONCAT(t.id) as ids
+      FROM static_well t
+      INNER JOIN storage_container sc ON sc.id = t.id
+      WHERE sc.archived_at IS NULL
+        AND t.collection_id IS NULL
+    `,
+    exportQuery: `
+      SELECT t.*
+      FROM static_well t
+      INNER JOIN storage_container sc ON sc.id = t.id
+      WHERE sc.archived_at IS NULL
+        AND t.collection_id IS NULL
+      LIMIT 10000
+    `,
+  },
+  {
+    table: 'paper',
+    column: 'unarchived_without_collection',
+    referencedTable: 'storage_container',
+    referencedColumn: 'archived_at',
+    description: 'Non-archived paper containers whose sheet_id is NULL',
+    countQuery: `
+      SELECT COUNT(*) as count, GROUP_CONCAT(t.id) as ids
+      FROM paper t
+      INNER JOIN storage_container sc ON sc.id = t.id
+      WHERE sc.archived_at IS NULL
+        AND t.sheet_id IS NULL
+    `,
+    exportQuery: `
+      SELECT t.*
+      FROM paper t
+      INNER JOIN storage_container sc ON sc.id = t.id
+      WHERE sc.archived_at IS NULL
+        AND t.sheet_id IS NULL
+      LIMIT 10000
+    `,
+  },
+  // 3. Non-archived Containers (archived_at IS NULL) carrying stale archive metadata
+  {
+    table: 'storage_container',
+    column: 'stale_archive_metadata',
+    referencedTable: 'storage_container',
+    referencedColumn: 'archived_at',
+    description: 'Non-archived storage containers carrying stale archive metadata or snapshot columns',
+    countQuery: `
+      SELECT COUNT(*) as count, GROUP_CONCAT(id) as ids
+      FROM storage_container
+      WHERE archived_at IS NULL
+        AND (
+          archived_by IS NOT NULL
+          OR archive_reason IS NOT NULL
+          OR archived_from_collection_type IS NOT NULL
+          OR archived_from_collection_id IS NOT NULL
+          OR archived_from_collection_name IS NOT NULL
+          OR archived_from_position IS NOT NULL
+          OR archived_from_location_path IS NOT NULL
+        )
+    `,
+    exportQuery: `
+      SELECT *
+      FROM storage_container
+      WHERE archived_at IS NULL
+        AND (
+          archived_by IS NOT NULL
+          OR archive_reason IS NOT NULL
+          OR archived_from_collection_type IS NOT NULL
+          OR archived_from_collection_id IS NOT NULL
+          OR archived_from_collection_name IS NOT NULL
+          OR archived_from_position IS NOT NULL
+          OR archived_from_location_path IS NOT NULL
+        )
+      LIMIT 10000
+    `,
+  },
+]
+
+const LOCATION_INVARIANT_CHECKS: readonly InvariantCheckDefinition[] = [
+  // Only root Locations (parent_id IS NULL) may carry is_external = 1 (#185)
+  {
+    table: 'location',
+    column: 'non_root_is_external',
+    referencedTable: 'location',
+    referencedColumn: 'parent_id',
+    description: 'Non-root locations with is_external = 1 (only root locations may be External Locations)',
+    countQuery: `
+      SELECT COUNT(*) as count, GROUP_CONCAT(id) as ids
+      FROM location
+      WHERE parent_id IS NOT NULL
+        AND is_external = 1
+    `,
+    exportQuery: `
+      SELECT *
+      FROM location
+      WHERE parent_id IS NOT NULL
+        AND is_external = 1
+      LIMIT 10000
+    `,
+  },
+]
+
+const CUSTOM_EXPORT_QUERIES = new Map(
+  [...CUSTODY_INVARIANT_CHECKS, ...LOCATION_INVARIANT_CHECKS].map((def) => [`${def.table}.${def.column}`, def.exportQuery]),
+)
+
+/**
+ * Check a custom invariant query (such as Container custody invariants, ADR 0015).
+ */
+function checkInvariant(sqlite: any, def: InvariantCheckDefinition): IntegrityIssue | null {
+  try {
+    const result = sqlite.prepare(def.countQuery).get() as { count: number; ids: string | null }
+    const count = result.count || 0
+    if (count > 0) {
+      const orphanedIds = result.ids
+        ? result.ids
+            .split(',')
+            .map((id: string) => parseInt(id.trim(), 10))
+            .filter((id: number) => !isNaN(id))
+            .sort((a: number, b: number) => a - b)
+        : []
+
+      return {
+        table: def.table,
+        column: def.column,
+        referencedTable: def.referencedTable,
+        referencedColumn: def.referencedColumn,
+        orphanedCount: count,
+        orphanedIds: orphanedIds.slice(0, 100),
+        description: def.description,
+      }
+    }
+  } catch (error: any) {
+    // Table or column might not exist (e.g. pre-v18 backup), skip silently
+    if (error.message?.includes('no such table') || error.message?.includes('no such column')) {
+      return null
+    }
+    console.error(`Error checking ${def.table}.${def.column}: ${error.message}`)
+  }
+
+  return null
+}
+
 /**
  * Get all orphaned IDs for a relationship (for CSV export)
  */
@@ -187,6 +480,7 @@ export function checkDatabaseIntegrity(sqlite: any): IntegrityReport {
     checkForeignKey(sqlite, 'storage_container', 'unit_id', 'unit', 'id', 'Storage containers with non-existent unit_id'),
     checkForeignKey(sqlite, 'storage_container', 'created_by', 'users', 'id', 'Storage containers with non-existent created_by user'),
     checkForeignKey(sqlite, 'storage_container', 'updated_by', 'users', 'id', 'Storage containers with non-existent updated_by user'),
+    checkForeignKey(sqlite, 'storage_container', 'archived_by', 'users', 'id', 'Storage containers with non-existent archived_by user'),
   ]
   issues.push(...containerIssues.filter((issue): issue is IntegrityIssue => issue !== null))
 
@@ -277,6 +571,16 @@ export function checkDatabaseIntegrity(sqlite: any): IntegrityReport {
   ]
   issues.push(...otherIssues.filter((issue): issue is IntegrityIssue => issue !== null))
 
+  // Container custody invariant checks (ADR 0015)
+  console.log('Checking container custody invariants...')
+  const custodyIssues = CUSTODY_INVARIANT_CHECKS.map((def) => checkInvariant(sqlite, def))
+  issues.push(...custodyIssues.filter((issue): issue is IntegrityIssue => issue !== null))
+
+  // External Location root-only invariant checks (#185)
+  console.log('Checking External Location invariants...')
+  const externalLocationIssues = LOCATION_INVARIANT_CHECKS.map((def) => checkInvariant(sqlite, def))
+  issues.push(...externalLocationIssues.filter((issue): issue is IntegrityIssue => issue !== null))
+
   // Calculate summary
   const totalOrphanedRecords = issues.reduce((sum, issue) => sum + issue.orphanedCount, 0)
   const summary: { [table: string]: { issues: number; orphanedRecords: number } } = {}
@@ -312,13 +616,16 @@ function exportToCSV(report: IntegrityReport, sqlite: any) {
   }
 
   for (const issue of report.issues) {
-    const orphanedRecords = getOrphanedIds(
-      sqlite,
-      issue.table,
-      issue.column,
-      issue.referencedTable,
-      issue.referencedColumn
-    )
+    const customExportQuery = CUSTOM_EXPORT_QUERIES.get(`${issue.table}.${issue.column}`)
+    const orphanedRecords = customExportQuery
+      ? (sqlite.prepare(customExportQuery).all() as Array<Record<string, any>>)
+      : getOrphanedIds(
+          sqlite,
+          issue.table,
+          issue.column,
+          issue.referencedTable,
+          issue.referencedColumn
+        )
 
     if (orphanedRecords.length > 0) {
       // Create CSV content

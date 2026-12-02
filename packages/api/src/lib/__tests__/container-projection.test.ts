@@ -40,6 +40,27 @@ describe('projectContainerCollection', () => {
   })
 })
 
+describe('archived placement', () => {
+  const archived: ContainerPlacement = {
+    containerType: 'cryovial_tube',
+    collection: null,
+    location: null,
+    parentCollection: null,
+  }
+
+  it('projects no Collection for an Archived container', () => {
+    expect(projectContainerCollection(archived)).toBeNull()
+  })
+
+  it('projects no export placement fields for an Archived container', () => {
+    expect(projectContainerPlacementFields(archived)).toEqual({
+      collection: null,
+      position: undefined,
+      collectionName: undefined,
+    })
+  })
+})
+
 describe('projectContainerIdentity', () => {
   it('projects tube barcode from micronix subtype', () => {
     expect(

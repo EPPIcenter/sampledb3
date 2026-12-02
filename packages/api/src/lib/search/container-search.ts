@@ -1,11 +1,9 @@
 import type { Database } from '../../db/client'
 import { micronixTube, cryovialTube, micronixPlate, cryovialBox } from '../../db/schema'
 import { eq, sql } from 'drizzle-orm'
-import {
-  resolveContainerPlacements,
-  type ContainerPlacement,
-  type KnownContainerPlacement,
-} from '../container-placement'
+import type { ContainerPlacement, KnownContainerPlacement } from '../container-placement'
+import { loadContainerReadViewsByIds, type ContainerReadView } from '../container-read-view'
+import { lastPlacementOf } from '../container-wire-mapper'
 import type { SearchResult } from './types'
 import { likeContains } from '../sql-like'
 
@@ -16,7 +14,8 @@ type ContainerSearchRow = {
   position?: string | null
   collectionLabel: 'Plate' | 'Box'
   collectionName?: string | null
-  collectionId: number
+  /** Null for an Archived container (ADR 0015). */
+  collectionId: number | null
   data: unknown
   idLookup?: boolean
 }
@@ -24,13 +23,40 @@ type ContainerSearchRow = {
 function isKnownPlacement(
   placement: ContainerPlacement | undefined,
 ): placement is KnownContainerPlacement {
-  return placement !== undefined && placement.containerType !== 'unknown'
+  // An unknown-type Container and an Archived container have no Collection.
+  return placement?.collection != null
 }
 
-function buildContainerSearchSubtitle(
-  row: ContainerSearchRow,
-  placement: ContainerPlacement | undefined,
-): string {
+/** The Collection a row names when its placement is not known: its id, or `none` when it has no Collection. */
+function fallbackCollectionName(row: ContainerSearchRow): string {
+  return row.collectionId != null ? String(row.collectionId) : 'none'
+}
+
+function isArchived(view: ContainerReadView | undefined): boolean {
+  return view?.container.archivedAt != null
+}
+
+function buildArchivedSearchSubtitle(row: ContainerSearchRow, view: ContainerReadView): string {
+  const parts = ['Archived']
+  if (row.idLookup && row.barcode) {
+    parts.push(`Barcode: ${row.barcode}`)
+  }
+  const lastPlacement = lastPlacementOf(view.container)
+  if (lastPlacement?.collectionName) {
+    const lastCollection = lastPlacement.position
+      ? `Last in ${lastPlacement.collectionName} (${lastPlacement.position})`
+      : `Last in ${lastPlacement.collectionName}`
+    parts.push(lastCollection)
+  }
+  return parts.join(' • ')
+}
+
+function buildContainerSearchSubtitle(row: ContainerSearchRow, view: ContainerReadView | undefined): string {
+  if (view && isArchived(view)) {
+    return buildArchivedSearchSubtitle(row, view)
+  }
+
+  const placement = view?.placement
   const known = isKnownPlacement(placement) ? placement : undefined
 
   if (row.idLookup) {
@@ -45,10 +71,10 @@ function buildContainerSearchSubtitle(
       return known.locationPath ? `${base} • ${known.locationPath}` : base
     }
 
-    return `${row.collectionLabel}: ${row.collectionId}`
+    return `${row.collectionLabel}: ${fallbackCollectionName(row)}`
   }
 
-  const collectionName = known?.collection.name ?? row.collectionName ?? String(row.collectionId)
+  const collectionName = known?.collection.name ?? row.collectionName ?? fallbackCollectionName(row)
   const position = known?.collection.position ?? row.position ?? 'N/A'
   let subtitle = `${row.collectionLabel}: ${collectionName}, Position: ${position}`
 
@@ -59,17 +85,19 @@ function buildContainerSearchSubtitle(
   return subtitle
 }
 
-function toSearchResult(row: ContainerSearchRow, placement: ContainerPlacement | undefined): SearchResult {
+function toSearchResult(row: ContainerSearchRow, view: ContainerReadView | undefined): SearchResult {
+  const placement = view?.placement
   const known = isKnownPlacement(placement) ? placement : undefined
 
   return {
     type: 'container',
     id: row.id,
     title: row.title,
-    subtitle: buildContainerSearchSubtitle(row, placement),
+    subtitle: buildContainerSearchSubtitle(row, view),
     url: `/containers/${row.id}`,
     locationId: known?.location?.id ?? null,
     locationPath: known?.locationPath ?? known?.location?.path,
+    ...(isArchived(view) ? { archived: true } : {}),
     data: row.data,
   }
 }
@@ -177,10 +205,11 @@ export async function searchContainers(database: Database, query: string): Promi
     return []
   }
 
-  const placementMap = await resolveContainerPlacements(
+  // ADR 0009: placement and archive state come from the Container read view.
+  const views = await loadContainerReadViewsByIds(
     database,
     rows.map((row) => row.id),
   )
 
-  return rows.map((row) => toSearchResult(row, placementMap.get(row.id)))
+  return rows.map((row) => toSearchResult(row, views.get(row.id)))
 }

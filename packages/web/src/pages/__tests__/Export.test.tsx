@@ -1,6 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { fireEvent } from '@testing-library/react'
+import { fireEvent, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { render, screen, waitFor } from '../../__tests__/helpers/render'
+import { exportApi } from '../../lib/api/export'
 import Export from '../Export'
 import { settingsApi } from '../../lib/api/settings'
 import { mockSettingsApiGetValue } from '../../__tests__/helpers/settings-mocks'
@@ -10,7 +12,13 @@ vi.mock('../../lib/api/export', async () => {
   const { createMockedDomainModule } = await import('../../__tests__/helpers/mock-api')
   const { exportPageMock } = await import('../../__tests__/helpers/mock-api-templates')
   const { exportApi } = exportPageMock()
-  return createMockedDomainModule('export', { exportApi })
+  return createMockedDomainModule('export', {
+    exportApi: {
+      ...(exportApi as Record<string, unknown>),
+      validateStudyCodes: vi.fn(),
+      containersCountByNamesMultiStudy: vi.fn(),
+    },
+  })
 })
 
 vi.mock('../../lib/api/settings', async () => {
@@ -85,5 +93,54 @@ describe('Export', () => {
     expect(checkbox).toBeChecked()
     fireEvent.click(checkbox)
     expect(checkbox).not.toBeChecked()
+  })
+
+  it('defaults Custody to On-site and sends the chosen custody with the Multi-Study count (ADR 0015)', async () => {
+    const user = userEvent.setup()
+    vi.mocked(exportApi.validateStudyCodes).mockResolvedValue({
+      valid: [{ code: 'ST1', id: 1, title: 'Study 1' }],
+      invalid: [],
+      total_unique: 1,
+      valid_count: 1,
+      invalid_count: 0,
+    })
+    vi.mocked(exportApi.containersCountByNamesMultiStudy).mockResolvedValue({
+      count: 2,
+      summary: { total_containers: 2, studies: [], invalid_study_codes: [] },
+    })
+    await render(<Export />)
+
+    const custodyGroup = await screen.findByRole('group', { name: 'Custody status' })
+    const toggle = (name: string) => within(custodyGroup).getByRole('button', { name })
+    expect(toggle('On-site')).toHaveAttribute('aria-pressed', 'true')
+    expect(toggle('Off-site')).toHaveAttribute('aria-pressed', 'false')
+    expect(toggle('Archived')).toHaveAttribute('aria-pressed', 'false')
+
+    const fileInput = document.querySelector('input[type="file"][accept=".csv"]') as HTMLInputElement
+    await user.upload(fileInput, new File(['study_short_code,subject_name\nST1,Alice'], 'entries.csv', { type: 'text/csv' }))
+    await waitFor(() => expect(exportApi.containersCountByNamesMultiStudy).toHaveBeenCalled(), { timeout: 2000 })
+    expect(vi.mocked(exportApi.containersCountByNamesMultiStudy).mock.lastCall?.[0].custody).toBeUndefined()
+
+    await user.click(toggle('Off-site'))
+    await waitFor(() => {
+      expect(vi.mocked(exportApi.containersCountByNamesMultiStudy).mock.lastCall?.[0]).toMatchObject({
+        custody: ['on_site', 'off_site'],
+      })
+    }, { timeout: 2000 })
+
+    await user.click(toggle('Archived'))
+    await user.click(toggle('On-site'))
+    await waitFor(() => {
+      expect(vi.mocked(exportApi.containersCountByNamesMultiStudy).mock.lastCall?.[0]).toMatchObject({
+        custody: ['off_site', 'archived'],
+      })
+    }, { timeout: 2000 })
+
+    await user.click(toggle('Off-site'))
+    await user.click(toggle('On-site'))
+    await user.click(toggle('Archived'))
+    await waitFor(() => {
+      expect(vi.mocked(exportApi.containersCountByNamesMultiStudy).mock.lastCall?.[0].custody).toBeUndefined()
+    }, { timeout: 2000 })
   })
 })

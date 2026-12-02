@@ -232,6 +232,7 @@ export default function SearchModal({ isOpen, onClose, initialQuery }: SearchMod
                               <div className="flex-1 min-w-0">
                                 <div className="flex items-center gap-2 flex-wrap">
                                   <Pill tone={getEntityTypeTone(result.type)}>{result.type}</Pill>
+                                  {result.archived && <Pill tone="warning">Archived</Pill>}
                                   <p className="palette-item__title truncate">{result.title}</p>
                                 </div>
                                 <p className="palette-item__subtitle truncate">{result.subtitle}</p>

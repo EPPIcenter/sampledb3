@@ -18,7 +18,7 @@ On the dashboard, type in the search field under **Lab Overview** and click **Se
 
 From any page, press **Ctrl+K** / **Cmd+K**, or click the search button in the floating cluster. The search modal placeholder is "Search by barcode, ID, study code, subject name, location...". Location text can appear on collection and container results. Search does not return location records of their own.
 
-A default search looks for specimens, containers, studies, subjects, collections (plates, boxes, bags), and control batches.
+A default search looks for specimens, containers (including archived containers, shown with an **Archived** badge and their last known placement), studies, subjects, collections (plates, boxes, bags), and control batches.
 
 Click a result to open it. Escape closes the modal.
 
@@ -28,7 +28,7 @@ Press **Ctrl+Shift+K** / **Cmd+Shift+K**, or click the command button in the flo
 
 Type to filter commands. Use the arrow keys, then Enter to run one. Escape closes the palette.
 
-Command labels include **Go to Dashboard**, **Go to Studies**, **Create New Study**, **Create New Specimen**, **Open Barcode Export**, **Go to Application Settings**, and **Open Documentation**. Write access hides some create and import commands.
+Command labels include **Go to Dashboard**, **Go to Studies**, **Create New Study**, **Create New Specimen**, **Open Barcode Export**, **Archive Containers**, **Go to Application Settings**, and **Open Documentation**. Viewer accounts do not see create, import, move, or archive commands.
 
 ## Other shortcuts
 

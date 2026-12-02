@@ -14,6 +14,7 @@ export type EnrichedStorageContainer = {
   lastUpdated: string
   createdByUser?: UserAttributionWire
   updatedByUser?: UserAttributionWire
+  archivedAt?: string
   specimen: SpecimenSummaryWire | null
   specimenTypeName: string | null
   source: ContainerSource

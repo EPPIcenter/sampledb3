@@ -1,4 +1,10 @@
-import type { ContainerExportData, CSVExportOptions, ExportFilters, SubjectDateFilter } from '@sampledb/contract'
+import type {
+  ContainerExportData,
+  CSVExportOptions,
+  CustodyStatus,
+  ExportFilters,
+  SubjectDateFilter,
+} from '@sampledb/contract'
 import { api } from './client'
 import {
   downloadExportFile,
@@ -61,6 +67,10 @@ export const exportApi = {
     if (params.subject_ids && params.subject_ids.length > 0) {
       queryParams.subject_ids = params.subject_ids
     }
+    // Omitted custody exports on-site Containers only (ADR 0015).
+    if (params.custody && params.custody.length > 0) {
+      queryParams.custody = params.custody
+    }
     // Add CSV options if provided
     if (csvOptions) {
       Object.assign(queryParams, csvOptionsToQueryParams(csvOptions))
@@ -95,6 +105,10 @@ export const exportApi = {
     if (params.subject_ids && params.subject_ids.length > 0) {
       queryParams.subject_ids = params.subject_ids
     }
+    // Omitted custody exports on-site Containers only (ADR 0015).
+    if (params.custody && params.custody.length > 0) {
+      queryParams.custody = params.custody
+    }
     return api.get<{ count: number }>('/export/containers', {
       params: queryParams,
       paramsSerializer: {
@@ -117,6 +131,8 @@ export const exportApi = {
     specimen_type_ids?: number[]
     container_types?: string[]
     tag_ids?: number[]
+    /** Omitted exports on-site Containers only (ADR 0015). */
+    custody?: CustodyStatus[]
     date_from?: string
     date_to?: string
     created_from?: string
@@ -146,6 +162,8 @@ export const exportApi = {
     specimen_type_ids?: number[]
     container_types?: string[]
     tag_ids?: number[]
+    /** Omitted exports on-site Containers only (ADR 0015). */
+    custody?: CustodyStatus[]
     date_from?: string
     date_to?: string
     created_from?: string
@@ -185,6 +203,8 @@ export const exportApi = {
     specimen_type_ids?: number[]
     container_types?: string[]
     tag_ids?: number[]
+    /** Omitted exports on-site Containers only (ADR 0015). */
+    custody?: CustodyStatus[]
     date_from?: string
     date_to?: string
     created_from?: string
@@ -225,6 +245,8 @@ export const exportApi = {
     specimen_type_ids?: number[]
     container_types?: string[]
     tag_ids?: number[]
+    /** Omitted exports on-site Containers only (ADR 0015). */
+    custody?: CustodyStatus[]
     date_from?: string
     date_to?: string
     created_from?: string
@@ -259,6 +281,8 @@ export const exportApi = {
     return api.post<{
       summary: {
         total_containers: number
+        /** Matched Containers that are Archived; a barcode export always includes them. */
+        archived_count: number
         barcodes_found: string[]
         barcodes_not_found: string[]
       }

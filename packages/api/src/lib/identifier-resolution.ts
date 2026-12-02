@@ -9,6 +9,7 @@ import {
   cryovialBox,
   paper,
   sheet,
+  storageContainer,
 } from '../db/schema'
 import { eq, and, inArray, sql } from 'drizzle-orm'
 import type { SQLiteColumn } from 'drizzle-orm/sqlite-core'
@@ -70,10 +71,13 @@ export interface BarcodeMatch {
   containerType: 'micronix_tube' | 'cryovial_tube' | 'paper'
   /** The stored barcode (or sublabel), which may differ in case or whitespace under `ignoreCase`. */
   barcode: string
-  currentCollectionId: number
+  /** Null for an Archived container, which has no Collection (ADR 0015). */
+  currentCollectionId: number | null
   currentCollectionName: string | null
   currentCollectionType: 'micronix_plate' | 'cryovial_box' | 'sheet'
   currentPosition: string | null
+  /** The Container is archived: it keeps its barcode but has no Collection (ADR 0015). */
+  archived: boolean
 }
 
 export interface FindContainersByBarcodeOptions {
@@ -104,9 +108,11 @@ export async function findContainersByBarcode(
       currentCollectionId: micronixTube.collectionId,
       currentCollectionName: micronixPlate.name,
       currentPosition: micronixTube.position,
+      archivedAt: storageContainer.archivedAt,
     })
     .from(micronixTube)
     .leftJoin(micronixPlate, eq(micronixPlate.id, micronixTube.collectionId))
+    .leftJoin(storageContainer, eq(storageContainer.id, micronixTube.id))
     .where(matches(micronixTube.barcode))
   const cryovial = await database
     .select({
@@ -115,9 +121,11 @@ export async function findContainersByBarcode(
       currentCollectionId: cryovialTube.collectionId,
       currentCollectionName: cryovialBox.name,
       currentPosition: cryovialTube.position,
+      archivedAt: storageContainer.archivedAt,
     })
     .from(cryovialTube)
     .leftJoin(cryovialBox, eq(cryovialBox.id, cryovialTube.collectionId))
+    .leftJoin(storageContainer, eq(storageContainer.id, cryovialTube.id))
     .where(matches(cryovialTube.barcode))
   const papers = options.tubesOnly
     ? []
@@ -127,21 +135,30 @@ export async function findContainersByBarcode(
           barcode: paper.sublabel,
           currentCollectionId: paper.sheetId,
           currentCollectionName: sheet.name,
+          archivedAt: storageContainer.archivedAt,
         })
         .from(paper)
         .leftJoin(sheet, eq(sheet.id, paper.sheetId))
+        .leftJoin(storageContainer, eq(storageContainer.id, paper.id))
         .where(matches(paper.sublabel))
 
   const all: BarcodeMatch[] = [
-    ...micronix.map((row) => ({ ...row, containerType: 'micronix_tube' as const, currentCollectionType: 'micronix_plate' as const })),
-    ...cryovial.map((row) => ({
+    ...micronix.map(({ archivedAt, ...row }) => ({
       ...row,
+      archived: archivedAt != null,
+      containerType: 'micronix_tube' as const,
+      currentCollectionType: 'micronix_plate' as const,
+    })),
+    ...cryovial.map(({ archivedAt, ...row }) => ({
+      ...row,
+      archived: archivedAt != null,
       barcode: row.barcode ?? '',
       containerType: 'cryovial_tube' as const,
       currentCollectionType: 'cryovial_box' as const,
     })),
-    ...papers.map((row) => ({
+    ...papers.map(({ archivedAt, ...row }) => ({
       ...row,
+      archived: archivedAt != null,
       barcode: row.barcode ?? '',
       currentPosition: null,
       containerType: 'paper' as const,
@@ -156,7 +173,19 @@ const LISTED_CANDIDATES = 10
 
 function describeBarcodeMatch(match: BarcodeMatch): string {
   const place = [match.currentCollectionName, match.currentPosition].filter(Boolean).join(' ')
-  return `container ${match.containerId} (${match.containerType}${place ? ` in ${place}` : ''})`
+  const where = match.archived ? ', archived' : place ? ` in ${place}` : ''
+  return `container ${match.containerId} (${match.containerType}${where})`
+}
+
+/**
+ * "archived Container 12" (or "archived Containers 12, 15") for the Archived containers among
+ * `matches`, or null when none is archived. Collision messages name them, because an Archived
+ * container keeps its barcode but appears in no Collection, so staff can't find it by looking.
+ */
+export function describeArchivedHolders(matches: BarcodeMatch[]): string | null {
+  const ids = matches.filter((match) => match.archived).map((match) => match.containerId)
+  if (ids.length === 0) return null
+  return `archived Container${ids.length > 1 ? 's' : ''} ${ids.join(', ')}`
 }
 
 /**

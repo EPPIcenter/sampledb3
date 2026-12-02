@@ -182,7 +182,7 @@ export interface ScanMoveVariant {
 export interface ScanMoveResolveResponseEntry {
   identifier: unknown
   container: ScanMoveContainerInfo | null
-  /** Set when the identifier matched more than one Container (an ambiguous barcode). */
+  /** Set when the identifier can't be moved: it matched more than one Container, or an Archived container. */
   error?: string
 }
 

@@ -1,10 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
 import { useParams, Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { Pill } from '@eppicenter/ui/react'
+import type { ContainerLastPlacementWire } from '@sampledb/contract/wire'
 import EntityBreadcrumbs from '../components/EntityBreadcrumbs'
 import AddContainerForSpecimenModal from '../components/AddContainerForSpecimenModal'
 import RecordAuthorship from '../components/RecordAuthorship'
 import RecordHistoryPanel from '../components/RecordHistoryPanel'
 import { getSpecimenTypeIcon, getContainerTypeIcon, getContainerTypeName } from '../lib/icons'
+import { describeLastPlacement, getContainerStatusLabel } from '../lib/container-custody'
 import { useModifierHotkey, useHotkey } from '../hooks/useHotkey'
 import { useUser } from '../contexts/UserContext'
 import {
@@ -26,15 +29,36 @@ import { formatDate } from '../lib/date-utils'
 interface Container {
   id: number
   specimenId: number
-  totalQuantity: number
-  remainingQuantity: number
-  comment?: string
+  totalQuantity?: number | null
+  remainingQuantity?: number | null
+  comment?: string | null
   containerType?: string
-  unit?: { id: number; symbol: string; name: string }
-  location?: { path?: string; name?: string }
-  locationPath?: string
+  archivedAt?: string | null
+  lastPlacement?: ContainerLastPlacementWire
+  unit?: { id: number; symbol: string; name: string } | null
+  location?: { path?: string | null; name?: string } | null
+  locationPath?: string | null
+  collection?: {
+    type: string
+    id: number
+    name: string
+    position?: string | null
+  } | null
   micronixTube?: { plateName?: string; plateId?: number; position?: string }
   cryovialTube?: { boxName?: string; boxId?: number; position?: string }
+}
+
+function collectionTypeLabel(type: string): string {
+  switch (type) {
+    case 'micronix_plate':
+      return 'Plate'
+    case 'cryovial_box':
+      return 'Box'
+    case 'sheet':
+      return 'Sheet'
+    default:
+      return 'Collection'
+  }
 }
 
 export default function SpecimenDetail() {
@@ -329,7 +353,10 @@ export default function SpecimenDetail() {
             )}
             {containersStatus === 'ready' && containers.length > 0 && (
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                {containers.map((container) => (
+                {containers.map((container) => {
+                  const statusLabel = getContainerStatusLabel(container)
+                  const isArchived = statusLabel === 'Archived'
+                  return (
                   <Link
                     key={container.id}
                     to={`/containers/${container.id}`}
@@ -366,79 +393,103 @@ export default function SpecimenDetail() {
                     </div>
 
                     <div className="flex flex-wrap items-center gap-1.5 mb-2">
-                      <span
-                        className={`px-1.5 py-0.5 text-xs font-medium rounded ${container.remainingQuantity > 0 ? 'bg-app-trend-up/10 text-app-success-text' : 'bg-app-trend-down/10 text-app-danger-text'}`}
-                      >
-                        {container.remainingQuantity > 0 ? 'In Use' : 'Exhausted'}
-                      </span>
+                      {isArchived ? (
+                        <Pill tone="warning">Archived</Pill>
+                      ) : (
+                        <span
+                          className={`px-1.5 py-0.5 text-xs font-medium rounded ${statusLabel === 'In Use' ? 'bg-app-trend-up/10 text-app-success-text' : 'bg-app-trend-down/10 text-app-danger-text'}`}
+                        >
+                          {statusLabel}
+                        </span>
+                      )}
                     </div>
 
-                    {container.locationPath && (
-                      <div className="flex items-center text-xs text-[rgb(var(--app-text-muted))] mb-1.5">
-                        <svg
-                          className="w-3.5 h-3.5 mr-1 flex-shrink-0"
-                          fill="none"
-                          stroke="currentColor"
-                          viewBox="0 0 24 24"
-                        >
-                          <path
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                            strokeWidth={2}
-                            d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z"
-                          />
-                          <path
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                            strokeWidth={2}
-                            d="M15 11a3 3 0 11-6 0 3 3 0 016 0z"
-                          />
-                        </svg>
-                        <span className="font-mono truncate">{container.locationPath}</span>
+                    {isArchived ? (
+                      <div className="text-xs text-[rgb(var(--app-text-muted))] space-y-1 mb-1.5">
+                        <span className="block">Not in storage</span>
+                        {container.lastPlacement && (
+                          <span className="truncate block">
+                            Last placement: {describeLastPlacement(container.lastPlacement)}
+                          </span>
+                        )}
                       </div>
-                    )}
-                    {container.location && !container.locationPath && (
-                      <div className="flex items-center text-xs text-[rgb(var(--app-text-muted))] mb-1.5">
-                        <svg
-                          className="w-3.5 h-3.5 mr-1 flex-shrink-0"
-                          fill="none"
-                          stroke="currentColor"
-                          viewBox="0 0 24 24"
-                        >
-                          <path
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                            strokeWidth={2}
-                            d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z"
-                          />
-                          <path
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                            strokeWidth={2}
-                            d="M15 11a3 3 0 11-6 0 3 3 0 016 0z"
-                          />
-                        </svg>
-                        <span className="font-mono truncate">
-                          {container.location.path || container.location.name}
-                        </span>
-                      </div>
-                    )}
+                    ) : (
+                      <>
+                        {container.locationPath && (
+                          <div className="flex items-center text-xs text-[rgb(var(--app-text-muted))] mb-1.5">
+                            <svg
+                              className="w-3.5 h-3.5 mr-1 flex-shrink-0"
+                              fill="none"
+                              stroke="currentColor"
+                              viewBox="0 0 24 24"
+                            >
+                              <path
+                                strokeLinecap="round"
+                                strokeLinejoin="round"
+                                strokeWidth={2}
+                                d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z"
+                              />
+                              <path
+                                strokeLinecap="round"
+                                strokeLinejoin="round"
+                                strokeWidth={2}
+                                d="M15 11a3 3 0 11-6 0 3 3 0 016 0z"
+                              />
+                            </svg>
+                            <span className="font-mono truncate">{container.locationPath}</span>
+                          </div>
+                        )}
+                        {container.location && !container.locationPath && (
+                          <div className="flex items-center text-xs text-[rgb(var(--app-text-muted))] mb-1.5">
+                            <svg
+                              className="w-3.5 h-3.5 mr-1 flex-shrink-0"
+                              fill="none"
+                              stroke="currentColor"
+                              viewBox="0 0 24 24"
+                            >
+                              <path
+                                strokeLinecap="round"
+                                strokeLinejoin="round"
+                                strokeWidth={2}
+                                d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z"
+                              />
+                              <path
+                                strokeLinecap="round"
+                                strokeLinejoin="round"
+                                strokeWidth={2}
+                                d="M15 11a3 3 0 11-6 0 3 3 0 016 0z"
+                              />
+                            </svg>
+                            <span className="font-mono truncate">
+                              {container.location.path || container.location.name}
+                            </span>
+                          </div>
+                        )}
 
-                    {(container.micronixTube || container.cryovialTube) && (
-                      <div className="text-xs text-[rgb(var(--app-text-muted))] mt-1.5">
-                        {container.micronixTube && (
-                          <span className="truncate block">
-                            Plate: {container.micronixTube.plateName || `#${container.micronixTube.plateId}`}
-                            {container.micronixTube.position && ` (${container.micronixTube.position})`}
-                          </span>
+                        {container.collection ? (
+                          <div className="text-xs text-[rgb(var(--app-text-muted))] mt-1.5">
+                            <span className="truncate block">
+                              {collectionTypeLabel(container.collection.type)}: {container.collection.name}
+                              {container.collection.position && ` (${container.collection.position})`}
+                            </span>
+                          </div>
+                        ) : (container.micronixTube || container.cryovialTube) && (
+                          <div className="text-xs text-[rgb(var(--app-text-muted))] mt-1.5">
+                            {container.micronixTube && (
+                              <span className="truncate block">
+                                Plate: {container.micronixTube.plateName || `#${container.micronixTube.plateId}`}
+                                {container.micronixTube.position && ` (${container.micronixTube.position})`}
+                              </span>
+                            )}
+                            {container.cryovialTube && (
+                              <span className="truncate block">
+                                Box: {container.cryovialTube.boxName || `#${container.cryovialTube.boxId}`}
+                                {container.cryovialTube.position && ` (${container.cryovialTube.position})`}
+                              </span>
+                            )}
+                          </div>
                         )}
-                        {container.cryovialTube && (
-                          <span className="truncate block">
-                            Box: {container.cryovialTube.boxName || `#${container.cryovialTube.boxId}`}
-                            {container.cryovialTube.position && ` (${container.cryovialTube.position})`}
-                          </span>
-                        )}
-                      </div>
+                      </>
                     )}
                     {container.comment && (
                       <div className="mt-2 pt-2 border-t border-[rgb(var(--app-border))]">
@@ -451,7 +502,8 @@ export default function SpecimenDetail() {
                       </div>
                     )}
                   </Link>
-                ))}
+                  )
+                })}
               </div>
             )}
           </div>

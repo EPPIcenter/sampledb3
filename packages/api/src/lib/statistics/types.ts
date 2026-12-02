@@ -1,3 +1,5 @@
+import type { CustodyStatus } from '../container-selection'
+
 export type StatisticsFilters = {
   study?: string
   source_type?: string
@@ -5,6 +7,7 @@ export type StatisticsFilters = {
   container_type?: string
   tag_ids?: number[]
   location_id?: number
+  custody?: CustodyStatus[]
   collection_date_from?: string
   collection_date_to?: string
   created_from?: string

@@ -258,6 +258,24 @@ describe('MCP create_location tool', () => {
       expect(allLocations).toHaveLength(3)
     })
 
+    it('never marks a new root external, even when the request asks for it (#185: admin only)', async () => {
+      ctx = await setupMcpTest({
+        user: { email: 'admin@lab.org', name: 'Admin', role: 'admin' },
+        seed: async ({ db }) => {
+          await createTestStorageType(db, { name: 'Room' })
+        },
+      })
+
+      const res = await ctx.client.callTool({
+        name: 'create_location',
+        arguments: { path: 'Collaborator Lab', storageType: 'Room', isExternal: true },
+      })
+
+      expect(res.isError).not.toBe(true)
+      const [root] = await ctx.db.select().from(location).where(eq(location.name, 'Collaborator Lab'))
+      expect(root).toMatchObject({ parentId: null, isExternal: false })
+    })
+
     it('defaults canContainCollections to false when omitted', async () => {
       ctx = await setupMcpTest({
         seed: async ({ db }) => {

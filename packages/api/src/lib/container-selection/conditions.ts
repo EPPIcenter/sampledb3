@@ -1,4 +1,4 @@
-import { count, gte, inArray, isNotNull, sql, type SQL } from 'drizzle-orm'
+import { count, gte, inArray, isNotNull, isNull, not, or, sql, type SQL } from 'drizzle-orm'
 import type { SQLiteColumn } from 'drizzle-orm/sqlite-core'
 import {
   bag,
@@ -17,7 +17,7 @@ import {
 } from '../../db/schema'
 import type { ContainerSubtype } from '../container-placement'
 import { dateToUpperBound, isCalendarDate } from '../sql-helpers'
-import type { ContainerSelectionFilters, DateRange, SpecimenSourceType } from './types'
+import type { ContainerSelectionFilters, CustodyStatus, DateRange, SpecimenSourceType } from './types'
 
 /**
  * A Container's type, from the subtype table holding it, in the precedence
@@ -94,10 +94,30 @@ export function containerFilterConditions(filters: ContainerSelectionFilters): S
  * condition on `storage_container`, so a caller can page and count in SQL.
  */
 export function containerAtLocation(locationId: number): SQL {
+  return sql`${storageContainer.id} IN (${containerIdsUnderLocations(
+    sql`SELECT ${location.id} FROM ${location} WHERE ${location.id} = ${locationId}`,
+  )})`
+}
+
+/**
+ * Containers whose Collection sits under an External Location (#185): a root Location with
+ * `is_external` set, or any Location under one. Only a root Location holds the flag, so a
+ * child Location flagged directly does not count.
+ */
+export function containerOffSite(): SQL {
+  return sql`${storageContainer.id} IN (${containerIdsUnderLocations(
+    sql`SELECT ${location.id} FROM ${location} WHERE ${location.parentId} IS NULL AND ${location.isExternal} = 1`,
+  )})`
+}
+
+/**
+ * The ids of Containers stored in the given Locations or any Location under them, for use in
+ * an `IN (...)` subquery. `roots` selects the starting Location ids.
+ */
+function containerIdsUnderLocations(roots: SQL): SQL {
   const here = sql`SELECT id FROM selected_location`
-  return sql`${storageContainer.id} IN (
-    WITH RECURSIVE selected_location(id) AS (
-      SELECT ${location.id} FROM ${location} WHERE ${location.id} = ${locationId}
+  return sql`WITH RECURSIVE selected_location(id) AS (
+      ${roots}
       UNION
       SELECT child.id FROM ${location} AS child JOIN selected_location ON child.parent_id = selected_location.id
     )
@@ -117,8 +137,7 @@ export function containerAtLocation(locationId: number): SQL {
       JOIN ${sheet} ON ${sheet.id} = ${paper.sheetId}
       LEFT JOIN ${box} ON ${box.id} = ${sheet.boxId}
       LEFT JOIN ${bag} ON ${bag.id} = ${sheet.bagId}
-      WHERE coalesce(${box.locationId}, ${bag.locationId}) IN (${here})
-  )`
+      WHERE coalesce(${box.locationId}, ${bag.locationId}) IN (${here})`
 }
 
 /**
@@ -135,4 +154,35 @@ export function containerHasAllTags(tagIds: readonly number[]): SQL | undefined 
     GROUP BY ${storageContainerTag.storageContainerId}
     HAVING ${count()} = ${unique.length}
   )`
+}
+
+/**
+ * The Custody rule (ADR 0011, ADR 0015): a Container matches when its derived Custody status
+ * is in the requested set. Archived: `archived_at` set. Off-site: not Archived, and its
+ * Collection sits under an External Location (`containerOffSite`). On-site: every other
+ * Container, including one with no Collection Location such as a paper on a legacy Sheet with
+ * no box or bag. Omitted or every status means no condition; an empty list matches nothing.
+ */
+export function containerHasCustody(custody: readonly CustodyStatus[] | undefined): SQL | undefined {
+  if (custody === undefined) return undefined
+  const selected = new Set(custody)
+  if (selected.size === 0) return sql`0`
+  const onSite = selected.has('on_site')
+  const offSite = selected.has('off_site')
+  const archived = selected.has('archived')
+  if (onSite && offSite && archived) return undefined
+  if (onSite && offSite) return isNull(storageContainer.archivedAt)
+  const conditions: SQL[] = []
+  if (onSite) conditions.push(containerOnSite())
+  if (offSite) conditions.push(sql`(${isNull(storageContainer.archivedAt)} AND ${containerOffSite()})`)
+  if (archived) conditions.push(isNotNull(storageContainer.archivedAt))
+  return or(...conditions)
+}
+
+/**
+ * On-site Containers (ADR 0015, #185): not Archived and not under an External Location. The
+ * stock Control inventory counts read.
+ */
+export function containerOnSite(): SQL {
+  return sql`(${isNull(storageContainer.archivedAt)} AND ${not(containerOffSite())})`
 }

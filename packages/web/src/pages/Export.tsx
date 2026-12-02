@@ -15,6 +15,8 @@ import {
   getExportColumnsForConfigId,
 } from '../lib/export-config-selection'
 import { toggleArrayFilterValue } from '../lib/filter-array-toggle'
+import type { CustodyStatus } from '../lib/custody'
+import CustodyStatusToggle from '../components/CustodyStatusToggle'
 import '../styles/storage.css'
 
 const CONTAINER_TYPES = [
@@ -125,6 +127,10 @@ export default function Export() {
     setFilters({})
   }
 
+  const handleCustodyChange = (custody: CustodyStatus[] | undefined) => {
+    updateFilter('custody', custody)
+  }
+
   const hasActiveFilters = () => {
     return !!(
       filters.specimen_type_ids?.length ||
@@ -133,7 +139,8 @@ export default function Export() {
       filters.date_to ||
       filters.created_from ||
       filters.created_to ||
-      filters.tag_ids?.length
+      filters.tag_ids?.length ||
+      filters.custody?.length
     )
   }
 
@@ -256,6 +263,16 @@ export default function Export() {
 
           {/* Filters Section */}
           <div className="space-y-4 mb-6">
+            {/* Custody */}
+            <div>
+              <span className="block text-sm font-medium text-app-text mb-2">Custody</span>
+              <CustodyStatusToggle value={filters.custody} onChange={handleCustodyChange} />
+              <p className="mt-1 text-xs text-app-text-muted">
+                On-site exports Containers in lab storage. Add Off-site for Collections at an External Location, or
+                Archived for Containers that have left storage.
+              </p>
+            </div>
+
             {/* Specimen Types */}
             <div>
               <label className="block text-sm font-medium text-app-text mb-2">

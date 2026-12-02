@@ -8,7 +8,8 @@ import {
   specimenType,
   storageContainer,
 } from '../../db/schema'
-import { eq, and, inArray } from 'drizzle-orm'
+import { eq, and, inArray, sql } from 'drizzle-orm'
+import { containerOffSite } from '../container-selection'
 import { parseControlProperties } from '../control-properties'
 import {
   buildSpecimenSummaryData,
@@ -120,6 +121,14 @@ export async function getBloodControlBatchSummary(
       totalQuantity: storageContainer.totalQuantity,
       remainingQuantity: storageContainer.remainingQuantity,
       unitSymbol: unit.symbol,
+      archivedAt: storageContainer.archivedAt,
+      archiveReason: storageContainer.archiveReason,
+      archivedFromCollectionType: storageContainer.archivedFromCollectionType,
+      archivedFromCollectionId: storageContainer.archivedFromCollectionId,
+      archivedFromCollectionName: storageContainer.archivedFromCollectionName,
+      archivedFromPosition: storageContainer.archivedFromPosition,
+      archivedFromLocationPath: storageContainer.archivedFromLocationPath,
+      offSite: sql<boolean>`${containerOffSite()}`.mapWith(Boolean),
     })
     .from(storageContainer)
     .leftJoin(unit, eq(storageContainer.unitId, unit.id))

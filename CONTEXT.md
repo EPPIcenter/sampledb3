@@ -19,7 +19,7 @@ _Avoid_: Curator (unless that is your org's term)
 Every account has one role. The API enforces it on each route, and the web app hides actions the role cannot take.
 
 **Admin**:
-Can do everything a **Member** can, plus manage users, settings, and **Reference data**, edit a **Location** (rename it, move it, or change whether it can hold **Collections**), and take every **Destructive action**.
+Can do everything a **Member** can, plus manage users, settings, and **Reference data**, edit a **Location** (rename it, move it, change whether it can hold **Collections**, or mark a root Location as an **External Location**), and take every **Destructive action**.
 
 **Member**:
 Lab staff who create and change **Operational data**: register, store, move, derive, and import. A member can also create a **Location**, delete an empty **Location**, delete an empty **Collection**, and create a **Tag**. A member cannot edit a **Location**, rename or delete a **Tag**, or change any other **Reference data**. A member cannot take a **Destructive action**, except deleting a tutorial **Study** (short code starting with TUT).
@@ -164,8 +164,12 @@ _Avoid_: Treating the box or bag as the paper container's direct collection; gri
 A place in the storage hierarchy where collections are kept (e.g. freezer, shelf, room).
 _Avoid_: Site (unless referring to an external facility), storage (too vague)
 
+**External Location**:
+A root **Location** that stands for storage outside the lab, such as a collaborator's site or an outbound shipment destination. Every descendant Location inherits it, so a **Collection** anywhere in its subtree is off-site; only a root Location carries the flag, and moving a root Location under another Location clears it. When a whole **Collection** ships with its **Grid positions** still tracked, move the Collection to an External Location; it keeps its layout and can move back if it returns. When individual **Containers** leave tracked storage and no Collection or Grid position is kept for them, archive them with **Archive reason** shipped instead.
+_Avoid_: Shipped location, remote location, off-site flag on a child Location
+
 **Container placement**:
-Where a **Container** sits in the physical storage hierarchy — its **grid position** within a **Collection**, the collection it belongs to, and the **Location** path where that collection is stored. For tubes and wells, the immediate **Collection** is a plate or box. For **Paper** containers, the immediate **Collection** is a **Sheet** (within a box or bag). Distinct from specimen provenance (**Source**, study/control context) and from container identity metadata (barcodes, **Tags**).
+Where a **Container** sits in the physical storage hierarchy — its **grid position** within a **Collection**, the collection it belongs to, and the **Location** path where that collection is stored. For tubes and wells, the immediate **Collection** is a plate or box. For **Paper** containers, the immediate **Collection** is a **Sheet** (within a box or bag). Distinct from specimen provenance (**Source**, study/control context) and from container identity metadata (barcodes, **Tags**). An **Archived container** has no placement, only a last-known one.
 _Avoid_: Enrichment (implementation term); conflating placement with specimen or source lookups; placing paper directly on a box or bag without a sheet
 
 **Grid position**:
@@ -175,6 +179,22 @@ _Avoid_: Well (as the domain term); treating a missing position as occupying a s
 **Unplaced container**:
 A tube or well **Container** that belongs to a plate or box but occupies no cell: it has no **Grid position**, or its stored position fails the Grid position rule for that Collection. It still counts as part of the Collection. Plate and box pages list unplaced Containers in their own section, labelled with the stored value, and plate scan validation expects them rather than treating them as extras.
 _Avoid_: Empty (an empty cell holds no Container); treating an unplaced Container as missing from its Collection
+
+**Archived container**:
+A **Container** whose physical unit is no longer in any tracked **Collection** (consumed, discarded, shipped loose, lost, or damaged), while its record, identifier, **Tags**, and provenance links are kept. It has no Collection, no **Grid position**, and no **Location**; its last-known placement is kept with it. Not the same as an **Unplaced container**, which is still in its Collection.
+_Avoid_: Deleted, Exhausted (that is **Container quantity status**), the lab-specific `Archived` **Tag**, removed container
+
+**Archive reason**:
+Why a **Container** was archived: one of consumed, discarded, shipped, lost, damaged, or other. Optional. When a whole **Collection** ships with its grid intact, the Collection moves to an **External Location** instead of its Containers being archived as shipped.
+_Avoid_: Disposition, archive status
+
+**Return to storage**:
+Placing an **Archived container** back into an existing **Collection**, and into a free **Grid position** when the Collection has a grid. Ends the archive.
+_Avoid_: Unarchive, move (a **Scan move** never moves an Archived container)
+
+**Custody status**:
+Where a **Container** is held, derived from its record rather than stored: on site (in a Collection in the lab), off site (in a Collection under an **External Location**), or archived. Separate from **Container quantity status**: an Archived container can still have remaining quantity.
+_Avoid_: Status (alone), state, location status
 
 ### Export
 

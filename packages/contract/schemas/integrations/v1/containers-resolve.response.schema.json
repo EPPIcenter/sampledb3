@@ -102,6 +102,70 @@
                             ],
                             "additionalProperties": false
                           },
+                          "archivedAt": {
+                            "type": "string"
+                          },
+                          "archiveReason": {
+                            "type": "string",
+                            "enum": [
+                              "consumed",
+                              "discarded",
+                              "shipped",
+                              "lost",
+                              "damaged",
+                              "other"
+                            ]
+                          },
+                          "archivedByUser": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "number"
+                              },
+                              "name": {
+                                "type": "string"
+                              },
+                              "deactivated": {
+                                "type": "boolean"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "name"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "lastPlacement": {
+                            "type": "object",
+                            "properties": {
+                              "collectionType": {
+                                "type": "string",
+                                "enum": [
+                                  "micronix_plate",
+                                  "cryovial_box",
+                                  "sheet"
+                                ]
+                              },
+                              "collectionId": {
+                                "type": "integer",
+                                "exclusiveMinimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "collectionName": {
+                                "type": "string"
+                              },
+                              "position": {
+                                "type": "string"
+                              },
+                              "locationPath": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "collectionType"
+                            ],
+                            "additionalProperties": false
+                          },
                           "tags": {
                             "type": "array",
                             "items": {
@@ -161,6 +225,9 @@
                               },
                               "path": {
                                 "type": "string"
+                              },
+                              "effectiveIsExternal": {
+                                "type": "boolean"
                               }
                             },
                             "required": [
@@ -284,6 +351,70 @@
                             ],
                             "additionalProperties": false
                           },
+                          "archivedAt": {
+                            "type": "string"
+                          },
+                          "archiveReason": {
+                            "type": "string",
+                            "enum": [
+                              "consumed",
+                              "discarded",
+                              "shipped",
+                              "lost",
+                              "damaged",
+                              "other"
+                            ]
+                          },
+                          "archivedByUser": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "number"
+                              },
+                              "name": {
+                                "type": "string"
+                              },
+                              "deactivated": {
+                                "type": "boolean"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "name"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "lastPlacement": {
+                            "type": "object",
+                            "properties": {
+                              "collectionType": {
+                                "type": "string",
+                                "enum": [
+                                  "micronix_plate",
+                                  "cryovial_box",
+                                  "sheet"
+                                ]
+                              },
+                              "collectionId": {
+                                "type": "integer",
+                                "exclusiveMinimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "collectionName": {
+                                "type": "string"
+                              },
+                              "position": {
+                                "type": "string"
+                              },
+                              "locationPath": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "collectionType"
+                            ],
+                            "additionalProperties": false
+                          },
                           "tags": {
                             "type": "array",
                             "items": {
@@ -343,6 +474,9 @@
                               },
                               "path": {
                                 "type": "string"
+                              },
+                              "effectiveIsExternal": {
+                                "type": "boolean"
                               }
                             },
                             "required": [
@@ -465,6 +599,70 @@
                             ],
                             "additionalProperties": false
                           },
+                          "archivedAt": {
+                            "type": "string"
+                          },
+                          "archiveReason": {
+                            "type": "string",
+                            "enum": [
+                              "consumed",
+                              "discarded",
+                              "shipped",
+                              "lost",
+                              "damaged",
+                              "other"
+                            ]
+                          },
+                          "archivedByUser": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "number"
+                              },
+                              "name": {
+                                "type": "string"
+                              },
+                              "deactivated": {
+                                "type": "boolean"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "name"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "lastPlacement": {
+                            "type": "object",
+                            "properties": {
+                              "collectionType": {
+                                "type": "string",
+                                "enum": [
+                                  "micronix_plate",
+                                  "cryovial_box",
+                                  "sheet"
+                                ]
+                              },
+                              "collectionId": {
+                                "type": "integer",
+                                "exclusiveMinimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "collectionName": {
+                                "type": "string"
+                              },
+                              "position": {
+                                "type": "string"
+                              },
+                              "locationPath": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "collectionType"
+                            ],
+                            "additionalProperties": false
+                          },
                           "tags": {
                             "type": "array",
                             "items": {
@@ -524,6 +722,9 @@
                               },
                               "path": {
                                 "type": "string"
+                              },
+                              "effectiveIsExternal": {
+                                "type": "boolean"
                               }
                             },
                             "required": [
@@ -643,6 +844,70 @@
                             ],
                             "additionalProperties": false
                           },
+                          "archivedAt": {
+                            "type": "string"
+                          },
+                          "archiveReason": {
+                            "type": "string",
+                            "enum": [
+                              "consumed",
+                              "discarded",
+                              "shipped",
+                              "lost",
+                              "damaged",
+                              "other"
+                            ]
+                          },
+                          "archivedByUser": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "number"
+                              },
+                              "name": {
+                                "type": "string"
+                              },
+                              "deactivated": {
+                                "type": "boolean"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "name"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "lastPlacement": {
+                            "type": "object",
+                            "properties": {
+                              "collectionType": {
+                                "type": "string",
+                                "enum": [
+                                  "micronix_plate",
+                                  "cryovial_box",
+                                  "sheet"
+                                ]
+                              },
+                              "collectionId": {
+                                "type": "integer",
+                                "exclusiveMinimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "collectionName": {
+                                "type": "string"
+                              },
+                              "position": {
+                                "type": "string"
+                              },
+                              "locationPath": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "collectionType"
+                            ],
+                            "additionalProperties": false
+                          },
                           "tags": {
                             "type": "array",
                             "items": {
@@ -702,6 +967,9 @@
                               },
                               "path": {
                                 "type": "string"
+                              },
+                              "effectiveIsExternal": {
+                                "type": "boolean"
                               }
                             },
                             "required": [
@@ -821,6 +1089,70 @@
                             ],
                             "additionalProperties": false
                           },
+                          "archivedAt": {
+                            "type": "string"
+                          },
+                          "archiveReason": {
+                            "type": "string",
+                            "enum": [
+                              "consumed",
+                              "discarded",
+                              "shipped",
+                              "lost",
+                              "damaged",
+                              "other"
+                            ]
+                          },
+                          "archivedByUser": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "number"
+                              },
+                              "name": {
+                                "type": "string"
+                              },
+                              "deactivated": {
+                                "type": "boolean"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "name"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "lastPlacement": {
+                            "type": "object",
+                            "properties": {
+                              "collectionType": {
+                                "type": "string",
+                                "enum": [
+                                  "micronix_plate",
+                                  "cryovial_box",
+                                  "sheet"
+                                ]
+                              },
+                              "collectionId": {
+                                "type": "integer",
+                                "exclusiveMinimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "collectionName": {
+                                "type": "string"
+                              },
+                              "position": {
+                                "type": "string"
+                              },
+                              "locationPath": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "collectionType"
+                            ],
+                            "additionalProperties": false
+                          },
                           "tags": {
                             "type": "array",
                             "items": {
@@ -880,6 +1212,9 @@
                               },
                               "path": {
                                 "type": "string"
+                              },
+                              "effectiveIsExternal": {
+                                "type": "boolean"
                               }
                             },
                             "required": [
@@ -1240,6 +1575,7 @@
                         "invalid_position",
                         "duplicate_container",
                         "container_exhausted",
+                        "container_archived",
                         "no_qpcr_result"
                       ]
                     },
@@ -1300,6 +1636,7 @@
                         "invalid_position",
                         "duplicate_container",
                         "container_exhausted",
+                        "container_archived",
                         "no_qpcr_result"
                       ]
                     },
@@ -1429,6 +1766,70 @@
                               ],
                               "additionalProperties": false
                             },
+                            "archivedAt": {
+                              "type": "string"
+                            },
+                            "archiveReason": {
+                              "type": "string",
+                              "enum": [
+                                "consumed",
+                                "discarded",
+                                "shipped",
+                                "lost",
+                                "damaged",
+                                "other"
+                              ]
+                            },
+                            "archivedByUser": {
+                              "type": "object",
+                              "properties": {
+                                "id": {
+                                  "type": "number"
+                                },
+                                "name": {
+                                  "type": "string"
+                                },
+                                "deactivated": {
+                                  "type": "boolean"
+                                }
+                              },
+                              "required": [
+                                "id",
+                                "name"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "lastPlacement": {
+                              "type": "object",
+                              "properties": {
+                                "collectionType": {
+                                  "type": "string",
+                                  "enum": [
+                                    "micronix_plate",
+                                    "cryovial_box",
+                                    "sheet"
+                                  ]
+                                },
+                                "collectionId": {
+                                  "type": "integer",
+                                  "exclusiveMinimum": 0,
+                                  "maximum": 9007199254740991
+                                },
+                                "collectionName": {
+                                  "type": "string"
+                                },
+                                "position": {
+                                  "type": "string"
+                                },
+                                "locationPath": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "collectionType"
+                              ],
+                              "additionalProperties": false
+                            },
                             "tags": {
                               "type": "array",
                               "items": {
@@ -1488,6 +1889,9 @@
                                 },
                                 "path": {
                                   "type": "string"
+                                },
+                                "effectiveIsExternal": {
+                                  "type": "boolean"
                                 }
                               },
                               "required": [
@@ -1611,6 +2015,70 @@
                               ],
                               "additionalProperties": false
                             },
+                            "archivedAt": {
+                              "type": "string"
+                            },
+                            "archiveReason": {
+                              "type": "string",
+                              "enum": [
+                                "consumed",
+                                "discarded",
+                                "shipped",
+                                "lost",
+                                "damaged",
+                                "other"
+                              ]
+                            },
+                            "archivedByUser": {
+                              "type": "object",
+                              "properties": {
+                                "id": {
+                                  "type": "number"
+                                },
+                                "name": {
+                                  "type": "string"
+                                },
+                                "deactivated": {
+                                  "type": "boolean"
+                                }
+                              },
+                              "required": [
+                                "id",
+                                "name"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "lastPlacement": {
+                              "type": "object",
+                              "properties": {
+                                "collectionType": {
+                                  "type": "string",
+                                  "enum": [
+                                    "micronix_plate",
+                                    "cryovial_box",
+                                    "sheet"
+                                  ]
+                                },
+                                "collectionId": {
+                                  "type": "integer",
+                                  "exclusiveMinimum": 0,
+                                  "maximum": 9007199254740991
+                                },
+                                "collectionName": {
+                                  "type": "string"
+                                },
+                                "position": {
+                                  "type": "string"
+                                },
+                                "locationPath": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "collectionType"
+                              ],
+                              "additionalProperties": false
+                            },
                             "tags": {
                               "type": "array",
                               "items": {
@@ -1670,6 +2138,9 @@
                                 },
                                 "path": {
                                   "type": "string"
+                                },
+                                "effectiveIsExternal": {
+                                  "type": "boolean"
                                 }
                               },
                               "required": [
@@ -1792,6 +2263,70 @@
                               ],
                               "additionalProperties": false
                             },
+                            "archivedAt": {
+                              "type": "string"
+                            },
+                            "archiveReason": {
+                              "type": "string",
+                              "enum": [
+                                "consumed",
+                                "discarded",
+                                "shipped",
+                                "lost",
+                                "damaged",
+                                "other"
+                              ]
+                            },
+                            "archivedByUser": {
+                              "type": "object",
+                              "properties": {
+                                "id": {
+                                  "type": "number"
+                                },
+                                "name": {
+                                  "type": "string"
+                                },
+                                "deactivated": {
+                                  "type": "boolean"
+                                }
+                              },
+                              "required": [
+                                "id",
+                                "name"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "lastPlacement": {
+                              "type": "object",
+                              "properties": {
+                                "collectionType": {
+                                  "type": "string",
+                                  "enum": [
+                                    "micronix_plate",
+                                    "cryovial_box",
+                                    "sheet"
+                                  ]
+                                },
+                                "collectionId": {
+                                  "type": "integer",
+                                  "exclusiveMinimum": 0,
+                                  "maximum": 9007199254740991
+                                },
+                                "collectionName": {
+                                  "type": "string"
+                                },
+                                "position": {
+                                  "type": "string"
+                                },
+                                "locationPath": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "collectionType"
+                              ],
+                              "additionalProperties": false
+                            },
                             "tags": {
                               "type": "array",
                               "items": {
@@ -1851,6 +2386,9 @@
                                 },
                                 "path": {
                                   "type": "string"
+                                },
+                                "effectiveIsExternal": {
+                                  "type": "boolean"
                                 }
                               },
                               "required": [
@@ -1970,6 +2508,70 @@
                               ],
                               "additionalProperties": false
                             },
+                            "archivedAt": {
+                              "type": "string"
+                            },
+                            "archiveReason": {
+                              "type": "string",
+                              "enum": [
+                                "consumed",
+                                "discarded",
+                                "shipped",
+                                "lost",
+                                "damaged",
+                                "other"
+                              ]
+                            },
+                            "archivedByUser": {
+                              "type": "object",
+                              "properties": {
+                                "id": {
+                                  "type": "number"
+                                },
+                                "name": {
+                                  "type": "string"
+                                },
+                                "deactivated": {
+                                  "type": "boolean"
+                                }
+                              },
+                              "required": [
+                                "id",
+                                "name"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "lastPlacement": {
+                              "type": "object",
+                              "properties": {
+                                "collectionType": {
+                                  "type": "string",
+                                  "enum": [
+                                    "micronix_plate",
+                                    "cryovial_box",
+                                    "sheet"
+                                  ]
+                                },
+                                "collectionId": {
+                                  "type": "integer",
+                                  "exclusiveMinimum": 0,
+                                  "maximum": 9007199254740991
+                                },
+                                "collectionName": {
+                                  "type": "string"
+                                },
+                                "position": {
+                                  "type": "string"
+                                },
+                                "locationPath": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "collectionType"
+                              ],
+                              "additionalProperties": false
+                            },
                             "tags": {
                               "type": "array",
                               "items": {
@@ -2029,6 +2631,9 @@
                                 },
                                 "path": {
                                   "type": "string"
+                                },
+                                "effectiveIsExternal": {
+                                  "type": "boolean"
                                 }
                               },
                               "required": [
@@ -2148,6 +2753,70 @@
                               ],
                               "additionalProperties": false
                             },
+                            "archivedAt": {
+                              "type": "string"
+                            },
+                            "archiveReason": {
+                              "type": "string",
+                              "enum": [
+                                "consumed",
+                                "discarded",
+                                "shipped",
+                                "lost",
+                                "damaged",
+                                "other"
+                              ]
+                            },
+                            "archivedByUser": {
+                              "type": "object",
+                              "properties": {
+                                "id": {
+                                  "type": "number"
+                                },
+                                "name": {
+                                  "type": "string"
+                                },
+                                "deactivated": {
+                                  "type": "boolean"
+                                }
+                              },
+                              "required": [
+                                "id",
+                                "name"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "lastPlacement": {
+                              "type": "object",
+                              "properties": {
+                                "collectionType": {
+                                  "type": "string",
+                                  "enum": [
+                                    "micronix_plate",
+                                    "cryovial_box",
+                                    "sheet"
+                                  ]
+                                },
+                                "collectionId": {
+                                  "type": "integer",
+                                  "exclusiveMinimum": 0,
+                                  "maximum": 9007199254740991
+                                },
+                                "collectionName": {
+                                  "type": "string"
+                                },
+                                "position": {
+                                  "type": "string"
+                                },
+                                "locationPath": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "collectionType"
+                              ],
+                              "additionalProperties": false
+                            },
                             "tags": {
                               "type": "array",
                               "items": {
@@ -2207,6 +2876,9 @@
                                 },
                                 "path": {
                                   "type": "string"
+                                },
+                                "effectiveIsExternal": {
+                                  "type": "boolean"
                                 }
                               },
                               "required": [
@@ -2573,6 +3245,7 @@
                         "invalid_position",
                         "duplicate_container",
                         "container_exhausted",
+                        "container_archived",
                         "no_qpcr_result"
                       ]
                     },

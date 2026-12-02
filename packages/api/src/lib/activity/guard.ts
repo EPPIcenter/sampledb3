@@ -85,6 +85,11 @@ export const ACTIVITY_GUARD_EXCEPTIONS: readonly ActivityGuardException[] = [
   },
   {
     method: 'POST',
+    path: '/api/containers/archive/preview',
+    reason: 'Non-mutating bulk archive preview: reads which Containers would be archived or skipped (ADR 0015)',
+  },
+  {
+    method: 'POST',
     path: '/api/collections/delete-with-contents/preflight',
     reason: 'Non-mutating destructive delete preflight check',
   },

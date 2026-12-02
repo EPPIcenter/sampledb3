@@ -3,12 +3,18 @@ import type { Database } from '../db/client'
 import { storageContainer, micronixTube, cryovialTube, paper, staticWell, tag, storageContainerTag, unit } from '../db/schema'
 import { eq, and, sql, inArray } from 'drizzle-orm'
 import { z } from 'zod'
-import { containerQuantityBoundsError } from '@sampledb/contract'
+import {
+  archiveContainerRequestSchema,
+  bulkArchivePreviewRequestSchema,
+  bulkArchiveRequestSchema,
+  containerQuantityBoundsError,
+  restoreContainerRequestSchema,
+} from '@sampledb/contract'
 import { validatePage, validateLimit } from '../lib/constants'
 import { createAuthMiddleware, createMemberMiddleware } from '../middleware/auth'
 import { utcNow } from '../lib/datetime'
 import { requireParam } from '../lib/common-validators'
-import { findContainersByBarcode, findTubesUsingBarcode } from '../lib/identifier-resolution'
+import { describeArchivedHolders, findContainersByBarcode, findTubesUsingBarcode } from '../lib/identifier-resolution'
 import { enrichContainerForApi, enrichContainersForApi, toEnrichedContainerApi } from '../lib/container-api-enrichment'
 import { loadContainerReadViews } from '../lib/container-read-view'
 import { mapEnrichedContainerToWire, mapEnrichedContainersToWire } from '../lib/container-wire-mapper'
@@ -20,14 +26,29 @@ import {
   ValidationError,
 } from '../lib/error-handler'
 import { withWriteTransaction } from '../db/write-transaction'
+import { archiveContainer, executeBulkArchive, previewBulkArchive, restoreContainer } from '../lib/container-custody'
 import { validateUnitForContainerType } from '../lib/validation'
-import { containerAtLocation, containerHasAllTags } from '../lib/container-selection'
+import { containerAtLocation, containerHasAllTags, containerHasCustody, readCustodyQueryParams } from '../lib/container-selection'
 import { idListQueryParam, idQueryParam } from '../lib/query-params'
 import {
   buildFieldChanges,
   exemptCurrentRequestFromActivityGuard,
   recordActivity,
 } from '../lib/activity'
+
+/**
+ * The request body as JSON; a body that is not JSON is a ValidationError. With `allowEmpty`,
+ * an empty or blank body reads as `{}` for a request whose fields are all optional.
+ */
+async function readJsonBody(request: Request, options: { allowEmpty?: boolean } = {}): Promise<unknown> {
+  const raw = await request.text()
+  if (options.allowEmpty && raw.trim() === '') return {}
+  try {
+    return JSON.parse(raw) as unknown
+  } catch {
+    throw new ValidationError('Request body must be JSON')
+  }
+}
 
 /**
  * Create containers routes with database injection
@@ -44,6 +65,7 @@ containers.get('/', authMiddleware, async (c) => {
     const specimenId = idQueryParam('specimen_id', c.req.query('specimen_id'))
     const locationId = idQueryParam('location_id', c.req.query('location_id'))
     const tagIds = idListQueryParam('tag_ids', c.req.queries('tag_ids'))
+    const custody = readCustodyQueryParams(c.req)
     const page = validatePage(c.req.query('page'))
     const limit = await validateLimit(database, c.req.query('limit'))
     const offset = (page - 1) * limit
@@ -63,6 +85,9 @@ containers.get('/', authMiddleware, async (c) => {
     if (locationId !== undefined) {
       conditions.push(containerAtLocation(locationId))
     }
+
+    const custodyCondition = containerHasCustody(custody)
+    if (custodyCondition) conditions.push(custodyCondition)
 
     if (conditions.length > 0) {
       const whereClause = and(...conditions) as any
@@ -221,7 +246,8 @@ async function assertIdentifierFree(
   if (takenBy.length === 0) return
   // Name the stored spelling when only a case or whitespace variant collides.
   const asVariant = takenBy.some((match) => match.barcode === identifier) ? '' : ` as '${takenBy[0].barcode}'`
-  throw new ValidationError(`${label} '${identifier}' is already in use${asVariant}`, {
+  const archived = describeArchivedHolders(takenBy)
+  throw new ValidationError(`${label} '${identifier}' is already in use${asVariant}${archived ? ` by ${archived}` : ''}`, {
     containerIds: takenBy.map((match) => match.containerId),
   })
 }
@@ -411,6 +437,84 @@ containers.patch('/:id', memberMiddleware, async (c) => {
     })
 
     const enriched = await enrichContainerForApi(database, updated)
+    return c.json({ container: mapEnrichedContainerToWire(enriched) })
+  } catch (error: unknown) {
+    return handleRouteError(error, c)
+  }
+})
+
+// Preview a bulk archive (ADR 0015): what it would archive and skip. Changes nothing.
+containers.post('/archive/preview', memberMiddleware, async (c) => {
+  try {
+    const { selection } = bulkArchivePreviewRequestSchema.parse(await readJsonBody(c.req.raw))
+    return c.json(await previewBulkArchive(database, { selection }))
+  } catch (error: unknown) {
+    return handleRouteError(error, c)
+  }
+})
+
+// Archive many Containers at once, by id, Collection, or tube barcodes (ADR 0015): one transaction, one Activity event.
+containers.post('/archive', memberMiddleware, async (c) => {
+  try {
+    const { selection, reason, zeroRemainingQuantity } = bulkArchiveRequestSchema.parse(await readJsonBody(c.req.raw))
+    const result = await executeBulkArchive(database, {
+      selection,
+      reason,
+      zeroRemainingQuantity,
+      userId: c.get('user')?.id,
+    })
+    return c.json(result)
+  } catch (error: unknown) {
+    return handleRouteError(error, c)
+  }
+})
+
+// Archive a Container: take it out of its Collection and Grid position, keep its record (ADR 0015).
+containers.post('/:id/archive', memberMiddleware, async (c) => {
+  try {
+    const id = parseInt(requireParam(c, 'id'))
+    if (isNaN(id)) {
+      throw new ValidationError('Invalid container ID')
+    }
+    // Every field is optional, so an empty body archives with no reason.
+    const { reason, zeroRemainingQuantity } = archiveContainerRequestSchema.parse(
+      await readJsonBody(c.req.raw, { allowEmpty: true }),
+    )
+
+    const archived = await archiveContainer(database, {
+      containerId: id,
+      reason,
+      zeroRemainingQuantity,
+      userId: c.get('user')?.id,
+    })
+
+    const enriched = await enrichContainerForApi(database, archived)
+    return c.json({ container: mapEnrichedContainerToWire(enriched) })
+  } catch (error: unknown) {
+    return handleRouteError(error, c)
+  }
+})
+
+// Return an Archived container to an existing Collection (ADR 0015).
+containers.post('/:id/restore', memberMiddleware, async (c) => {
+  try {
+    const id = parseInt(requireParam(c, 'id'))
+    if (isNaN(id)) {
+      throw new ValidationError('Invalid container ID')
+    }
+    const { collection, position, remainingQuantity } = restoreContainerRequestSchema.parse(
+      await readJsonBody(c.req.raw),
+    )
+
+    const restored = await restoreContainer(database, {
+      containerId: id,
+      collection,
+      position,
+      remainingQuantity,
+      userId: c.get('user')?.id,
+    })
+
+    const enriched = await enrichContainerForApi(database, restored)
     return c.json({ container: mapEnrichedContainerToWire(enriched) })
   } catch (error: unknown) {
     return handleRouteError(error, c)

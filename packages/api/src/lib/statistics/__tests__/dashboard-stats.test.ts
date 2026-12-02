@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import type { Database } from '../../../db/client'
 import { setupTestDatabase, cleanupTestDatabase } from '../../../__tests__/helpers/db-setup'
 import {
+  createTestArchivedContainer,
   createTestLocation,
   createTestMicronixPlate,
   createTestStorageContainer,
@@ -164,6 +165,108 @@ describe('dashboard-stats', () => {
 
     expect(data.containers.byStatus['In Use']).toBe(1)
     expect(data.containers.total).toBe(1)
+  })
+
+  it('defaults to on-site Containers without dropping Specimens with zero or only archived Containers', async () => {
+    const storageType = await createTestStorageType(testDb, { name: 'Stats Custody Storage' })
+    const loc = await createTestLocation(testDb, {
+      name: 'Stats Custody Freezer',
+      storageTypeId: String(storageType.id),
+      canContainCollections: true,
+    })
+    const plate = await createTestMicronixPlate(testDb, { name: 'Custody Plate', locationId: loc.id })
+    const type = await createTestSpecimenType(testDb, { name: 'Blood' })
+    const unit = await createTestUnit(testDb, { symbol: 'uL', name: 'microliter', category: 'volume' })
+
+    const onSiteSpecimen = await createTestSpecimen(testDb, type.id)
+    const onSiteContainer = await createTestStorageContainer(testDb, { specimenId: onSiteSpecimen.id, unitId: unit.id })
+    await testDb.insert(micronixTube).values({
+      id: onSiteContainer.id,
+      collectionId: plate.id,
+      barcode: 'MX-CUST-ON',
+      position: 'A01',
+    })
+
+    const archivedOnlySpecimen = await createTestSpecimen(testDb, type.id)
+    await createTestArchivedContainer(testDb, {
+      containerType: 'cryovial_tube',
+      specimenId: archivedOnlySpecimen.id,
+      unitId: unit.id,
+      archiveReason: 'consumed',
+    })
+
+    // Specimen with zero Containers
+    await createTestSpecimen(testDb, type.id)
+
+    const defaultStats = await getDashboardStatistics(testDb, {})
+    expect(defaultStats.specimens.total).toBe(3)
+    expect(defaultStats.containers.total).toBe(1)
+    expect(defaultStats.containers.byType).toEqual({ micronix_tube: 1 })
+    expect(defaultStats.storage.byLocation).toHaveLength(1)
+
+    const includeArchived = await getDashboardStatistics(testDb, { custody: ['on_site', 'archived'] })
+    expect(includeArchived.specimens.total).toBe(3)
+    expect(includeArchived.containers.total).toBe(2)
+    expect(includeArchived.containers.byType).toEqual({ micronix_tube: 1, cryovial_tube: 1 })
+    expect(includeArchived.storage.byLocation).toHaveLength(1)
+    expect(includeArchived.storage._summary).toEqual({
+      totalContainers: 2,
+      containersWithLocations: 1,
+      containersWithoutLocations: 1,
+    })
+
+    const archivedOnly = await getDashboardStatistics(testDb, { custody: ['archived'] })
+    expect(archivedOnly.specimens.total).toBe(3)
+    expect(archivedOnly.containers.total).toBe(1)
+    expect(archivedOnly.containers.byType).toEqual({ cryovial_tube: 1 })
+    expect(archivedOnly.storage.byLocation).toEqual([])
+    expect(archivedOnly.storage.byRootLocation).toEqual({})
+
+    const offSiteOnly = await getDashboardStatistics(testDb, { custody: ['off_site'] })
+    expect(offSiteOnly.specimens.total).toBe(3)
+    expect(offSiteOnly.containers.total).toBe(0)
+  })
+
+  it('excludes off-site Containers under an External Location by default and includes or isolates them on request', async () => {
+    const storageType = await createTestStorageType(testDb, { name: 'Stats Off-site Storage' })
+    const freezer = await createTestLocation(testDb, {
+      name: 'Stats Freezer',
+      storageTypeId: String(storageType.id),
+      canContainCollections: true,
+    })
+    const shipped = await createTestLocation(testDb, {
+      name: 'Shipped',
+      storageTypeId: String(storageType.id),
+      isExternal: true,
+    })
+    const collaborator = await createTestLocation(testDb, {
+      name: 'Collaborator X',
+      parentId: shipped.id,
+      canContainCollections: true,
+    })
+    const homePlate = await createTestMicronixPlate(testDb, { name: 'Home Plate', locationId: freezer.id })
+    const awayPlate = await createTestMicronixPlate(testDb, { name: 'Away Plate', locationId: collaborator.id })
+    const type = await createTestSpecimenType(testDb, { name: 'Blood' })
+    const unit = await createTestUnit(testDb, { symbol: 'uL', name: 'microliter', category: 'volume' })
+
+    const homeSpecimen = await createTestSpecimen(testDb, type.id)
+    const home = await createTestStorageContainer(testDb, { specimenId: homeSpecimen.id, unitId: unit.id })
+    await testDb.insert(micronixTube).values({ id: home.id, collectionId: homePlate.id, barcode: 'MX-HOME', position: 'A01' })
+    const awaySpecimen = await createTestSpecimen(testDb, type.id)
+    const away = await createTestStorageContainer(testDb, { specimenId: awaySpecimen.id, unitId: unit.id })
+    await testDb.insert(micronixTube).values({ id: away.id, collectionId: awayPlate.id, barcode: 'MX-AWAY', position: 'A01' })
+
+    const defaultStats = await getDashboardStatistics(testDb, {})
+    expect(defaultStats.specimens.total).toBe(2)
+    expect(defaultStats.containers.total).toBe(1)
+
+    const withOffSite = await getDashboardStatistics(testDb, { custody: ['on_site', 'off_site'] })
+    expect(withOffSite.specimens.total).toBe(2)
+    expect(withOffSite.containers.total).toBe(2)
+
+    const offSiteOnly = await getDashboardStatistics(testDb, { custody: ['off_site'] })
+    expect(offSiteOnly.specimens.total).toBe(2)
+    expect(offSiteOnly.containers.total).toBe(1)
   })
 
   it('filters by a study with more subjects than SQLite allows as bound parameters', async () => {

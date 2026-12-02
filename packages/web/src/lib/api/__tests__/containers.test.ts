@@ -7,6 +7,7 @@ vi.mock('../client', () => ({
   api: {
     get: vi.fn(),
     patch: vi.fn(),
+    post: vi.fn(),
   },
 }))
 
@@ -56,6 +57,108 @@ describe('normalizeContainerDetail', () => {
 describe('containersApi', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+  })
+
+  describe('archive', () => {
+    it('posts the reason and zeroing choice and returns the Archived container', async () => {
+      const archived = {
+        id: 5,
+        containerType: 'micronix_tube',
+        barcode: 'MT-5',
+        archivedAt: '2026-11-30 12:00:00',
+        archiveReason: 'consumed',
+        lastPlacement: { collectionType: 'micronix_plate', collectionName: 'Plate 1' },
+      }
+      vi.mocked(api.post).mockResolvedValue({ container: archived })
+
+      const result = await containersApi.archive(5, { reason: 'consumed', zeroRemainingQuantity: true })
+
+      expect(api.post).toHaveBeenCalledWith('/containers/5/archive', { reason: 'consumed', zeroRemainingQuantity: true })
+      expect(result).toEqual(archived)
+    })
+
+    it('rejects a response whose container breaks the wire contract', async () => {
+      vi.mocked(api.post).mockResolvedValue({ container: { id: 5, containerType: 'micronix_tube', barcode: 'MT-5', archivedAt: null } })
+
+      await expect(containersApi.archive(5, {})).rejects.toBeInstanceOf(ApiContractError)
+    })
+  })
+
+  describe('restore', () => {
+    it('posts placement and optional quantity and returns the restored Container', async () => {
+      const restored = {
+        id: 5,
+        containerType: 'micronix_tube',
+        barcode: 'MT-5',
+        remainingQuantity: 0.5,
+        collection: { type: 'micronix_plate', id: 2, name: 'Plate 2', position: 'B03' },
+      }
+      vi.mocked(api.post).mockResolvedValue({ container: restored })
+
+      const result = await containersApi.restore(5, {
+        collection: { type: 'micronix_plate', id: 2 },
+        position: 'B03',
+        remainingQuantity: 0.5,
+      })
+
+      expect(api.post).toHaveBeenCalledWith('/containers/5/restore', {
+        collection: { type: 'micronix_plate', id: 2 },
+        position: 'B03',
+        remainingQuantity: 0.5,
+      })
+      expect(result).toEqual(restored)
+    })
+
+    it('rejects a response whose container breaks the wire contract', async () => {
+      vi.mocked(api.post).mockResolvedValue({
+        container: { id: 5, containerType: 'micronix_tube', barcode: 'MT-5', archivedAt: null },
+      })
+
+      await expect(
+        containersApi.restore(5, { collection: { type: 'micronix_plate', id: 2 } }),
+      ).rejects.toBeInstanceOf(ApiContractError)
+    })
+  })
+
+  describe('bulk archive', () => {
+    const selection = { kind: 'collection', collection: { type: 'micronix_plate', id: 2, scope: 'unplaced' } } as const
+
+    it('posts a selection for preview and returns the parsed preview', async () => {
+      const preview = {
+        selectedCount: 2,
+        archivableCount: 1,
+        containers: [{ id: 5, containerType: 'micronix_tube', identifier: 'MT-5' }],
+        sourceCollections: [{ type: 'micronix_plate', id: 2, name: 'Plate 2', count: 1 }],
+        problems: [{ code: 'already_archived', containerId: 6, message: 'MT-6 is already archived' }],
+      }
+      vi.mocked(api.post).mockResolvedValue(preview)
+
+      const result = await containersApi.previewBulkArchive({ selection })
+
+      expect(api.post).toHaveBeenCalledWith('/containers/archive/preview', { selection })
+      expect(result).toEqual(preview)
+    })
+
+    it('posts the archive and returns the parsed result', async () => {
+      const archived = {
+        archivedCount: 1,
+        zeroedCount: 0,
+        sourceCollections: [{ type: 'micronix_plate', id: 2, name: 'Plate 2', count: 1 }],
+        skipped: [],
+      }
+      vi.mocked(api.post).mockResolvedValue(archived)
+
+      const result = await containersApi.bulkArchive({ selection, reason: 'discarded' })
+
+      expect(api.post).toHaveBeenCalledWith('/containers/archive', { selection, reason: 'discarded' })
+      expect(result).toEqual(archived)
+    })
+
+    it('rejects a preview that breaks the contract', async () => {
+      vi.mocked(api.post).mockResolvedValue({ selectedCount: 1 })
+
+      await expect(containersApi.previewBulkArchive({ selection })).rejects.toBeInstanceOf(ApiContractError)
+    })
   })
 
   describe('get', () => {

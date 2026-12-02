@@ -119,4 +119,58 @@ describe('ControlBatchDetail', () => {
     await waitFor(() => expect(controlsApi.deleteSpecimenFromBatch).toHaveBeenCalledWith(1, 30))
     await waitFor(() => expect(keysNotInvalidated(queryClient, otherPages)).toEqual([]))
   })
+
+  it('shows Archived pill for archived batch containers and excludes them from in-stock cards (#195)', async () => {
+    const loaded = await controlsApi.getBatchSummary(1)
+    vi.mocked(controlsApi.getBatchSummary).mockResolvedValueOnce({
+      ...loaded,
+      specimens: [
+        {
+          id: 31,
+          specimenTypeId: 1,
+          specimenTypeName: 'Whole blood',
+          collectionDate: '2024-01-02',
+          created: '2024-01-02 10:00:00',
+          lastUpdated: '2024-01-02 10:00:00',
+          containerCount: 1,
+          containerBreakdown: { micronix_tube: 1 },
+          unitBreakdown: {},
+          containers: [
+            {
+              id: 91,
+              type: 'micronix_tube',
+              remainingQuantity: 10,
+              unit: 'µL',
+              archivedAt: '2026-04-01 12:00:00',
+              archiveReason: 'discarded',
+              lastPlacement: {
+                collectionType: 'micronix_plate',
+                collectionName: 'Ctrl Plate 1',
+                position: 'A02',
+              },
+            },
+          ],
+        },
+      ],
+      summary: {
+        ...loaded.summary,
+        totalSpecimens: 1,
+        totalContainers: 1,
+        totalRemainingQuantity: 0,
+        inventory: [],
+      },
+    })
+
+    await render(<ControlBatchDetail />)
+
+    expect(await screen.findByText(/0 units in stock/i)).toBeInTheDocument()
+    expect(screen.getByText(/No containers currently in storage/i)).toBeInTheDocument()
+    expect(screen.queryByText('IN STOCK')).not.toBeInTheDocument()
+    expect(screen.queryByText('In Use')).not.toBeInTheDocument()
+
+    const archivedLink = screen.getByRole('link', { name: /Archived/i })
+    expect(archivedLink).toHaveAttribute('href', '/containers/91')
+    expect(archivedLink).toHaveTextContent('Not in storage')
+    expect(archivedLink).toHaveTextContent('Last: Ctrl Plate 1:A02')
+  })
 })

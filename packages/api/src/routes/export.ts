@@ -11,7 +11,13 @@ import {
 import { specimenType } from '../db/schema'
 import { inArray } from 'drizzle-orm'
 import { z } from 'zod'
-import { selectContainerSelectionTypes } from '../lib/container-selection'
+import {
+  CUSTODY_STATUSES,
+  parseCustodyQueryParam,
+  readCustodyQueryParams,
+  selectContainerSelectionTypes,
+  type CustodyStatus,
+} from '../lib/container-selection'
 import { resolveStudyByShortCode } from '../lib/identifier-resolution'
 import {
   formatExportTimestamp,
@@ -121,6 +127,9 @@ function buildGetFilters(c: { req: { query: (key: string) => string | undefined;
   const locationId = idQueryParam('location_id', c.req.query('location_id'))
   if (locationId !== undefined) filters.location_id = locationId
 
+  const custody = readCustodyQueryParams(c.req)
+  if (custody) filters.custody = custody
+
   if (c.req.query('date_from')) filters.date_from = c.req.query('date_from') as string
   if (c.req.query('date_to')) filters.date_to = c.req.query('date_to') as string
   if (c.req.query('created_from')) filters.created_from = c.req.query('created_from') as string
@@ -136,6 +145,19 @@ function parseLocationIdFromBody(body: Record<string, unknown>): number | undefi
     throw new ValidationError(`Invalid location_id '${String(raw)}': use a positive whole number.`)
   }
   return raw
+}
+
+/**
+ * `custody` of a POST export body: a list of Custody statuses. Omitted, null or empty leaves the
+ * export's default (on-site); anything else that is not a list of known statuses is a 400.
+ */
+function parseCustodyFromBody(body: Record<string, unknown>): CustodyStatus[] | undefined {
+  const raw = body.custody
+  if (raw === undefined || raw === null) return undefined
+  if (!Array.isArray(raw) || !raw.every((value) => typeof value === 'string')) {
+    throw new ValidationError(`Invalid custody: use a list of ${CUSTODY_STATUSES.join(', ')}.`)
+  }
+  return parseCustodyQueryParam(raw)
 }
 
 function buildPostFilters(body: Record<string, unknown>): Omit<ExportFilters, 'study' | 'subject_ids' | 'subject_dates'> {
@@ -156,6 +178,9 @@ function buildPostFilters(body: Record<string, unknown>): Omit<ExportFilters, 's
 
   const locationId = parseLocationIdFromBody(body)
   if (locationId !== undefined) filters.location_id = locationId
+
+  const custody = parseCustodyFromBody(body)
+  if (custody) filters.custody = custody
 
   if (typeof body.date_from === 'string') filters.date_from = body.date_from
   if (typeof body.date_to === 'string') filters.date_to = body.date_to

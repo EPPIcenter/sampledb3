@@ -14,6 +14,7 @@ import {
 } from '../identifier-resolution'
 import { SQL_IN_CHUNK_SIZE } from '../sql-helpers'
 import {
+  createTestArchivedContainer,
   createTestStudy,
   createTestStudySubject,
   createTestSpecimenType,
@@ -25,7 +26,8 @@ import {
   createTestMicronixPlate,
   createTestMicronixTube,
 } from '../../__tests__/helpers/factories'
-import { box, sheet, paper } from '../../db/schema'
+import { eq } from 'drizzle-orm'
+import { box, sheet, paper, storageContainer } from '../../db/schema'
 import { utcNow } from '../datetime'
 import type { Database } from '../../db/client'
 
@@ -150,6 +152,44 @@ describe('identifier-resolution lib', () => {
       await seedSharedCryovialBarcode('CK3-3FR4')
       expect(await findContainersByBarcode(testDb, 'Ck3-3Fr4')).toEqual([])
       expect(await findContainersByBarcode(testDb, ' Ck3-3Fr4 ', { ignoreCase: true })).toHaveLength(2)
+    })
+  })
+
+  describe('findContainersByBarcode for an Archived container', () => {
+    it('matches an archived tube by barcode and reports no current Collection', async () => {
+      const archived = await createTestArchivedContainer(testDb, { containerType: 'micronix_tube', barcode: 'MX-GONE' })
+
+      expect(await findContainersByBarcode(testDb, 'MX-GONE')).toEqual([
+        {
+          containerId: archived.id,
+          containerType: 'micronix_tube',
+          barcode: 'MX-GONE',
+          currentCollectionId: null,
+          currentCollectionName: null,
+          currentCollectionType: 'micronix_plate',
+          currentPosition: null,
+          archived: true,
+        },
+      ])
+    })
+
+    it('marks the archived candidate of an ambiguous barcode instead of naming a Collection', async () => {
+      const { first, second } = await seedSharedCryovialBarcode('NA')
+      const firstRow = await testDb.select().from(storageContainer).where(eq(storageContainer.id, first)).get()
+      const archived = await createTestArchivedContainer(testDb, {
+        containerType: 'cryovial_tube',
+        barcode: 'NA',
+        specimenId: firstRow!.specimenId,
+        unitId: firstRow!.unitId,
+      })
+
+      const error = await resolveContainerByBarcode(testDb, 'NA').catch((e: unknown) => e)
+
+      expect((error as AmbiguousBarcodeError).message).toBe(
+        `Ambiguous barcode 'NA': it matches 3 containers (container ${first} (cryovial_tube in BOX-1 A01), ` +
+          `container ${second} (cryovial_tube in BOX-1 A02), container ${archived.id} (cryovial_tube, archived)). ` +
+          'Identify the container by its id or position instead.',
+      )
     })
   })
 

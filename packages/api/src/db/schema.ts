@@ -253,8 +253,21 @@ export const storageContainer = sqliteTable('storage_container', {
   lastUpdated: text('last_updated').notNull().default(sql`current_timestamp`),
   createdBy: integer('created_by').references(() => users.id),
   updatedBy: integer('updated_by').references(() => users.id),
+  // Custody (ADR 0015): set while the Container is an Archived container, cleared on Return to storage.
+  archivedAt: text('archived_at'),
+  archivedBy: integer('archived_by').references(() => users.id),
+  archiveReason: text('archive_reason'),
+  // Last-known placement snapshot. No foreign keys, so an emptied Collection can still be deleted.
+  archivedFromCollectionType: text('archived_from_collection_type'),
+  archivedFromCollectionId: integer('archived_from_collection_id'),
+  archivedFromCollectionName: text('archived_from_collection_name'),
+  archivedFromPosition: text('archived_from_position'),
+  archivedFromLocationPath: text('archived_from_location_path'),
 }, (table) => ({
   specimenIdIdx: index('storage_container_specimen_id_idx').on(table.specimenId),
+  archivedAtIdx: index('storage_container_archived_at_idx')
+    .on(table.archivedAt)
+    .where(sql`${table.archivedAt} IS NOT NULL`),
 }))
 
 export const storageContainerTag = sqliteTable('storage_container_tag', {
@@ -280,6 +293,8 @@ const locationTable = sqliteTable('location', {
   lastUpdated: text('last_updated').notNull().default(sql`current_timestamp`),
   createdBy: integer('created_by').references(() => users.id),
   updatedBy: integer('updated_by').references(() => users.id),
+  // External Location (#185): set only on a root Location; descendants inherit it.
+  isExternal: integer('is_external', { mode: 'boolean' }).notNull().default(false),
 }, (table) => ({
   parentNameUnique: unique().on(table.parentId, table.name),
   parentIdIdx: index('idx_location_parent_id').on(table.parentId),
@@ -305,10 +320,12 @@ export const micronixPlate = sqliteTable('micronix_plate', {
 
 export const micronixTube = sqliteTable('micronix_tube', {
   id: integer('id').primaryKey().references(() => storageContainer.id),
-  collectionId: integer('collection_id').notNull().references(() => micronixPlate.id),
+  // NULL only for an Archived container (ADR 0015).
+  collectionId: integer('collection_id').references(() => micronixPlate.id),
   barcode: text('barcode').notNull().unique(),
   position: text('position'),
 }, (table) => ({
+  positionRequiresCollection: check('micronix_tube_position_requires_collection', sql`${table.collectionId} IS NOT NULL OR ${table.position} IS NULL`),
   collectionPositionUniq: uniqueIndex('micronix_tube_collection_position_idx')
     .on(table.collectionId, table.position)
     .where(sql`${table.position} IS NOT NULL`),
@@ -333,10 +350,12 @@ export const cryovialBox = sqliteTable('cryovial_box', {
 
 export const cryovialTube = sqliteTable('cryovial_tube', {
   id: integer('id').primaryKey().references(() => storageContainer.id),
-  collectionId: integer('collection_id').notNull().references(() => cryovialBox.id),
+  // NULL only for an Archived container (ADR 0015).
+  collectionId: integer('collection_id').references(() => cryovialBox.id),
   barcode: text('barcode'),
   position: text('position'),
 }, (table) => ({
+  positionRequiresCollection: check('cryovial_tube_position_requires_collection', sql`${table.collectionId} IS NOT NULL OR ${table.position} IS NULL`),
   collectionPositionUniq: uniqueIndex('cryovial_tube_collection_position_idx')
     .on(table.collectionId, table.position)
     .where(sql`${table.position} IS NOT NULL`),
@@ -391,7 +410,8 @@ export const sheet = sqliteTable('sheet', {
 
 export const paper = sqliteTable('paper', {
   id: integer('id').primaryKey().references(() => storageContainer.id),
-  sheetId: integer('sheet_id').notNull().references(() => sheet.id),
+  // NULL only for an Archived container (ADR 0015).
+  sheetId: integer('sheet_id').references(() => sheet.id),
   sublabel: text('sublabel'),
 }, (table) => ({
   sheetIdSublabelIdx: index('paper_sheet_id_sublabel_idx').on(table.sheetId, table.sublabel),
@@ -400,9 +420,11 @@ export const paper = sqliteTable('paper', {
 
 export const staticWell = sqliteTable('static_well', {
   id: integer('id').primaryKey().references(() => storageContainer.id),
-  collectionId: integer('collection_id').notNull().references(() => micronixPlate.id),
+  // NULL only for an Archived container (ADR 0015).
+  collectionId: integer('collection_id').references(() => micronixPlate.id),
   position: text('position'),
 }, (table) => ({
+  positionRequiresCollection: check('static_well_position_requires_collection', sql`${table.collectionId} IS NOT NULL OR ${table.position} IS NULL`),
   collectionPositionUniq: uniqueIndex('static_well_collection_position_idx')
     .on(table.collectionId, table.position)
     .where(sql`${table.position} IS NOT NULL`),

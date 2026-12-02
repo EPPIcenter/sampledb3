@@ -7,6 +7,7 @@ import {
 import { createCollectionsRoutes } from '../collections'
 import { utcNow } from '../../lib/datetime'
 import {
+  createTestArchivedContainer,
   createTestLocation,
   createTestStorageType,
   createTestMicronixPlate,
@@ -202,6 +203,43 @@ describe('Collections API', () => {
     it('returns 404 for a missing cryovial box', async () => {
       const res = await ctx.request('/api/collections/boxes/cryovial/99999', { method: 'GET' })
       expect(res.status).toBe(404)
+    })
+  })
+
+  describe('effectiveIsExternal on Collection detail (#200)', () => {
+    async function locations() {
+      const shipment = await createTestStorageType(ctx.db, { name: 'Shipment' })
+      const freezerType = await createTestStorageType(ctx.db, { name: 'Freezer' })
+      const shipped = await createTestLocation(ctx.db, { name: 'Shipped', storageTypeId: String(shipment.id), isExternal: true })
+      const collaborator = await createTestLocation(ctx.db, { name: 'Collaborator X', parentId: shipped.id, canContainCollections: true })
+      const freezer = await createTestLocation(ctx.db, { name: 'Freezer 1', storageTypeId: String(freezerType.id), canContainCollections: true })
+      return { offSite: collaborator.id, onSite: freezer.id }
+    }
+
+    const cases: Array<[string, (locationId: number) => Promise<string>, string]> = [
+      ['micronix plate', async (locationId) => `plates/micronix/${(await createTestMicronixPlate(ctx.db, { name: `P-${locationId}`, locationId })).id}`, 'plate'],
+      ['cryovial box', async (locationId) => `boxes/cryovial/${(await createTestCryovialBox(ctx.db, { name: `CB-${locationId}`, locationId })).id}`, 'box'],
+      ['box', async (locationId) => `boxes/${(await createTestBox(ctx.db, { name: `B-${locationId}`, locationId })).id}`, 'box'],
+      ['bag', async (locationId) => `bags/${(await createTestBag(ctx.db, { name: `G-${locationId}`, locationId })).id}`, 'bag'],
+      [
+        'sheet',
+        async (locationId) => {
+          const parent = await createTestBox(ctx.db, { name: `SB-${locationId}`, locationId })
+          return `sheets/${(await createTestSheet(ctx.db, { name: 'S1', boxId: parent.id })).id}`
+        },
+        'sheet',
+      ],
+    ]
+
+    it.each(cases)('marks a %s under an External root off-site, and one on-site not', async (_kind, create, key) => {
+      const { offSite, onSite } = await locations()
+
+      for (const [locationId, expected] of [[offSite, true], [onSite, false]] as const) {
+        const res = await ctx.request(`/api/collections/${await create(locationId)}`)
+        expect(res.status).toBe(200)
+        const body = (await res.json()) as Record<string, { location: Record<string, unknown> }>
+        expect(body[key]?.location).toMatchObject({ id: locationId, effectiveIsExternal: expected })
+      }
     })
   })
 
@@ -605,6 +643,46 @@ describe('Collections API', () => {
     })
   })
 
+  describe('Archived containers in a Scan move', () => {
+    it('resolve returns no container and says the Container is archived', async () => {
+      await createTestArchivedContainer(ctx.db, { containerType: 'micronix_tube', barcode: 'MX-ARCH' })
+
+      const res = await ctx.request('/api/collections/containers/resolve', {
+        method: 'POST',
+        json: { identifiers: [{ type: 'barcode', barcode: 'MX-ARCH' }] },
+      })
+
+      expect(res.status).toBe(200)
+      const body = (await res.json()) as { containers: Array<Record<string, unknown>> }
+      expect(body.containers).toHaveLength(1)
+      expect(body.containers[0].container ?? null).toBeNull()
+      expect(body.containers[0].error).toBe('Container "MX-ARCH" is archived. Return it to storage before moving it.')
+      expect(body.containers[0]).not.toHaveProperty('candidates')
+    })
+
+    it('move refuses the row with the archived message', async () => {
+      const storageType = await createTestStorageType(ctx.db, { name: 'Freezer' })
+      const loc = await createTestLocation(ctx.db, { name: 'Loc', storageTypeId: String(storageType.id), canContainCollections: true })
+      await createTestMicronixPlate(ctx.db, { name: 'PLATE-A', locationId: loc.id })
+      await createTestArchivedContainer(ctx.db, { containerType: 'micronix_tube', barcode: 'MX-ARCH' })
+
+      const res = await ctx.request('/api/collections/containers/move', {
+        method: 'POST',
+        json: {
+          collectionType: 'micronix_plate',
+          mappings: [{ fromCollectionName: 'PLATE-A', toCollectionName: 'PLATE-A' }],
+          moves: [{ identifier: { type: 'barcode', barcode: 'MX-ARCH' }, targetPosition: 'B01' }],
+        },
+      })
+
+      expect(res.status).toBe(400)
+      const body = (await res.json()) as { errors: Array<{ row: number; error: string }> }
+      expect(body.errors).toEqual([
+        { row: 1, error: 'Container "MX-ARCH" is archived. Return it to storage before moving it.' },
+      ])
+    })
+  })
+
   describe('POST /api/collections/sheets/move', () => {
     it('moves a Sheet listed twice once and reports moved: 1', async () => {
       const storageType = await createTestStorageType(ctx.db, { name: 'Freezer' })
@@ -718,10 +796,166 @@ describe('Collections API', () => {
         },
       })
       expect(res.status).toBe(200)
-      const data = (await res.json()) as { inferenceReport?: { unknownBarcodes: string[]; plateBreakdown: unknown[] } }
+      const data = (await res.json()) as {
+        inferenceReport?: { unknownBarcodes: string[]; archivedBarcodes: string[]; plateBreakdown: unknown[] }
+      }
       expect(data.inferenceReport).toBeDefined()
       expect(data.inferenceReport!.unknownBarcodes).toEqual([])
+      expect(data.inferenceReport!.archivedBarcodes).toEqual([])
       expect(data.inferenceReport!.plateBreakdown).toHaveLength(2)
+    })
+
+    it('returns archived_in_scan with archive metadata and archivedInScan count when validating against a plate', async () => {
+      await setScannerConfigurations(ctx.db, {
+        configurations: [
+          {
+            id: 'scan-config',
+            name: 'Test',
+            barcodeColumn: 'Barcode',
+            positionType: 'single',
+            positionColumn: 'Well',
+            skipRows: 0,
+          },
+        ],
+      }, null)
+
+      const storageType = await createTestStorageType(ctx.db, { name: 'Freezer' })
+      const location = await createTestLocation(ctx.db, {
+        name: 'Loc',
+        storageTypeId: String(storageType.id),
+      })
+      const plate = await createTestMicronixPlate(ctx.db, { name: 'Plate1', locationId: location.id })
+      const specimenType = await createTestSpecimenType(ctx.db, { name: 'Blood' })
+      const specimen = await createTestSpecimen(ctx.db, specimenType.id)
+      const unit = await createTestUnit(ctx.db, { symbol: 'uL', name: 'microliter', category: 'volume' })
+
+      const active = await createTestStorageContainer(ctx.db, { specimenId: specimen.id, unitId: unit.id })
+      await createTestMicronixTube(ctx.db, { id: active.id, collectionId: plate.id, barcode: 'MT001', position: 'A01' })
+
+      const archived = await createTestArchivedContainer(ctx.db, {
+        containerType: 'micronix_tube',
+        barcode: 'MT-ARCH-ROUTE',
+        specimenId: specimen.id,
+        unitId: unit.id,
+        archivedAt: '2026-03-01 08:15:00',
+        archiveReason: 'discarded',
+        lastPlacement: {
+          collectionType: 'micronix_plate',
+          collectionId: plate.id,
+          collectionName: 'Plate1',
+          position: 'A02',
+        },
+      })
+
+      const res = await ctx.request('/api/collections/plates/micronix/validate-scan', {
+        method: 'POST',
+        json: {
+          csvText: 'Well,Barcode\nA01,MT001\nA02,MT-ARCH-ROUTE',
+          plateId: plate.id,
+          scannerConfigurationId: 'scan-config',
+        },
+      })
+      expect(res.status).toBe(200)
+      const data = (await res.json()) as {
+        summary: { totalExpected: number; matched: number; archivedInScan: number; extraInScan: number; missingInScan: number }
+        wells: Array<{
+          position: string
+          status: string
+          scanBarcode?: string
+          scanBarcodeArchive?: {
+            containerId: number
+            archivedAt: string
+            archiveReason?: string
+            archivedFromCollectionName?: string
+            archivedFromPosition?: string
+          }
+        }>
+      }
+      expect(data.summary).toMatchObject({
+        totalExpected: 1,
+        matched: 1,
+        archivedInScan: 1,
+        extraInScan: 0,
+        missingInScan: 0,
+      })
+      const a02 = data.wells.find((w) => w.position === 'A02')
+      expect(a02).toMatchObject({
+        position: 'A02',
+        status: 'archived_in_scan',
+        scanBarcode: 'MT-ARCH-ROUTE',
+        scanBarcodeArchive: {
+          containerId: archived.id,
+          archivedAt: '2026-03-01 08:15:00',
+          archiveReason: 'discarded',
+          archivedFromCollectionName: 'Plate1',
+          archivedFromPosition: 'A02',
+        },
+      })
+    })
+
+    it('returns inferenceReport with archivedBarcodes when inferring a scan containing an Archived container', async () => {
+      await setScannerConfigurations(ctx.db, {
+        configurations: [
+          {
+            id: 'scan-config',
+            name: 'Test',
+            barcodeColumn: 'Barcode',
+            positionType: 'single',
+            positionColumn: 'Well',
+            skipRows: 0,
+          },
+        ],
+      }, null)
+
+      const storageType = await createTestStorageType(ctx.db, { name: 'Freezer' })
+      const location = await createTestLocation(ctx.db, {
+        name: 'Loc',
+        storageTypeId: String(storageType.id),
+      })
+      const plate = await createTestMicronixPlate(ctx.db, { name: 'Plate1', locationId: location.id })
+      const specimenType = await createTestSpecimenType(ctx.db, { name: 'Blood' })
+      const specimen = await createTestSpecimen(ctx.db, specimenType.id)
+      const unit = await createTestUnit(ctx.db, { symbol: 'uL', name: 'microliter', category: 'volume' })
+
+      const active = await createTestStorageContainer(ctx.db, { specimenId: specimen.id, unitId: unit.id })
+      await createTestMicronixTube(ctx.db, { id: active.id, collectionId: plate.id, barcode: 'MT001', position: 'A01' })
+
+      await createTestArchivedContainer(ctx.db, {
+        containerType: 'micronix_tube',
+        barcode: 'MT-ARCH-INFER',
+        specimenId: specimen.id,
+        unitId: unit.id,
+        archivedAt: '2026-03-01 08:15:00',
+        archiveReason: 'consumed',
+      })
+
+      const res = await ctx.request('/api/collections/plates/micronix/validate-scan', {
+        method: 'POST',
+        json: {
+          csvText: 'Well,Barcode\nA01,MT001\nA02,MT-ARCH-INFER',
+          scannerConfigurationId: 'scan-config',
+        },
+      })
+      expect(res.status).toBe(200)
+      const data = (await res.json()) as {
+        inferenceReport?: {
+          unknownBarcodes: string[]
+          archivedBarcodes: string[]
+          plateBreakdown: Array<{ plateId: number; plateName: string; tubeCount: number; inExpectedPositionCount: number }>
+        }
+      }
+      expect(data.inferenceReport).toEqual({
+        unknownBarcodes: [],
+        archivedBarcodes: ['MT-ARCH-INFER'],
+        plateBreakdown: [
+          {
+            plateId: plate.id,
+            plateName: 'Plate1',
+            tubeCount: 1,
+            inExpectedPositionCount: 1,
+          },
+        ],
+      })
     })
   })
 

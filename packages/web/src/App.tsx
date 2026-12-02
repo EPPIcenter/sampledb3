@@ -25,6 +25,7 @@ import ContainerMoveCryovial from './pages/ContainerMoveCryovial'
 import ContainerMovePapers from './pages/ContainerMovePapers'
 import CollectionMove from './pages/CollectionMove'
 import PlateScanValidation from './pages/PlateScanValidation'
+import ArchiveContainers from './pages/ArchiveContainers'
 import Sidebar from './components/Sidebar'
 import './styles/sidebar.css'
 import './styles/floating-palettes.css'
@@ -294,6 +295,7 @@ export function AppContent() {
           <Route path="/container-move/papers" element={<ContainerMovePapers />} />
           <Route path="/collection-move" element={<CollectionMove />} />
           <Route path="/plate-scan-validation" element={<PlateScanValidation />} />
+          <Route path="/archive-containers" element={<ArchiveContainers />} />
           <Route path="/collections/micronix-plates/:id" element={<MicronixPlateDetail />} />
           <Route path="/collections/cryovial-boxes/:id" element={<CryovialBoxDetail />} />
           <Route path="/collections/boxes/:id" element={<BoxDetail />} />

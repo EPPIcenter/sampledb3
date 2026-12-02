@@ -5,6 +5,8 @@ description: Relocate plates, boxes, and bags to a different location
 
 **Operations → Move Collections** changes the storage location of whole collections. Containers, positions, and specimen links stay the same. This is not the same as [moving containers](/docs/guides/bulk-operations/container-movement/) between plates or boxes.
 
+This workflow is also how you ship an intact plate, cryovial box, box, or bag to an [External Location](/docs/guides/workflows/locations/#external--off-site-locations) (such as `Shipped → Collaborator X`) while keeping its full grid layout intact. Moving a collection into an external location marks it and its containers **Off-site**; moving it back to an on-site location returns it to on-site storage.
+
 You can move Micronix Plates, Cryovial Boxes, Boxes, and Bags. Collection detail pages and the Locations page show where a collection is stored but have no move control. Command palette: **Move Collections**.
 
 The wizard has four steps: **Select Collections**, **Choose Destination**, **Review & Confirm**, and **Complete**.

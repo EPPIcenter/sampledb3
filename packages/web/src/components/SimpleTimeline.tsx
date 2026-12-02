@@ -1,6 +1,8 @@
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
+import { Pill } from '@eppicenter/ui/react'
 import { getSpecimenTypeIcon, getContainerTypeIcon, getContainerTypeName } from '../lib/icons'
+import { describeLastPlacement } from '../lib/container-custody'
 import type { SubjectSummarySpecimen } from '../lib/api/subjects'
 import { formatDate, parseDisplayDate, toLocalDateString } from '../lib/date-utils'
 
@@ -153,6 +155,72 @@ export default function SimpleTimeline({ specimens }: SimpleTimelineProps) {
     }
   }
 
+  type TimelineContainer = NonNullable<SubjectSummarySpecimen['containers']>[number]
+
+  const renderContainerChip = (c: TimelineContainer) => {
+    if (c.archivedAt != null) {
+      const lastSummary = c.lastPlacement?.collectionName
+        ? `${c.lastPlacement.collectionName}${c.lastPlacement.position ? `:${c.lastPlacement.position}` : ''}`
+        : null
+      const title = c.lastPlacement
+        ? `${getContainerTypeName(c.type)} — Archived (last placement: ${describeLastPlacement(c.lastPlacement)}${c.lastPlacement.locationPath ? `, ${c.lastPlacement.locationPath}` : ''})`
+        : `${getContainerTypeName(c.type)} — Archived (not in storage)`
+      return (
+        <Link
+          key={c.id}
+          to={`/containers/${c.id}`}
+          onClick={(e) => e.stopPropagation()}
+          className="inline-flex items-center gap-1.5 px-1.5 py-0.5 bg-app-surface hover:bg-app-surface/80 rounded text-[10px] text-app-text-muted border border-app-border transition-colors no-underline"
+          title={title}
+        >
+          <Pill tone="warning">Archived</Pill>
+          <span>
+            {lastSummary ? `Not in storage • Last: ${lastSummary}` : 'Not in storage'}
+          </span>
+        </Link>
+      )
+    }
+
+    const url = getCollectionUrl(c.type, c.collectionId)
+    const buildUrl = () => {
+      if (url === '#') return url
+      const params = new URLSearchParams()
+      if (c.position) {
+        params.set('position', c.position)
+      }
+      // For paper containers without position, use container ID as fallback
+      // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- id may be omitted for paper
+      if (c.type === 'paper' && !c.position && c.id !== undefined) {
+        params.set('containerId', String(c.id))
+      }
+      const queryString = params.toString()
+      return queryString ? `${url}?${queryString}` : url
+    }
+
+    return (
+      <button
+        key={c.id}
+        type="button"
+        onClick={(e) => {
+          e.stopPropagation()
+          const finalUrl = buildUrl()
+          if (finalUrl !== '#') {
+            navigate(finalUrl)
+          }
+        }}
+        className="px-1.5 py-0.5 bg-app-surface hover:bg-app-surface/80 rounded text-[10px] font-mono text-app-text-muted border border-app-border transition-colors cursor-pointer"
+        title={`${getContainerTypeName(c.type)} in ${c.collectionName}${c.position ? ` at ${c.position}` : ''}${c.locationPath ? ` (${c.locationPath})` : ''}`}
+      >
+        {c.collectionName}{c.position ? `:${c.position}` : ''}
+        {c.locationPath && (
+          <span className="ml-1 text-app-text-muted font-sans">
+            ({c.locationPath})
+          </span>
+        )}
+      </button>
+    )
+  }
+
   return (
     <div>
       <div className="space-y-3">
@@ -276,100 +344,22 @@ export default function SimpleTimeline({ specimens }: SimpleTimelineProps) {
                               </button>
                               {isSpecimenExpanded(specimen.id, specimen.containers.length) && (
                                 <div className="mt-1.5 flex items-center gap-2 flex-wrap">
-                                  {specimen.containers.map((c, i) => {
-                                    const url = getCollectionUrl(c.type, c.collectionId)
-                                    // Build URL with position and/or containerId for paper containers
-                                    const buildUrl = () => {
-                                      if (url === '#') return url
-                                      const params = new URLSearchParams()
-                                      if (c.position) {
-                                        params.set('position', c.position)
-                                      }
-                                      // For paper containers without position, use container ID as fallback
-                                      // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- id may be omitted for paper
-                                      if (c.type === 'paper' && !c.position && c.id !== undefined) {
-                                        params.set('containerId', String(c.id))
-                                      }
-                                      const queryString = params.toString()
-                                      return queryString ? `${url}?${queryString}` : url
-                                    }
-                                    
-                                    return (
-                                      <button
-                                        key={i}
-                                        type="button"
-                                        onClick={(e) => {
-                                          e.stopPropagation()
-                                          const finalUrl = buildUrl()
-                                          if (finalUrl !== '#') {
-                                            navigate(finalUrl)
-                                          }
-                                        }}
-                                        className="px-1.5 py-0.5 bg-app-surface hover:bg-app-surface/80 rounded text-[10px] font-mono text-app-text-muted border border-app-border transition-colors cursor-pointer"
-                                        title={`${getContainerTypeName(c.type)} in ${c.collectionName}${c.position ? ` at ${c.position}` : ''}${c.locationPath ? ` (${c.locationPath})` : ''}`}
-                                      >
-                                        {c.collectionName}{c.position ? `:${c.position}` : ''}
-                                        {c.locationPath && (
-                                          <span className="ml-1 text-app-text-muted font-sans">
-                                            ({c.locationPath})
-                                          </span>
-                                        )}
-                                      </button>
-                                    )
-                                  })}
+                                  {specimen.containers.map((c) => renderContainerChip(c))}
                                 </div>
                               )}
                             </div>
                           ) : (
                             // Always show for ≤3 containers
                             <div className="flex items-center gap-2 flex-wrap">
-                              {specimen.containers.map((c, i) => {
-                                const url = getCollectionUrl(c.type, c.collectionId)
-                                // Build URL with position and/or containerId for paper containers
-                                const buildUrl = () => {
-                                  if (url === '#') return url
-                                  const params = new URLSearchParams()
-                                  if (c.position) {
-                                    params.set('position', c.position)
-                                  }
-                                  // For paper containers without position, use container ID as fallback
-                                  // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- id may be omitted for paper
-                                  if (c.type === 'paper' && !c.position && c.id !== undefined) {
-                                    params.set('containerId', String(c.id))
-                                  }
-                                  const queryString = params.toString()
-                                  return queryString ? `${url}?${queryString}` : url
-                                }
-                                
-                                return (
-                                  <button
-                                    key={i}
-                                    type="button"
-                                    onClick={(e) => {
-                                      e.stopPropagation()
-                                      const finalUrl = buildUrl()
-                                      if (finalUrl !== '#') {
-                                        navigate(finalUrl)
-                                      }
-                                    }}
-                                    className="px-1.5 py-0.5 bg-app-surface hover:bg-app-surface/80 rounded text-[10px] font-mono text-app-text-muted border border-app-border transition-colors cursor-pointer"
-                                    title={`${getContainerTypeName(c.type)} in ${c.collectionName}${c.position ? ` at ${c.position}` : ''}${c.locationPath ? ` (${c.locationPath})` : ''}`}
-                                  >
-                                    {c.collectionName}{c.position ? `:${c.position}` : ''}
-                                    {c.locationPath && (
-                                      <span className="ml-1 text-app-text-muted font-sans">
-                                        ({c.locationPath})
-                                      </span>
-                                    )}
-                                  </button>
-                                )
-                              })}
+                              {specimen.containers.map((c) => renderContainerChip(c))}
                             </div>
                           )}
                           {specimen.containers.some(c => c.comment) && (
                             <div className="mt-1.5 text-xs dashboard-stat-muted space-y-0.5">
                               {specimen.containers.filter(c => c.comment).map((c, i) => {
-                                const label = [c.collectionName, c.position].filter(Boolean).join(' ')
+                                const label = c.archivedAt != null
+                                  ? 'Archived'
+                                  : [c.collectionName, c.position].filter(Boolean).join(' ')
                                 const note = c.comment!.length > 60 ? `${c.comment!.slice(0, 57)}…` : c.comment
                                 return (
                                   <div key={i} title={c.comment!}>

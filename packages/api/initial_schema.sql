@@ -167,9 +167,18 @@ CREATE TABLE IF NOT EXISTS storage_container (
   created TEXT NOT NULL DEFAULT (datetime('now')),
   last_updated TEXT NOT NULL DEFAULT (datetime('now')),
   created_by INTEGER REFERENCES users(id),
-  updated_by INTEGER REFERENCES users(id)
+  updated_by INTEGER REFERENCES users(id),
+  archived_at TEXT,
+  archived_by INTEGER REFERENCES users(id),
+  archive_reason TEXT,
+  archived_from_collection_type TEXT,
+  archived_from_collection_id INTEGER,
+  archived_from_collection_name TEXT,
+  archived_from_position TEXT,
+  archived_from_location_path TEXT
 );--> statement-breakpoint
 CREATE INDEX IF NOT EXISTS storage_container_specimen_id_idx ON storage_container(specimen_id);--> statement-breakpoint
+CREATE INDEX IF NOT EXISTS storage_container_archived_at_idx ON storage_container(archived_at) WHERE archived_at IS NOT NULL;--> statement-breakpoint
 CREATE TABLE IF NOT EXISTS storage_container_tag (
   storage_container_id INTEGER NOT NULL REFERENCES storage_container(id),
   tag_id INTEGER NOT NULL REFERENCES tag(id),
@@ -188,6 +197,7 @@ CREATE TABLE IF NOT EXISTS location (
   last_updated TEXT NOT NULL DEFAULT (datetime('now')),
   created_by INTEGER REFERENCES users(id),
   updated_by INTEGER REFERENCES users(id),
+  is_external INTEGER NOT NULL DEFAULT 0,
   UNIQUE (parent_id, name),
   CHECK ((parent_id IS NULL AND storage_type_id IS NOT NULL) OR
          (parent_id IS NOT NULL AND storage_type_id IS NULL))
@@ -207,9 +217,10 @@ CREATE TABLE IF NOT EXISTS micronix_plate (
 CREATE INDEX IF NOT EXISTS micronix_plate_location_id_idx ON micronix_plate(location_id);--> statement-breakpoint
 CREATE TABLE IF NOT EXISTS micronix_tube (
   id INTEGER PRIMARY KEY REFERENCES storage_container(id),
-  collection_id INTEGER NOT NULL REFERENCES micronix_plate(id),
+  collection_id INTEGER REFERENCES micronix_plate(id),
   barcode TEXT NOT NULL UNIQUE,
-  position TEXT
+  position TEXT,
+  CHECK (collection_id IS NOT NULL OR position IS NULL)
 );--> statement-breakpoint
 CREATE UNIQUE INDEX IF NOT EXISTS micronix_tube_collection_position_idx ON micronix_tube(collection_id, position) WHERE position IS NOT NULL;--> statement-breakpoint
 CREATE INDEX IF NOT EXISTS micronix_tube_collection_id_idx ON micronix_tube(collection_id);--> statement-breakpoint
@@ -227,9 +238,10 @@ CREATE TABLE IF NOT EXISTS cryovial_box (
 CREATE INDEX IF NOT EXISTS cryovial_box_location_id_idx ON cryovial_box(location_id);--> statement-breakpoint
 CREATE TABLE IF NOT EXISTS cryovial_tube (
   id INTEGER PRIMARY KEY REFERENCES storage_container(id),
-  collection_id INTEGER NOT NULL REFERENCES cryovial_box(id),
+  collection_id INTEGER REFERENCES cryovial_box(id),
   barcode TEXT,
-  position TEXT
+  position TEXT,
+  CHECK (collection_id IS NOT NULL OR position IS NULL)
 );--> statement-breakpoint
 CREATE UNIQUE INDEX IF NOT EXISTS cryovial_tube_collection_position_idx ON cryovial_tube(collection_id, position) WHERE position IS NOT NULL;--> statement-breakpoint
 CREATE INDEX IF NOT EXISTS cryovial_tube_collection_id_idx ON cryovial_tube(collection_id);--> statement-breakpoint
@@ -272,15 +284,16 @@ CREATE UNIQUE INDEX IF NOT EXISTS sheet_box_name_idx ON sheet(box_id, name) WHER
 CREATE INDEX IF NOT EXISTS sheet_bag_id_idx ON sheet(bag_id);--> statement-breakpoint
 CREATE TABLE IF NOT EXISTS paper (
   id INTEGER PRIMARY KEY REFERENCES storage_container(id),
-  sheet_id INTEGER NOT NULL REFERENCES sheet(id),
+  sheet_id INTEGER REFERENCES sheet(id),
   sublabel TEXT
 );--> statement-breakpoint
 CREATE INDEX IF NOT EXISTS paper_sheet_id_sublabel_idx ON paper(sheet_id, sublabel);--> statement-breakpoint
 CREATE INDEX IF NOT EXISTS paper_sublabel_idx ON paper(sublabel);--> statement-breakpoint
 CREATE TABLE IF NOT EXISTS static_well (
   id INTEGER PRIMARY KEY REFERENCES storage_container(id),
-  collection_id INTEGER NOT NULL REFERENCES micronix_plate(id),
-  position TEXT
+  collection_id INTEGER REFERENCES micronix_plate(id),
+  position TEXT,
+  CHECK (collection_id IS NOT NULL OR position IS NULL)
 );--> statement-breakpoint
 CREATE UNIQUE INDEX IF NOT EXISTS static_well_collection_position_idx ON static_well(collection_id, position) WHERE position IS NOT NULL;--> statement-breakpoint
 CREATE INDEX IF NOT EXISTS static_well_collection_id_idx ON static_well(collection_id);--> statement-breakpoint
@@ -297,7 +310,7 @@ CREATE TABLE IF NOT EXISTS storage_type (
 CREATE TABLE IF NOT EXISTS schema_version (
   version INTEGER NOT NULL
 );--> statement-breakpoint
-INSERT INTO schema_version (version) VALUES (17);--> statement-breakpoint
+INSERT INTO schema_version (version) VALUES (19);--> statement-breakpoint
 CREATE TABLE IF NOT EXISTS settings (
   key TEXT NOT NULL,
   user_id INTEGER REFERENCES users(id),

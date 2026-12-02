@@ -5,13 +5,19 @@ import type { ReactNode } from 'react'
 import {
   containerKeys,
   useAddSpecimenContainer,
+  useArchiveContainer,
+  useBulkArchiveContainers,
+  useBulkArchivePreview,
   useCreateDerivation,
+  useRestoreContainer,
   useUpdateContainer,
 } from '../useContainers'
 import { collectionKeys } from '../useCollections'
 import { specimenKeys } from '../useSpecimens'
 import { studyKeys } from '../useStudies'
 import { dashboardKeys } from '../useDashboard'
+import { subjectKeys } from '../useSubjects'
+import type { BulkArchiveSelection } from '@sampledb/contract'
 import { containersApi } from '../../lib/api/containers'
 import { derivationsApi, type CreateDerivationPayload } from '../../lib/api/derivations'
 import { specimensApi, type AddContainerData } from '../../lib/api/specimens'
@@ -24,7 +30,15 @@ import {
 vi.mock('../../lib/api/containers', async () => {
   const { createMockedDomainModule } = await import('../../__tests__/helpers/mock-api')
   return createMockedDomainModule('containers', {
-    containersApi: { list: vi.fn(), get: vi.fn(), update: vi.fn() },
+    containersApi: {
+      list: vi.fn(),
+      get: vi.fn(),
+      update: vi.fn(),
+      archive: vi.fn(),
+      restore: vi.fn(),
+      previewBulkArchive: vi.fn(),
+      bulkArchive: vi.fn(),
+    },
   })
 })
 
@@ -94,6 +108,128 @@ describe('useUpdateContainer', () => {
 
     const { result } = renderHook(() => useUpdateContainer(), { wrapper })
     result.current.mutate({ id: 5, data: { tagIds: [9] } })
+
+    await waitFor(() => expect(result.current.isError).toBe(true))
+    expect(keysNotInvalidated(queryClient, keys)).toEqual(keys)
+  })
+})
+
+describe('useArchiveContainer', () => {
+  it('archives and invalidates the Container, its Collection grid, Specimen, Subject and dashboard', async () => {
+    const archived = { id: 5, containerType: 'micronix_tube' as const, barcode: 'MT-5', archivedAt: '2026-11-30 12:00:00' }
+    vi.mocked(containersApi.archive).mockResolvedValue(archived as never)
+    const { queryClient, wrapper } = setup()
+    const keys = seed(queryClient, [subjectKeys.detail(3), dashboardKeys.count('specimens')])
+
+    const { result } = renderHook(() => useArchiveContainer(), { wrapper })
+    result.current.mutate({ id: 5, data: { reason: 'lost', zeroRemainingQuantity: false } })
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true))
+    expect(containersApi.archive).toHaveBeenCalledWith(5, { reason: 'lost', zeroRemainingQuantity: false })
+    expect(result.current.data).toEqual(archived)
+    expect(keysNotInvalidated(queryClient, keys)).toEqual([])
+  })
+
+  it('invalidates nothing when the archive fails', async () => {
+    vi.mocked(containersApi.archive).mockRejectedValue(new Error('Container is already archived'))
+    const { queryClient, wrapper } = setup()
+    const keys = seed(queryClient)
+
+    const { result } = renderHook(() => useArchiveContainer(), { wrapper })
+    result.current.mutate({ id: 5, data: {} })
+
+    await waitFor(() => expect(result.current.isError).toBe(true))
+    expect(keysNotInvalidated(queryClient, keys)).toEqual(keys)
+  })
+})
+
+describe('useRestoreContainer', () => {
+  it('returns the Container to storage and invalidates Container, Collection, Specimen, Subject and dashboard queries', async () => {
+    const restored = {
+      id: 5,
+      containerType: 'micronix_tube' as const,
+      barcode: 'MT-5',
+      collection: { type: 'micronix_plate' as const, id: 2, name: 'Plate 2', position: 'B03' },
+    }
+    vi.mocked(containersApi.restore).mockResolvedValue(restored as never)
+    const { queryClient, wrapper } = setup()
+    const keys = seed(queryClient, [subjectKeys.detail(3), dashboardKeys.count('specimens')])
+
+    const { result } = renderHook(() => useRestoreContainer(), { wrapper })
+    result.current.mutate({ id: 5, data: { collection: { type: 'micronix_plate', id: 2 }, position: 'B03' } })
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true))
+    expect(containersApi.restore).toHaveBeenCalledWith(5, {
+      collection: { type: 'micronix_plate', id: 2 },
+      position: 'B03',
+    })
+    expect(result.current.data).toEqual(restored)
+    expect(keysNotInvalidated(queryClient, keys)).toEqual([])
+  })
+
+  it('invalidates nothing when the restore fails', async () => {
+    vi.mocked(containersApi.restore).mockRejectedValue(new Error('Position B03 is already used'))
+    const { queryClient, wrapper } = setup()
+    const keys = seed(queryClient)
+
+    const { result } = renderHook(() => useRestoreContainer(), { wrapper })
+    result.current.mutate({ id: 5, data: { collection: { type: 'micronix_plate', id: 2 }, position: 'B03' } })
+
+    await waitFor(() => expect(result.current.isError).toBe(true))
+    expect(keysNotInvalidated(queryClient, keys)).toEqual(keys)
+  })
+})
+
+describe('useBulkArchivePreview', () => {
+  const selection: BulkArchiveSelection = { kind: 'containers', containerIds: [5, 6] }
+
+  it('previews the selection without invalidating anything', async () => {
+    const preview = { selectedCount: 2, archivableCount: 2, containers: [], sourceCollections: [], problems: [] }
+    vi.mocked(containersApi.previewBulkArchive).mockResolvedValue(preview)
+    const { queryClient, wrapper } = setup()
+    const keys = seed(queryClient)
+
+    const { result } = renderHook(() => useBulkArchivePreview(selection), { wrapper })
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true))
+    expect(containersApi.previewBulkArchive).toHaveBeenCalledWith({ selection })
+    expect(result.current.data).toEqual(preview)
+    expect(keysNotInvalidated(queryClient, keys)).toEqual(keys)
+  })
+
+  it('does not preview without a selection', () => {
+    const { wrapper } = setup()
+    const { result } = renderHook(() => useBulkArchivePreview(null), { wrapper })
+    expect(result.current.fetchStatus).toBe('idle')
+    expect(containersApi.previewBulkArchive).not.toHaveBeenCalled()
+  })
+})
+
+describe('useBulkArchiveContainers', () => {
+  const selection: BulkArchiveSelection = { kind: 'collection', collection: { type: 'cryovial_box', id: 1, scope: 'all' } }
+
+  it('archives and invalidates the Collection, Containers, Specimens, Subjects and dashboard', async () => {
+    const archived = { archivedCount: 3, zeroedCount: 0, sourceCollections: [], skipped: [] }
+    vi.mocked(containersApi.bulkArchive).mockResolvedValue(archived)
+    const { queryClient, wrapper } = setup()
+    const keys = seed(queryClient, [subjectKeys.detail(3), dashboardKeys.count('specimens')])
+
+    const { result } = renderHook(() => useBulkArchiveContainers(), { wrapper })
+    result.current.mutate({ selection, reason: 'discarded' })
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true))
+    expect(containersApi.bulkArchive).toHaveBeenCalledWith({ selection, reason: 'discarded' })
+    expect(result.current.data).toEqual(archived)
+    expect(keysNotInvalidated(queryClient, keys)).toEqual([])
+  })
+
+  it('invalidates nothing when the archive fails', async () => {
+    vi.mocked(containersApi.bulkArchive).mockRejectedValue(new Error('There are no Containers to archive'))
+    const { queryClient, wrapper } = setup()
+    const keys = seed(queryClient)
+
+    const { result } = renderHook(() => useBulkArchiveContainers(), { wrapper })
+    result.current.mutate({ selection })
 
     await waitFor(() => expect(result.current.isError).toBe(true))
     expect(keysNotInvalidated(queryClient, keys)).toEqual(keys)

@@ -33,7 +33,7 @@ import {
   validateUnitForContainerType,
 } from '../validation'
 import { GRID_COLLECTION_OF } from './tables'
-import { findTubesUsingBarcode } from '../identifier-resolution'
+import { describeArchivedHolders, findTubesUsingBarcode } from '../identifier-resolution'
 import { CollectionPlanner, targetKey, type CollectionTarget, type GridCollectionType, type PlannedCollection, type Resolution } from './collections'
 import { validateContainerWriteFields, type ContainerWriteField } from './container-fields'
 import {
@@ -459,9 +459,12 @@ async function planContainer(
       const taken = await findTubesUsingBarcode(database, barcode)
       if (taken.length > 0) {
         const asVariant = taken.some((match) => match.barcode === barcode) ? '' : ` as '${taken[0].barcode}'`
+        const archived = describeArchivedHolders(taken)
         problems.push({
           field: 'barcode',
-          message: `Barcode '${barcode}' already exists${asVariant}. Use a different barcode.`,
+          message: archived
+            ? `Barcode '${barcode}' already exists${asVariant} on ${archived}. Archived Containers keep their barcode; use a different barcode.`
+            : `Barcode '${barcode}' already exists${asVariant}. Use a different barcode.`,
           clash: true,
           meta: { kind: 'barcode_in_use', column: 'barcode', value: barcode },
         })

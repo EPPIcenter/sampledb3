@@ -1,9 +1,23 @@
+import {
+  bulkArchivePreviewSchema,
+  bulkArchiveResultSchema,
+  type ArchiveContainerRequest,
+  type BulkArchivePreview,
+  type BulkArchivePreviewRequest,
+  type BulkArchiveRequest,
+  type BulkArchiveResult,
+  type RestoreContainerRequest,
+} from '@sampledb/contract'
 import type { EnrichedContainerWire, SpecimenSummaryWire } from '@sampledb/contract/wire'
+import type { CustodyStatus } from '../custody'
 import { api } from './client'
 import {
+  parseContainerArchive,
   parseContainerDetailWire,
+  parseContainerRestore,
   parseContainerUpdate,
   parseContainersList,
+  parseWithSchema,
   type ParsedContainerDetailWire,
 } from './parse-response'
 
@@ -72,6 +86,7 @@ export type ContainersListParams = {
   specimen_id?: number | string
   location_id?: string
   tag_ids?: string[]
+  custody?: CustodyStatus[]
   page?: number
   limit?: number
 }
@@ -103,5 +118,29 @@ export const containersApi = {
   update: async (id: number, data: ContainerUpdate): Promise<EnrichedContainerWire> => {
     const body = await api.patch<unknown>(`/containers/${id}`, data)
     return parseContainerUpdate(body)
+  },
+
+  /** Archive a Container: it leaves its Collection and Grid position and keeps its record (ADR 0015). */
+  archive: async (id: number, data: ArchiveContainerRequest): Promise<EnrichedContainerWire> => {
+    const body = await api.post<unknown>(`/containers/${id}/archive`, data)
+    return parseContainerArchive(body)
+  },
+
+  /** Return an Archived container to an existing Collection (ADR 0015). */
+  restore: async (id: number, data: RestoreContainerRequest): Promise<EnrichedContainerWire> => {
+    const body = await api.post<unknown>(`/containers/${id}/restore`, data)
+    return parseContainerRestore(body)
+  },
+
+  /** What a bulk archive would archive and skip (ADR 0015). Changes nothing. */
+  previewBulkArchive: async (data: BulkArchivePreviewRequest): Promise<BulkArchivePreview> => {
+    const body = await api.post<unknown>('/containers/archive/preview', data)
+    return parseWithSchema(bulkArchivePreviewSchema, body, 'POST /containers/archive/preview')
+  },
+
+  /** Archive every archivable Container in a selection, in one transaction. */
+  bulkArchive: async (data: BulkArchiveRequest): Promise<BulkArchiveResult> => {
+    const body = await api.post<unknown>('/containers/archive', data)
+    return parseWithSchema(bulkArchiveResultSchema, body, 'POST /containers/archive')
   },
 }

@@ -1,3 +1,4 @@
+import type { ArchiveReason } from '@sampledb/contract'
 import type { Database as SQLiteDatabase } from 'bun:sqlite'
 import type { Database } from '../../db/client'
 import {
@@ -29,6 +30,7 @@ import {
 import type { ContainerType } from '../../lib/container-creation'
 import { computeLocationPath } from '../../lib/locations/location-path'
 import { utcNow } from '../../lib/datetime'
+import { eq } from 'drizzle-orm'
 
 /**
  * Test data factories for creating test entities
@@ -131,7 +133,7 @@ export async function createTestContainerTypeUnit(db: Database, data: {
  */
 export async function createTestStorageContainer(
   db: Database,
-  options?: { specimenId?: number; unitId?: number; created?: string }
+  options?: { specimenId?: number; unitId?: number; created?: string; remainingQuantity?: number }
 ) {
   // Create unit if not provided
   let unitId = options?.unitId
@@ -155,8 +157,8 @@ export async function createTestStorageContainer(
   const [result] = await db.insert(storageContainer).values({
     specimenId,
     unitId: unitId as number,
-    totalQuantity: 1.0,
-    remainingQuantity: 1.0,
+    totalQuantity: Math.max(1.0, options?.remainingQuantity ?? 1.0),
+    remainingQuantity: options?.remainingQuantity ?? 1.0,
     ...(options?.created ? { created: options.created } : {}),
   }).returning()
   return result
@@ -307,6 +309,71 @@ export async function createTestPaper(db: Database, data: {
   return result
 }
 
+export type TestArchivedContainerType = 'micronix_tube' | 'cryovial_tube' | 'static_well' | 'paper'
+
+/**
+ * Seed an Archived container (ADR 0015): a typed Container whose subtype row has no Collection
+ * and no Grid position, with `archived_at` set. Creates the storage container (and its Specimen
+ * and unit when not given). `lastPlacement` fills the last-known placement snapshot columns.
+ */
+export async function createTestArchivedContainer(
+  db: Database,
+  data: {
+    containerType: TestArchivedContainerType
+    /** Micronix and cryovial tubes only. Micronix tubes need one; defaults to `ARCH-<id>`. */
+    barcode?: string | null
+    /** Paper only. */
+    sublabel?: string | null
+    specimenId?: number
+    unitId?: number
+    remainingQuantity?: number
+    archivedAt?: string
+    archivedBy?: number | null
+    archiveReason?: ArchiveReason | null
+    lastPlacement?: {
+      collectionType: 'micronix_plate' | 'cryovial_box' | 'sheet'
+      collectionId?: number | null
+      collectionName?: string | null
+      position?: string | null
+      locationPath?: string | null
+    }
+  },
+) {
+  const created = await createTestStorageContainer(db, { specimenId: data.specimenId, unitId: data.unitId })
+  const id = created.id
+  switch (data.containerType) {
+    case 'micronix_tube':
+      await db.insert(micronixTube).values({ id, collectionId: null, barcode: data.barcode ?? `ARCH-${id}`, position: null })
+      break
+    case 'cryovial_tube':
+      await db.insert(cryovialTube).values({ id, collectionId: null, barcode: data.barcode ?? null, position: null })
+      break
+    case 'static_well':
+      await db.insert(staticWell).values({ id, collectionId: null, position: null })
+      break
+    case 'paper':
+      await db.insert(paper).values({ id, sheetId: null, sublabel: data.sublabel ?? null })
+      break
+  }
+  const snapshot = data.lastPlacement
+  const [container] = await db
+    .update(storageContainer)
+    .set({
+      archivedAt: data.archivedAt ?? utcNow(),
+      archivedBy: data.archivedBy ?? null,
+      archiveReason: data.archiveReason ?? null,
+      archivedFromCollectionType: snapshot?.collectionType ?? null,
+      archivedFromCollectionId: snapshot?.collectionId ?? null,
+      archivedFromCollectionName: snapshot?.collectionName ?? null,
+      archivedFromPosition: snapshot?.position ?? null,
+      archivedFromLocationPath: snapshot?.locationPath ?? null,
+      ...(data.remainingQuantity !== undefined ? { remainingQuantity: data.remainingQuantity } : {}),
+    })
+    .where(eq(storageContainer.id, id))
+    .returning()
+  return container
+}
+
 /**
  * Create a test location (for testing storage type "in use")
  */
@@ -318,6 +385,7 @@ export async function createTestLocation(db: Database, data: {
   canContainCollections?: boolean
   path?: string
   createdBy?: number
+  isExternal?: boolean
 }) {
   const now = utcNow()
   const parentId = data.parentId ?? null
@@ -330,6 +398,7 @@ export async function createTestLocation(db: Database, data: {
     description: data.description,
     canContainCollections: data.canContainCollections ?? false,
     path: materializedPath ?? data.name,
+    isExternal: data.isExternal ?? false,
     createdBy: data.createdBy,
     created: now,
     lastUpdated: now,

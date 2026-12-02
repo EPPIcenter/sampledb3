@@ -15,12 +15,12 @@ import {
   getLocationHierarchyStats,
   countCollectionsAtLocation,
 } from '../lib/location-helpers'
-import { createLocation } from '../lib/location-creation'
-import { ConflictError, handleRouteError, NotFoundError, ValidationError } from '../lib/error-handler'
+import { createLocation, EXTERNAL_LOCATION_ROOT_ONLY_MESSAGE } from '../lib/location-creation'
+import { ConflictError, handleRouteError, NotFoundError, RouteError, ValidationError } from '../lib/error-handler'
 import { createAdminMiddleware, createAuthMiddleware, createMemberMiddleware } from '../middleware/auth'
 import { utcNow } from '../lib/datetime'
 import { requireParam } from '../lib/common-validators'
-import { listLocations } from '../lib/locations/location-read'
+import { listLocations, loadEffectiveIsExternal } from '../lib/locations/location-read'
 import { stripRawAuditColumns } from '../lib/user-attribution'
 import { withWriteTransaction } from '../db/write-transaction'
 import {
@@ -81,6 +81,8 @@ locations.get('/:id', authMiddleware, async (c) => {
     buildLocationPath(sqliteDatabase, id),
     getLocationStorageTypeId(database, id),
   ])
+  // A Location and its children share a root, so they are off-site together.
+  const effectiveIsExternal = (await loadEffectiveIsExternal(database, [id])).get(id) ?? false
 
   // Get storage type name if we have a storage type ID
   let storageTypeName: string | null = null
@@ -165,8 +167,21 @@ locations.get('/:id', authMiddleware, async (c) => {
       path: locationRecord.path || computedPath,
       effectiveStorageTypeId: effectiveStorageTypeId || locationRecord.storageTypeId, // Include effective storage type
       effectiveStorageTypeName: storageTypeName, // Include storage type name
+      effectiveIsExternal,
     },
-    children: children.map(stripRawAuditColumns),
+    children: children.map((child) => ({
+      id: child.id,
+      parentId: child.parentId,
+      name: child.name,
+      storageTypeId: child.storageTypeId,
+      description: child.description,
+      canContainCollections: child.canContainCollections,
+      isExternal: child.isExternal,
+      effectiveIsExternal,
+      path: child.path,
+      created: child.created,
+      lastUpdated: child.lastUpdated,
+    })),
     ancestors: ancestors.map((a) => stripRawAuditColumns(a as unknown as Record<string, unknown>)),
     contents: {
       micronixPlates: plates.map(stripRawAuditColumns),
@@ -215,6 +230,7 @@ locations.post('/', memberMiddleware, async (c) => {
       storageTypeId: z.coerce.string().optional().nullable(),
       description: z.string().optional().nullable(),
       canContainCollections: z.boolean().optional().default(false),
+      isExternal: z.boolean().optional(),
     }).refine(
       (data) => {
         // If parentId is null (root location), storageTypeId is required
@@ -232,12 +248,18 @@ locations.post('/', memberMiddleware, async (c) => {
 
     const data = schema.parse(body)
     const user = c.get('user')
+    // Members create Locations; only an Admin marks a root Location as an External Location
+    // (#185). A child Location asking for it gets createLocation's root-only 400 instead.
+    if (data.parentId == null && data.isExternal === true && user?.role !== 'admin') {
+      throw new RouteError(403, { error: 'Only an admin can mark a Location as external' })
+    }
     const created = await createLocation(database, {
       parentId: data.parentId ?? null,
       name: data.name,
       storageTypeId: data.parentId == null ? (data.storageTypeId ?? null) : null,
       description: data.description ?? null,
       canContainCollections: data.canContainCollections,
+      isExternal: data.isExternal,
       createdBy: user?.id ?? null,
     })
 
@@ -264,6 +286,7 @@ locations.put('/:id', adminMiddleware, async (c) => {
       storageTypeId: z.coerce.string().optional().nullable(),
       description: z.string().optional().nullable(),
       canContainCollections: z.boolean().optional(),
+      isExternal: z.boolean().optional(),
     }).refine(
       (data) => {
         // If parentId is being set to null (becoming root), storageTypeId is required
@@ -335,6 +358,9 @@ locations.put('/:id', adminMiddleware, async (c) => {
     if (isRoot && existing.parentId !== null && !data.storageTypeId) {
       throw new ValidationError('Storage type ID is required when moving a location to the root')
     }
+    if (!isRoot && data.isExternal === true) {
+      throw new ValidationError(EXTERNAL_LOCATION_ROOT_ONLY_MESSAGE)
+    }
 
     // Check for duplicate name if name or parent is being changed
     if (data.name !== undefined || data.parentId !== undefined) {
@@ -370,6 +396,12 @@ locations.put('/:id', adminMiddleware, async (c) => {
     }
     if (data.description !== undefined) updateData.description = data.description ?? null
     if (data.canContainCollections !== undefined) updateData.canContainCollections = data.canContainCollections
+    // Only root Locations are External Locations; moving a root under a parent clears the flag.
+    if (!isRoot) {
+      updateData.isExternal = false
+    } else if (data.isExternal !== undefined) {
+      updateData.isExternal = data.isExternal
+    }
 
     const user = c.get('user')
     if (user) {
@@ -399,7 +431,7 @@ locations.put('/:id', adminMiddleware, async (c) => {
         const changes = buildFieldChanges(
           existing as Record<string, unknown>,
           row as Record<string, unknown>,
-          ['name', 'parentId', 'storageTypeId', 'description', 'canContainCollections', 'path'],
+          ['name', 'parentId', 'storageTypeId', 'description', 'canContainCollections', 'isExternal', 'path'],
           { freeTextFields: new Set(['description']) },
         )
         if (Object.keys(changes).length > 0) {

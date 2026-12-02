@@ -8,6 +8,7 @@
  * Later tickets (#170, #172, #173) may extend this registry as they wire domain events.
  */
 import { z } from 'zod'
+import { archiveReasonSchema } from '@sampledb/contract'
 import type { ActivityCategory } from './types'
 
 export interface ActivityActionDefinition {
@@ -44,6 +45,8 @@ export type CollectionRef = z.infer<typeof collectionRefSchema>
 const emptySummarySchema = z.object({}).strict()
 
 const nonNegInt = z.number().int().nonnegative()
+
+const archivedContainerTypeSchema = z.enum(['micronix_tube', 'cryovial_tube', 'paper', 'static_well'])
 
 export const ACTIVITY_ACTION_REGISTRY = {
   // ---------------------------------------------------------------------------
@@ -223,6 +226,49 @@ export const ACTIVITY_ACTION_REGISTRY = {
       })
       .strict(),
   },
+  'container.archived': {
+    category: 'move',
+    freeTextFields: [],
+    // One Container (from its detail page), or a bulk archive: counts and capped source Collections,
+    // never a list of barcodes or sublabels (ADR 0015).
+    summarySchema: z.union([
+      z
+        .object({
+          containerType: archivedContainerTypeSchema,
+          reason: archiveReasonSchema.optional(),
+          remainingQuantity: fieldChangeSchema.optional(),
+          sourceCollection: collectionRefSchema.optional(),
+          sourcePosition: z.string().min(1).optional(),
+        })
+        .strict(),
+      z
+        .object({
+          archivedCount: z.number().int().positive(),
+          selection: z.enum(['containers', 'collection', 'barcodes']),
+          scope: z.enum(['all', 'unplaced']).optional(),
+          containerTypes: z.array(archivedContainerTypeSchema).max(4),
+          reason: archiveReasonSchema.optional(),
+          zeroedCount: nonNegInt.optional(),
+          skippedCount: nonNegInt.optional(),
+          sourceCollections: z.array(collectionRefSchema).optional(),
+          sourceCollectionsTotal: nonNegInt.optional(),
+          sourceCollectionsTruncated: z.boolean().optional(),
+        })
+        .strict(),
+    ]),
+  },
+  'container.restored': {
+    category: 'move',
+    freeTextFields: [],
+    summarySchema: z
+      .object({
+        containerType: z.enum(['micronix_tube', 'cryovial_tube', 'paper', 'static_well']),
+        targetCollection: collectionRefSchema,
+        targetPosition: z.string().min(1).optional(),
+        remainingQuantity: fieldChangeSchema.optional(),
+      })
+      .strict(),
+  },
   'location.created': {
     category: 'data',
     freeTextFields: [],
@@ -231,6 +277,7 @@ export const ACTIVITY_ACTION_REGISTRY = {
         path: z.string().min(1).optional(),
         storageType: z.string().nullable().optional(),
         canContainCollections: z.boolean().optional(),
+        isExternal: z.boolean().optional(),
         parentPath: z.string().nullable().optional(),
         createdCount: nonNegInt.optional(),
       })

@@ -31,7 +31,8 @@ export type ContainerPlacementFields = {
 
 /** Placement-only collection info from a resolved placement bundle row. */
 export function projectContainerCollection(placement: ContainerPlacement): CollectionInfo | null {
-  if (placement.containerType === 'unknown') {
+  // An unknown-type Container and an Archived container both have no Collection.
+  if (placement.collection == null) {
     return null
   }
 

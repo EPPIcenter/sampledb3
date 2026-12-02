@@ -5,6 +5,7 @@
  * Only user-facing and specimen/source details are included.
  */
 import type { UserAttributionWire } from '@sampledb/contract/wire'
+import { getContainerStatusLabel } from './container-custody'
 import { getExportColumnLabel } from './export-columns'
 
 export interface CollectionTableColumn {
@@ -27,6 +28,7 @@ interface ContainerSource {
 /** Minimal container shape from collection detail API responses. */
 export interface CollectionEntryContainer {
   remainingQuantity?: number
+  archivedAt?: string | null
   comment?: string | null
   tags?: Array<{ id: number; name: string }>
   source?: ContainerSource | null
@@ -133,12 +135,7 @@ export function buildCollectionTableRow(entry: CollectionTableEntry): Collection
   const container = entry.container
   const source = container?.source
   const context = entry.context
-  const status =
-    container != null
-      ? container.remainingQuantity != null && container.remainingQuantity > 0
-        ? 'In Use'
-        : 'Exhausted'
-      : ''
+  const status = container != null ? getContainerStatusLabel(container) : ''
 
   const subjectName =
     source?.type === 'subject' || source?.type === 'control' ? (source.name ?? '') : ''

@@ -66,7 +66,7 @@ export function groupResolveResults(
     const entry = entryByKey.get(key)
     if (!entry) continue
     if (!response.container) {
-      // The server found several Containers for this identifier and won't pick one.
+      // The server won't move this identifier: it names several Containers or an Archived container.
       if (response.error !== undefined) {
         resolvedKeys.add(key)
         outcomes[entry.fileIndex].errors.push({ row: entry.rowIndex + 1, error: response.error })

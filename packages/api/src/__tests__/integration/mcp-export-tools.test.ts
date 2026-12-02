@@ -472,6 +472,7 @@ describe('MCP export tools & download links', () => {
         expect(data.rowCount).toBe(1)
         expect(data.summary).toEqual({
           totalContainers: 1,
+          archivedCount: 0,
           barcodesFound: ['00012345'],
           barcodesFoundCount: 1,
           barcodesFoundTruncated: false,

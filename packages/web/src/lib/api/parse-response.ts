@@ -97,6 +97,16 @@ export function parseContainerUpdate(body: unknown): EnrichedContainerWire {
   return parseWithSchema(containerUpdateWireSchema, body, 'PATCH /containers/:id').container
 }
 
+/** Parse the POST /containers/:id/archive body and return the Archived container. */
+export function parseContainerArchive(body: unknown): EnrichedContainerWire {
+  return parseWithSchema(containerUpdateWireSchema, body, 'POST /containers/:id/archive').container
+}
+
+/** Parse the POST /containers/:id/restore body and return the restored Container. */
+export function parseContainerRestore(body: unknown): EnrichedContainerWire {
+  return parseWithSchema(containerUpdateWireSchema, body, 'POST /containers/:id/restore').container
+}
+
 export type ContainersListResult = {
   containers: EnrichedContainerWire[]
   pagination?: { page: number; limit: number; total: number; totalPages: number }

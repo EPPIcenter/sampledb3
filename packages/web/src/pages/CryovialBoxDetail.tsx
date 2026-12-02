@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom'
 import EntityBreadcrumbs from '../components/EntityBreadcrumbs'
+import OffSiteBadge from '../components/OffSiteBadge'
 import RecordAuthorship from '../components/RecordAuthorship'
 import RecordHistoryPanel from '../components/RecordHistoryPanel'
 import CollectionGrid from '../components/CollectionGrid'
@@ -21,6 +22,8 @@ import EmptyCollectionDeleteDialog from '../components/EmptyCollectionDeleteDial
 import UnplacedContainersSection from '../components/UnplacedContainersSection'
 import { gridAxes } from '@sampledb/contract'
 import CollectionDeleteButton from '../components/CollectionDeleteButton'
+import CollectionBulkArchiveActions from '../components/CollectionBulkArchiveActions'
+import { useUser } from '../contexts/UserContext'
 import { getCollectionKindLabel } from '../lib/collections-browse'
 import '../styles/storage.css'
 
@@ -34,6 +37,8 @@ export default function CryovialBoxDetail() {
   const detailStatus = fromQuery(dataQuery)
   const [viewMode, setViewMode] = useState<'grid' | 'table'>('grid')
   const [deleteMode, setDeleteMode] = useState<'empty' | 'cascade' | null>(null)
+  const { canWrite } = useUser()
+  const [selectedIds, setSelectedIds] = useState<ReadonlySet<number>>(() => new Set())
   const {
     configurations: viewConfigurations,
     selectedConfigId,
@@ -90,9 +95,10 @@ export default function CryovialBoxDetail() {
     }
   }, [data])
 
-  const tableRows = useMemo(() => {
-    if (!data?.positions) return []
-    const positions = data.positions as Record<string, (CollectionTableEntry & { kind?: string })[]>
+  const { rows: tableRows, containerIds: tableContainerIds } = useMemo(() => {
+    const containerIds: number[] = []
+    if (!data?.positions) return { rows: [], containerIds }
+    const positions = data.positions as Record<string, (CollectionTableEntry & { kind?: string; id: number })[]>
     const box = data.box
     const context = { collectionName: box.name, locationPath: box.locationPath ?? undefined }
     const rows: ReturnType<typeof buildCollectionTableRow>[] = []
@@ -101,6 +107,7 @@ export default function CryovialBoxDetail() {
         const key = `${row}${col.padStart(2, '0')}`
         const entries = positions[key] ?? []
         entries.forEach((entry) => {
+          containerIds.push(entry.id)
           rows.push(
             buildCollectionTableRow({
               position: entry.position,
@@ -114,7 +121,8 @@ export default function CryovialBoxDetail() {
       })
     })
     // Unplaced Containers follow the grid, labelled with their stored position.
-    for (const entry of data.unplaced as Array<CollectionTableEntry & { kind?: string }>) {
+    for (const entry of data.unplaced as Array<CollectionTableEntry & { kind?: string; id: number }>) {
+      containerIds.push(entry.id)
       rows.push(
         buildCollectionTableRow({
           position: entry.position ?? '',
@@ -125,7 +133,7 @@ export default function CryovialBoxDetail() {
         })
       )
     }
-    return rows
+    return { rows, containerIds }
   }, [data, layout])
 
   const tableColumns = useMemo(() => {
@@ -176,6 +184,7 @@ export default function CryovialBoxDetail() {
   const { box, positions, unplaced } = data
   const isEmpty =
     Object.values(positions).every((list) => list.length === 0) && unplaced.length === 0
+  const selectedContainerIds = tableContainerIds.filter((id) => selectedIds.has(id))
 
   const breadcrumbItems = [
     { label: 'Locations', to: '/locations' },
@@ -192,11 +201,23 @@ export default function CryovialBoxDetail() {
         <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
           <div>
         <EntityBreadcrumbs items={breadcrumbItems} />
-        <h1 className="text-3xl font-bold">
-          Cryovial Box {box.name}
-        </h1>
+        <div className="flex flex-wrap items-center gap-2">
+          <h1 className="text-3xl font-bold">
+            Cryovial Box {box.name}
+          </h1>
+          <OffSiteBadge offSite={box.location?.effectiveIsExternal} />
+        </div>
           </div>
-          <CollectionDeleteButton isEmpty={isEmpty} onClick={() => setDeleteMode(isEmpty ? 'empty' : 'cascade')} />
+          <div className="flex flex-wrap items-center gap-2 sm:justify-end">
+            <CollectionBulkArchiveActions
+              collection={{ type: 'cryovial_box', id: box.id, name: String(box.name) }}
+              containerCount={tableContainerIds.length}
+              unplacedCount={unplaced.length}
+              selectedContainerIds={viewMode === 'table' ? selectedContainerIds : []}
+              onArchived={() => setSelectedIds(new Set())}
+            />
+            <CollectionDeleteButton isEmpty={isEmpty} onClick={() => setDeleteMode(isEmpty ? 'empty' : 'cascade')} />
+          </div>
         </div>
         {box.barcode && (
           <p className="mt-1 text-sm font-mono" style={{ color: 'rgb(var(--app-text-muted))' }}>Barcode: {box.barcode}</p>
@@ -392,6 +413,9 @@ export default function CryovialBoxDetail() {
               columns={tableColumns}
               rows={tableRows}
               exportFilename={`cryovial-box-${box.name || 'unnamed'}.csv`}
+              selection={
+                canWrite ? { rowContainerIds: tableContainerIds, selectedIds, onChange: setSelectedIds } : undefined
+              }
             />
           )}
         </div>

@@ -16,6 +16,7 @@ import {
   createTestContainerTypeUnit,
   createTestStorageContainer,
   createTestMicronixTube,
+  createTestArchivedContainer,
 } from '../../../__tests__/helpers/factories'
 import type { Database } from '../../../db/client'
 import {
@@ -493,6 +494,22 @@ describe('Specimen registration', () => {
 
       expect(error.errors).toMatchObject([
         { entryIndex: 0, containerIndex: 0, field: 'barcode', kind: 'barcode_in_use', message: "Barcode 'MX-9' already exists. Use a different barcode." },
+      ])
+    })
+
+    it('rejects a barcode an Archived container keeps and names that Container', async () => {
+      const archived = await createTestArchivedContainer(db, { containerType: 'cryovial_tube', barcode: 'CV-ARCH', unitId })
+
+      const error = await rejection([entry([tube('cv-arch', { name: 'P1', position: 'A01' })])])
+
+      expect(error.errors).toMatchObject([
+        {
+          entryIndex: 0,
+          containerIndex: 0,
+          field: 'barcode',
+          kind: 'barcode_in_use',
+          message: `Barcode 'cv-arch' already exists as 'CV-ARCH' on archived Container ${archived.id}. Archived Containers keep their barcode; use a different barcode.`,
+        },
       ])
     })
 

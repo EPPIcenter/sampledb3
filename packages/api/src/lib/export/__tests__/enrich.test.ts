@@ -14,7 +14,9 @@ import {
   createTestControlDefinition,
   createTestControlBatch,
   createTestTag,
+  createTestArchivedContainer,
 } from '../../../__tests__/helpers/factories'
+import { createTestUser } from '../../../__tests__/helpers/auth-helpers'
 import type { Database } from '../../../db/client'
 import { micronixTube, storageContainerTag, box, sheet, paper } from '../../../db/schema'
 import { utcNow } from '../../datetime'
@@ -248,5 +250,117 @@ describe('enrichContainerData', () => {
     expect(enriched).toHaveLength(1)
     expect(enriched[0].tags).toBe('Hold, QC')
     expect('state' in enriched[0]).toBe(false)
+  })
+
+  describe('Archived containers (ADR 0015)', () => {
+    it("reports an Archived container's status as Archived even with remaining quantity, with every archive column", async () => {
+      const archiver = await createTestUser(testDb, { email: 'arch@test.com', name: 'Ada Archiver', role: 'member' })
+      const study = await createTestStudy(testDb, { title: 'Archive Study', shortCode: 'ARC1', leadPerson: 'Lead' })
+      const subject = await createTestStudySubject(testDb, { studyId: study.id, name: 'Arc-Subj' })
+      const specimenType = await createTestSpecimenType(testDb, { name: 'Blood' })
+      const spec = await createTestSpecimen(testDb, specimenType.id, { studySubjectId: subject.id })
+      const archived = await createTestArchivedContainer(testDb, {
+        containerType: 'micronix_tube',
+        barcode: 'MT-GONE',
+        specimenId: spec.id,
+        remainingQuantity: 40,
+        archivedAt: '2026-11-30 12:00:00',
+        archivedBy: archiver.id,
+        archiveReason: 'shipped',
+        lastPlacement: {
+          collectionType: 'micronix_plate',
+          collectionId: 41,
+          collectionName: 'Plate-Old',
+          position: 'B07',
+          locationPath: 'Freezer/Shelf 2',
+        },
+      })
+
+      const [row] = await enrichContainerData(testDb, [archived])
+
+      expect(row).toMatchObject({
+        container_id: archived.id,
+        barcode: 'MT-GONE',
+        status: 'Archived',
+        custody_status: 'Archived',
+        archived_at: '2026-11-30 12:00:00',
+        archive_reason: 'shipped',
+        archived_by: 'Ada Archiver',
+        last_collection_name: 'Plate-Old',
+        last_position: 'B07',
+      })
+      expect(row?.position).toBeUndefined()
+      expect(row?.collection_name).toBeUndefined()
+    })
+
+    it('leaves archive columns empty for an Archived container with no reason, user or snapshot', async () => {
+      const specimenType = await createTestSpecimenType(testDb, { name: 'Blood' })
+      const study = await createTestStudy(testDb, { title: 'Bare', shortCode: 'BARE', leadPerson: 'Lead' })
+      const subject = await createTestStudySubject(testDb, { studyId: study.id, name: 'Bare-Subj' })
+      const spec = await createTestSpecimen(testDb, specimenType.id, { studySubjectId: subject.id })
+      const archived = await createTestArchivedContainer(testDb, {
+        containerType: 'paper',
+        specimenId: spec.id,
+        archivedAt: '2026-11-30 12:00:00',
+      })
+
+      const [row] = await enrichContainerData(testDb, [archived])
+
+      expect(row).toMatchObject({ status: 'Archived', custody_status: 'Archived', archived_at: '2026-11-30 12:00:00' })
+      expect(row?.archive_reason).toBeUndefined()
+      expect(row?.archived_by).toBeUndefined()
+      expect(row?.last_collection_name).toBeUndefined()
+      expect(row?.last_position).toBeUndefined()
+    })
+
+    it('reports a stored Container as On-site with no archive columns', async () => {
+      const study = await createTestStudy(testDb, { title: 'Stored', shortCode: 'STO1', leadPerson: 'Lead' })
+      const subject = await createTestStudySubject(testDb, { studyId: study.id, name: 'Stored-Subj' })
+      const specimenType = await createTestSpecimenType(testDb, { name: 'Blood' })
+      const spec = await createTestSpecimen(testDb, specimenType.id, { studySubjectId: subject.id })
+      const storageType = await createTestStorageType(testDb, { name: 'Freezer' })
+      const loc = await createTestLocation(testDb, {
+        name: 'Slot',
+        storageTypeId: String(storageType.id),
+        canContainCollections: true,
+      })
+      const plate = await createTestMicronixPlate(testDb, { name: 'Plate-Live', locationId: loc.id })
+      const container = await createMicronixContainer(testDb, spec.id, plate, 'MT-LIVE', 'A01')
+
+      const [row] = await enrichContainerData(testDb, [container])
+
+      expect(row?.custody_status).toBe('On-site')
+      for (const key of ['archived_at', 'archive_reason', 'archived_by', 'last_collection_name', 'last_position'] as const) {
+        expect(row?.[key]).toBeUndefined()
+      }
+    })
+
+    it('reports a Container under an External Location as Off-site with no archive columns', async () => {
+      const study = await createTestStudy(testDb, { title: 'Shipped', shortCode: 'SHP1', leadPerson: 'Lead' })
+      const subject = await createTestStudySubject(testDb, { studyId: study.id, name: 'Shipped-Subj' })
+      const specimenType = await createTestSpecimenType(testDb, { name: 'Blood' })
+      const spec = await createTestSpecimen(testDb, specimenType.id, { studySubjectId: subject.id })
+      const storageType = await createTestStorageType(testDb, { name: 'Shipping' })
+      const shipped = await createTestLocation(testDb, {
+        name: 'Shipped',
+        storageTypeId: String(storageType.id),
+        isExternal: true,
+      })
+      const collaborator = await createTestLocation(testDb, {
+        name: 'Collaborator X',
+        parentId: shipped.id,
+        canContainCollections: true,
+      })
+      const plate = await createTestMicronixPlate(testDb, { name: 'Plate-Away', locationId: collaborator.id })
+      const container = await createMicronixContainer(testDb, spec.id, plate, 'MT-AWAY', 'A01')
+
+      const [row] = await enrichContainerData(testDb, [container])
+
+      expect(row?.custody_status).toBe('Off-site')
+      expect(row?.status).toBe('In Use')
+      for (const key of ['archived_at', 'archive_reason', 'archived_by', 'last_collection_name', 'last_position'] as const) {
+        expect(row?.[key]).toBeUndefined()
+      }
+    })
   })
 })

@@ -12,7 +12,7 @@ import {
   sheet,
   storageContainer,
 } from '../db/schema'
-import { eq, and, inArray, isNull } from 'drizzle-orm'
+import { eq, and, inArray, isNotNull } from 'drizzle-orm'
 import { utcNow } from './datetime'
 import { capCollectionRefs, recordActivity, type ActivityTarget, type CollectionRef } from './activity'
 import { chunkArray, SQL_IN_CHUNK_SIZE } from './sql-helpers'
@@ -21,6 +21,7 @@ import { checkGridPositionOccupancy } from './container-occupancy'
 import { normalizePosition } from './normalize-position'
 import { parseGridPosition, type GridCollectionType } from '@sampledb/contract'
 import { AmbiguousBarcodeError, resolveContainerByBarcode } from './identifier-resolution'
+import { ValidationError as RequestValidationError } from './error-handler'
 import type { ContainerSubtype } from './container-placement'
 
 /** Staging prefix for position updates so swaps on one plate do not violate UNIQUE(collection_id, position) mid-transaction. */
@@ -108,12 +109,11 @@ export async function resolveContainerByPosition(
         .get()
 
       if (cryovial) {
-        const boxRec = await database.select({ name: cryovialBox.name }).from(cryovialBox).where(eq(cryovialBox.id, cryovial.collectionId)).get()
         return {
           containerId: cryovial.id,
           containerType: 'cryovial_tube',
-          currentCollectionId: cryovial.collectionId,
-          currentCollectionName: boxRec?.name || null,
+          currentCollectionId: collectionId,
+          currentCollectionName: await cryovialBoxName(database, collectionId),
           currentCollectionType: 'cryovial_box',
           currentPosition: cryovial.position || null,
           barcode: cryovial.barcode || null,
@@ -130,12 +130,11 @@ export async function resolveContainerByPosition(
         .get()
 
       if (tubeRec) {
-        const plate = await database.select({ name: micronixPlate.name }).from(micronixPlate).where(eq(micronixPlate.id, tubeRec.collectionId)).get()
         return {
           containerId: tubeRec.id,
           containerType: 'micronix_tube',
-          currentCollectionId: tubeRec.collectionId,
-          currentCollectionName: plate?.name || null,
+          currentCollectionId: collectionId,
+          currentCollectionName: await micronixPlateName(database, collectionId),
           currentCollectionType: 'micronix_plate',
           currentPosition: tubeRec.position || null,
           barcode: tubeRec.barcode,
@@ -149,12 +148,11 @@ export async function resolveContainerByPosition(
         .get()
 
       if (well) {
-        const plate = await database.select({ name: micronixPlate.name }).from(micronixPlate).where(eq(micronixPlate.id, well.collectionId)).get()
         return {
           containerId: well.id,
           containerType: 'static_well',
-          currentCollectionId: well.collectionId,
-          currentCollectionName: plate?.name || null,
+          currentCollectionId: collectionId,
+          currentCollectionName: await micronixPlateName(database, collectionId),
           currentCollectionType: 'micronix_plate',
           currentPosition: well.position || null,
           barcode: null,
@@ -202,6 +200,25 @@ export interface ContainerIdentifier {
   containerId?: number
 }
 
+// Name of a Container's Collection, or null when it has none (an Archived container) or the row is gone.
+async function micronixPlateName(database: Database, id: number | null): Promise<string | null> {
+  if (id == null) return null
+  const row = await database.select({ name: micronixPlate.name }).from(micronixPlate).where(eq(micronixPlate.id, id)).get()
+  return row?.name || null
+}
+
+async function cryovialBoxName(database: Database, id: number | null): Promise<string | null> {
+  if (id == null) return null
+  const row = await database.select({ name: cryovialBox.name }).from(cryovialBox).where(eq(cryovialBox.id, id)).get()
+  return row?.name || null
+}
+
+async function sheetName(database: Database, id: number | null): Promise<string | null> {
+  if (id == null) return null
+  const row = await database.select({ name: sheet.name }).from(sheet).where(eq(sheet.id, id)).get()
+  return row?.name || null
+}
+
 /**
  * Resolve container by container ID
  */
@@ -211,7 +228,7 @@ export async function resolveContainerByContainerId(database: Database, containe
     containerId: micronix.id,
     containerType: 'micronix_tube',
     currentCollectionId: micronix.collectionId,
-    currentCollectionName: (await database.select({ name: micronixPlate.name }).from(micronixPlate).where(eq(micronixPlate.id, micronix.collectionId)).get())?.name || null,
+    currentCollectionName: await micronixPlateName(database, micronix.collectionId),
     currentCollectionType: 'micronix_plate',
     currentPosition: micronix.position,
     barcode: micronix.barcode,
@@ -222,7 +239,7 @@ export async function resolveContainerByContainerId(database: Database, containe
     containerId: cryovial.id,
     containerType: 'cryovial_tube',
     currentCollectionId: cryovial.collectionId,
-    currentCollectionName: (await database.select({ name: cryovialBox.name }).from(cryovialBox).where(eq(cryovialBox.id, cryovial.collectionId)).get())?.name || null,
+    currentCollectionName: await cryovialBoxName(database, cryovial.collectionId),
     currentCollectionType: 'cryovial_box',
     currentPosition: cryovial.position,
     barcode: cryovial.barcode,
@@ -233,7 +250,7 @@ export async function resolveContainerByContainerId(database: Database, containe
     containerId: well.id,
     containerType: 'static_well',
     currentCollectionId: well.collectionId,
-    currentCollectionName: (await database.select({ name: micronixPlate.name }).from(micronixPlate).where(eq(micronixPlate.id, well.collectionId)).get())?.name || null,
+    currentCollectionName: await micronixPlateName(database, well.collectionId),
     currentCollectionType: 'micronix_plate',
     currentPosition: well.position,
     barcode: null,
@@ -244,7 +261,7 @@ export async function resolveContainerByContainerId(database: Database, containe
     containerId: paperRec.id,
     containerType: 'paper',
     currentCollectionId: paperRec.sheetId,
-    currentCollectionName: (await database.select({ name: sheet.name }).from(sheet).where(eq(sheet.id, paperRec.sheetId)).get())?.name || null,
+    currentCollectionName: await sheetName(database, paperRec.sheetId),
     currentCollectionType: 'sheet',
     currentPosition: null,
     barcode: paperRec.sublabel,
@@ -272,23 +289,62 @@ export async function resolveContainerByIdentifier(database: Database, identifie
   return null
 }
 
+/**
+ * A Scan move named an Archived container. It has no Collection to move from; Return to storage
+ * places it back (ADR 0015).
+ */
+export class ArchivedContainerMoveError extends RequestValidationError {
+  constructor(readonly container: ContainerInfo) {
+    const name = container.barcode ? `"${container.barcode}"` : `ID ${container.containerId}`
+    super(`Container ${name} is archived. Return it to storage before moving it.`, {
+      code: 'CONTAINER_ARCHIVED',
+      containerId: container.containerId,
+    })
+    this.name = 'ArchivedContainerMoveError'
+  }
+}
+
+/** Which of `containerIds` are Archived containers. */
+async function findArchivedContainerIds(database: Database, containerIds: number[]): Promise<Set<number>> {
+  const archived = new Set<number>()
+  for (const idChunk of chunkArray([...new Set(containerIds)], SQL_IN_CHUNK_SIZE)) {
+    const rows = await database
+      .select({ id: storageContainer.id })
+      .from(storageContainer)
+      .where(and(inArray(storageContainer.id, idChunk), isNotNull(storageContainer.archivedAt)))
+    for (const row of rows) archived.add(row.id)
+  }
+  return archived
+}
+
 export function containerIdentifierKey(identifier: ContainerIdentifier): string {
   return identifier.type === 'barcode' ? identifier.barcode! : identifier.type === 'position' ? `${identifier.sourceCollectionName}:${identifier.sourcePosition}` : `container_${identifier.containerId}`
 }
 
-/** What each identifier resolved to, by `containerIdentifierKey`; identifiers that match nothing are absent. */
+/**
+ * What each identifier resolved to, by `containerIdentifierKey`; identifiers that match nothing
+ * are absent. An identifier a Scan move can't use (an ambiguous barcode or an Archived container)
+ * resolves to the error that explains why.
+ */
 export async function resolveContainersByIdentifiers(
   database: Database,
   identifiers: ContainerIdentifier[],
-): Promise<Map<string, { container: ContainerInfo } | { ambiguous: AmbiguousBarcodeError }>> {
-  const results = new Map<string, { container: ContainerInfo } | { ambiguous: AmbiguousBarcodeError }>()
+): Promise<Map<string, { container: ContainerInfo } | { error: AmbiguousBarcodeError | ArchivedContainerMoveError }>> {
+  const results = new Map<string, { container: ContainerInfo } | { error: AmbiguousBarcodeError | ArchivedContainerMoveError }>()
   for (const identifier of identifiers) {
     try {
       const container = await resolveContainerByIdentifier(database, identifier)
       if (container) results.set(containerIdentifierKey(identifier), { container })
     } catch (error) {
       if (!(error instanceof AmbiguousBarcodeError)) throw error
-      results.set(containerIdentifierKey(identifier), { ambiguous: error })
+      results.set(containerIdentifierKey(identifier), { error })
+    }
+  }
+  const resolvedIds = [...results.values()].flatMap((resolved) => ('container' in resolved ? [resolved.container.containerId] : []))
+  const archivedIds = await findArchivedContainerIds(database, resolvedIds)
+  for (const [key, resolved] of results) {
+    if ('container' in resolved && archivedIds.has(resolved.container.containerId)) {
+      results.set(key, { error: new ArchivedContainerMoveError(resolved.container) })
     }
   }
   return results
@@ -331,12 +387,22 @@ export async function executeMoves(
       targetCollectionId?: number
     }> = []
 
+    // An Archived container has no Collection to move from; it goes back by Return to storage.
+    const archivedIds = await findArchivedContainerIds(
+      database,
+      resolvedMoves.flatMap((resolved) => (resolved.info ? [resolved.info.containerId] : [])),
+    )
+
     // A Container moves to one place per request. A later row naming it again, by any
     // identifier, is rejected, as executeCollectionMoves rejects a repeated Collection.
     const seenContainerIds = new Set<number>()
     for (const resolved of resolvedMoves) {
       if (!resolved.info) {
         errors.push({ row: resolved.row, error: resolved.error })
+        continue
+      }
+      if (archivedIds.has(resolved.info.containerId)) {
+        errors.push({ row: resolved.row, error: new ArchivedContainerMoveError(resolved.info).message })
         continue
       }
       if (seenContainerIds.has(resolved.info.containerId)) {

@@ -38,6 +38,20 @@ function getCollectionDetailUrl(type: EmptyCollectionItem['type'] | 'sheet', id:
   }
 }
 
+function getContainerCollectionType(
+  containerType: 'micronix_tube' | 'cryovial_tube' | 'paper' | 'static_well',
+): EmptyCollectionItem['type'] | 'sheet' {
+  switch (containerType) {
+    case 'cryovial_tube':
+      return 'cryovial_box'
+    case 'paper':
+      return 'sheet'
+    case 'micronix_tube':
+    case 'static_well':
+      return 'micronix_plate'
+  }
+}
+
 function IntegritySection({
   title,
   count,
@@ -685,6 +699,147 @@ export default function AdminDataIntegrityReport() {
                     </Link>
                   </td>
                   <td className="px-4 py-3 text-sm font-mono">{row.position}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </IntegritySection>
+
+      <IntegritySection
+        title="Archived Containers with a Collection or Grid position"
+        count={report.archivedContainersWithPlacement.length}
+        description="Archived Containers (archived_at set) that still reference a Collection or Grid position. Archiving should detach a Container from its Collection and clear its position."
+      >
+        <div className="overflow-x-auto">
+          <table className="admin-table min-w-full">
+            <thead>
+              <tr>
+                <th className="px-4 py-3 text-left text-xs font-medium text-app-text-muted uppercase tracking-wider">Container ID</th>
+                <th className="px-4 py-3 text-left text-xs font-medium text-app-text-muted uppercase tracking-wider">Type</th>
+                <th className="px-4 py-3 text-left text-xs font-medium text-app-text-muted uppercase tracking-wider">Archived at</th>
+                <th className="px-4 py-3 text-left text-xs font-medium text-app-text-muted uppercase tracking-wider">Collection ID</th>
+                <th className="px-4 py-3 text-left text-xs font-medium text-app-text-muted uppercase tracking-wider">Position</th>
+              </tr>
+            </thead>
+            <tbody className="bg-app-card divide-y divide-app-border">
+              {report.archivedContainersWithPlacement.map((row) => (
+                <tr key={`${row.containerType}-${row.id}`} className="hover:bg-app-surface">
+                  <td className="px-4 py-3 text-sm">
+                    <Link to={`/containers/${row.id}`} className="text-[rgb(var(--app-accent))] hover:underline">
+                      {row.id}
+                    </Link>
+                  </td>
+                  <td className="px-4 py-3 text-sm">{row.containerType}</td>
+                  <td className="px-4 py-3 text-sm font-mono">{row.archivedAt}</td>
+                  <td className="px-4 py-3 text-sm">
+                    {row.collectionId != null ? (
+                      <Link
+                        to={getCollectionDetailUrl(getContainerCollectionType(row.containerType), row.collectionId)}
+                        className="text-[rgb(var(--app-accent))] hover:underline"
+                      >
+                        {row.collectionId}
+                      </Link>
+                    ) : (
+                      '—'
+                    )}
+                  </td>
+                  <td className="px-4 py-3 text-sm font-mono">{row.position ?? '—'}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </IntegritySection>
+
+      <IntegritySection
+        title="Non-archived Containers without a Collection"
+        count={report.unarchivedContainersWithoutCollection.length}
+        description="Typed Containers whose archived_at is unset but whose subtype row has no Collection (collection_id or sheet_id is NULL). Return each Container to a Collection or archive it."
+      >
+        <div className="overflow-x-auto">
+          <table className="admin-table min-w-full">
+            <thead>
+              <tr>
+                <th className="px-4 py-3 text-left text-xs font-medium text-app-text-muted uppercase tracking-wider">Container ID</th>
+                <th className="px-4 py-3 text-left text-xs font-medium text-app-text-muted uppercase tracking-wider">Type</th>
+              </tr>
+            </thead>
+            <tbody className="bg-app-card divide-y divide-app-border">
+              {report.unarchivedContainersWithoutCollection.map((row) => (
+                <tr key={`${row.containerType}-${row.id}`} className="hover:bg-app-surface">
+                  <td className="px-4 py-3 text-sm">
+                    <Link to={`/containers/${row.id}`} className="text-[rgb(var(--app-accent))] hover:underline">
+                      {row.id}
+                    </Link>
+                  </td>
+                  <td className="px-4 py-3 text-sm">{row.containerType}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </IntegritySection>
+
+      <IntegritySection
+        title="Non-archived Containers with stale archive metadata"
+        count={report.unarchivedContainersWithArchiveMetadata.length}
+        description="Containers whose archived_at is unset but still carry archived_by, archive_reason, or last-known placement snapshot fields. Return to storage should clear all archive metadata."
+      >
+        <div className="overflow-x-auto">
+          <table className="admin-table min-w-full">
+            <thead>
+              <tr>
+                <th className="px-4 py-3 text-left text-xs font-medium text-app-text-muted uppercase tracking-wider">Container ID</th>
+                <th className="px-4 py-3 text-left text-xs font-medium text-app-text-muted uppercase tracking-wider">Populated fields</th>
+              </tr>
+            </thead>
+            <tbody className="bg-app-card divide-y divide-app-border">
+              {report.unarchivedContainersWithArchiveMetadata.map((row) => (
+                <tr key={row.id} className="hover:bg-app-surface">
+                  <td className="px-4 py-3 text-sm">
+                    <Link to={`/containers/${row.id}`} className="text-[rgb(var(--app-accent))] hover:underline">
+                      {row.id}
+                    </Link>
+                  </td>
+                  <td className="px-4 py-3 text-sm font-mono">{row.populatedFields.join(', ')}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </IntegritySection>
+
+      <IntegritySection
+        title="Non-root External Locations"
+        count={report.nonRootExternalLocations.length}
+        description="Non-root Locations (with a parent) that have is_external set directly. Only root Locations may be marked as External Locations; descendants inherit the setting from their root."
+      >
+        <div className="overflow-x-auto">
+          <table className="admin-table min-w-full">
+            <thead>
+              <tr>
+                <th className="px-4 py-3 text-left text-xs font-medium text-app-text-muted uppercase tracking-wider">Location ID</th>
+                <th className="px-4 py-3 text-left text-xs font-medium text-app-text-muted uppercase tracking-wider">Name</th>
+                <th className="px-4 py-3 text-left text-xs font-medium text-app-text-muted uppercase tracking-wider">Parent ID</th>
+                <th className="px-4 py-3 text-left text-xs font-medium text-app-text-muted uppercase tracking-wider">Path</th>
+              </tr>
+            </thead>
+            <tbody className="bg-app-card divide-y divide-app-border">
+              {report.nonRootExternalLocations.map((loc) => (
+                <tr key={loc.id} className="hover:bg-app-surface">
+                  <td className="px-4 py-3 text-sm">
+                    <Link to={`/locations/${loc.id}`} className="text-[rgb(var(--app-accent))] hover:underline">
+                      {loc.id}
+                    </Link>
+                  </td>
+                  <td className="px-4 py-3 text-sm font-medium">{loc.name}</td>
+                  <td className="px-4 py-3 text-sm">
+                    <Link to={`/locations/${loc.parentId}`} className="text-[rgb(var(--app-accent))] hover:underline">
+                      {loc.parentId}
+                    </Link>
+                  </td>
+                  <td className="px-4 py-3 text-sm">{loc.path ?? '—'}</td>
                 </tr>
               ))}
             </tbody>

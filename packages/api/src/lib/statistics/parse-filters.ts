@@ -1,14 +1,16 @@
 import type { Context } from 'hono'
+import { readCustodyQueryParams } from '../container-selection'
 import { collectionDateFilter, timestampFilter } from '../date-filters'
 import { idListQueryParam, idQueryParam } from '../query-params'
 import type { StatisticsFilters } from './types'
 
 /**
- * Parse dashboard statistics query parameters from a Hono request. A malformed date bound or
- * a non-numeric id throws a `ValidationError` (400).
+ * Parse dashboard statistics query parameters from a Hono request. A malformed date bound,
+ * non-numeric id, or unrecognised custody value throws a `ValidationError` (400).
  */
 export function parseStatisticsFilters(c: Context): StatisticsFilters {
   const tagIds = idListQueryParam('tag_ids', c.req.queries('tag_ids') || c.req.queries('tag_ids[]'))
+  const custody = readCustodyQueryParams(c.req)
 
   return {
     study: c.req.query('study'),
@@ -17,6 +19,7 @@ export function parseStatisticsFilters(c: Context): StatisticsFilters {
     container_type: c.req.query('container_type'),
     tag_ids: tagIds,
     location_id: idQueryParam('location_id', c.req.query('location_id')),
+    custody,
     collection_date_from: collectionDateFilter('collection_date_from', c.req.query('collection_date_from')),
     collection_date_to: collectionDateFilter('collection_date_to', c.req.query('collection_date_to')),
     created_from: timestampFilter('created_from', c.req.query('created_from')),

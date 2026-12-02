@@ -13,7 +13,7 @@ import {
   createTestMicronixPlate,
   createTestStorageType,
 } from '../../__tests__/helpers/factories'
-import { location, users } from '../../db/schema'
+import { activityEvents, location, users } from '../../db/schema'
 import { eq } from 'drizzle-orm'
 
 describe('Locations API', () => {
@@ -139,6 +139,36 @@ describe('Locations API', () => {
       expect(data.location).toBeDefined()
       expect(data.location.id).toBe(loc.id)
       expect(data.location.name).toBe('Root')
+    })
+
+    it('returns each child Location as an explicit wire object, without raw audit columns', async () => {
+      const storageType = await createTestStorageType(ctx.db, { name: 'Freezer' })
+      const root = await createTestLocation(ctx.db, { name: 'Root', storageTypeId: String(storageType.id) })
+      const child = await createTestLocation(ctx.db, {
+        name: 'Shelf 1',
+        parentId: root.id,
+        description: 'Top shelf',
+        canContainCollections: true,
+      })
+
+      const res = await ctx.request(`/api/locations/${root.id}`)
+
+      expect(res.status).toBe(200)
+      const { children } = (await res.json()) as { children: Array<Record<string, unknown>> }
+      expect(children).toEqual([
+        {
+          id: child.id,
+          parentId: root.id,
+          name: 'Shelf 1',
+          description: 'Top shelf',
+          canContainCollections: true,
+          isExternal: false,
+          effectiveIsExternal: false,
+          ...(child.path ? { path: child.path } : {}),
+          created: child.created,
+          lastUpdated: child.lastUpdated,
+        },
+      ])
     })
 
     it('returns 404 when location does not exist', async () => {
@@ -368,6 +398,256 @@ describe('Locations API', () => {
         errorCode: 'VALIDATION_ERROR',
       })
       expect(await loadLocation(other.id)).toEqual(other)
+    })
+  })
+
+  describe('External Locations (#200)', () => {
+    type ErrorBody = { error: string; errorCode?: string }
+    type LocationBody = { location: Record<string, unknown> }
+
+    async function rootLocation(name: string, isExternal = false) {
+      const storageType = await createTestStorageType(ctx.db, { name: `${name} type` })
+      return createTestLocation(ctx.db, { name, storageTypeId: String(storageType.id), isExternal })
+    }
+
+    function locationEvents(action: string) {
+      return ctx.db
+        .select()
+        .from(activityEvents)
+        .all()
+        .filter((event) => event.action === action)
+    }
+
+    describe('POST /api/locations', () => {
+      it('lets an admin create a root External Location and records isExternal on location.created', async () => {
+        const storageType = await createTestStorageType(ctx.db, { name: 'Shipment' })
+
+        const res = await ctx.request('/api/locations', {
+          method: 'POST',
+          cookie: ctx.cookies.admin,
+          json: { name: 'Shipped', storageTypeId: String(storageType.id), isExternal: true },
+        })
+
+        expect(res.status).toBe(201)
+        const body = (await res.json()) as LocationBody
+        expect(body.location).toMatchObject({ name: 'Shipped', isExternal: true })
+        expect(await loadLocation(body.location.id as number)).toMatchObject({ isExternal: true })
+        const [event] = locationEvents('location.created')
+        expect(event?.summary).toMatchObject({ path: 'Shipped', isExternal: true })
+      })
+
+      it('returns 403 to a member creating an External Location, and creates nothing', async () => {
+        const storageType = await createTestStorageType(ctx.db, { name: 'Shipment' })
+
+        const res = await ctx.request('/api/locations', {
+          method: 'POST',
+          json: { name: 'Shipped', storageTypeId: String(storageType.id), isExternal: true },
+        })
+
+        expect(res.status).toBe(403)
+        expect(((await res.json()) as ErrorBody).error).toBe('Only an admin can mark a Location as external')
+        expect(await ctx.db.select().from(location).where(eq(location.name, 'Shipped'))).toHaveLength(0)
+        expect(locationEvents('location.created')).toHaveLength(0)
+      })
+
+      it('lets a member create an on-site root Location with isExternal: false', async () => {
+        const storageType = await createTestStorageType(ctx.db, { name: 'Freezer' })
+
+        const res = await ctx.request('/api/locations', {
+          method: 'POST',
+          json: { name: 'Freezer 1', storageTypeId: String(storageType.id), isExternal: false },
+        })
+
+        expect(res.status).toBe(201)
+        expect(((await res.json()) as LocationBody).location).toMatchObject({ isExternal: false })
+      })
+
+      it('leaves a root Location on-site when isExternal is omitted, and keeps it out of the event summary', async () => {
+        const storageType = await createTestStorageType(ctx.db, { name: 'Freezer' })
+
+        const res = await ctx.request('/api/locations', {
+          method: 'POST',
+          json: { name: 'Freezer 1', storageTypeId: String(storageType.id) },
+        })
+
+        expect(res.status).toBe(201)
+        const body = (await res.json()) as LocationBody
+        expect(await loadLocation(body.location.id as number)).toMatchObject({ isExternal: false })
+        const [event] = locationEvents('location.created')
+        expect(event?.summary).not.toHaveProperty('isExternal')
+      })
+
+      it('refuses isExternal: true on a child Location with a 400 and creates nothing', async () => {
+        const parent = await rootLocation('Shipped', true)
+
+        const res = await ctx.request('/api/locations', {
+          method: 'POST',
+          json: { parentId: parent.id, name: 'Collaborator X', isExternal: true },
+        })
+
+        expect(res.status).toBe(400)
+        expect(((await res.json()) as ErrorBody).error).toBe(
+          'Only a root Location can be marked external; child Locations inherit it from their root',
+        )
+        const children = await ctx.db.select().from(location).where(eq(location.name, 'Collaborator X'))
+        expect(children).toHaveLength(0)
+      })
+
+      it('accepts isExternal: false on a child Location', async () => {
+        const parent = await rootLocation('Freezer 1')
+
+        const res = await ctx.request('/api/locations', {
+          method: 'POST',
+          json: { parentId: parent.id, name: 'Shelf 1', isExternal: false },
+        })
+
+        expect(res.status).toBe(201)
+      })
+    })
+
+    describe('PUT /api/locations/:id', () => {
+      it('lets an admin mark a root Location external and records the change on location.updated', async () => {
+        const root = await rootLocation('Shipped')
+
+        const res = await ctx.request(`/api/locations/${root.id}`, {
+          method: 'PUT',
+          cookie: ctx.cookies.admin,
+          json: { isExternal: true },
+        })
+
+        expect(res.status).toBe(200)
+        expect(((await res.json()) as LocationBody).location).toMatchObject({ isExternal: true })
+        expect(await loadLocation(root.id)).toMatchObject({ isExternal: true })
+        const [event] = locationEvents('location.updated')
+        expect(event?.summary).toMatchObject({ changes: { isExternal: { from: false, to: true } } })
+      })
+
+      it('returns 403 to a member changing isExternal, and changes nothing', async () => {
+        const root = await rootLocation('Shipped')
+
+        const res = await ctx.request(`/api/locations/${root.id}`, { method: 'PUT', json: { isExternal: true } })
+
+        expect(res.status).toBe(403)
+        expect(await loadLocation(root.id)).toEqual(root)
+      })
+
+      it('refuses isExternal: true on a child Location with a 400, and changes nothing', async () => {
+        const root = await rootLocation('Freezer 1')
+        const shelf = await createTestLocation(ctx.db, { name: 'Shelf 1', parentId: root.id })
+
+        const res = await ctx.request(`/api/locations/${shelf.id}`, {
+          method: 'PUT',
+          cookie: ctx.cookies.admin,
+          json: { isExternal: true },
+        })
+
+        expect(res.status).toBe(400)
+        expect(((await res.json()) as ErrorBody).error).toBe(
+          'Only a root Location can be marked external; child Locations inherit it from their root',
+        )
+        expect(await loadLocation(shelf.id)).toEqual(shelf)
+      })
+
+      it('refuses isExternal: true when the same request moves the root under a parent', async () => {
+        const parent = await rootLocation('Freezer 1')
+        const root = await rootLocation('Shipped')
+
+        const res = await ctx.request(`/api/locations/${root.id}`, {
+          method: 'PUT',
+          cookie: ctx.cookies.admin,
+          json: { parentId: parent.id, isExternal: true },
+        })
+
+        expect(res.status).toBe(400)
+        expect(await loadLocation(root.id)).toEqual(root)
+      })
+
+      it('clears isExternal when an External root Location moves under a parent, and records it', async () => {
+        const parent = await rootLocation('Freezer 1')
+        const root = await rootLocation('Shipped', true)
+
+        const res = await ctx.request(`/api/locations/${root.id}`, {
+          method: 'PUT',
+          cookie: ctx.cookies.admin,
+          json: { parentId: parent.id },
+        })
+
+        expect(res.status).toBe(200)
+        expect(await loadLocation(root.id)).toMatchObject({ parentId: parent.id, storageTypeId: null, isExternal: false })
+        const [event] = locationEvents('location.updated')
+        expect(event?.summary).toMatchObject({ changes: { isExternal: { from: true, to: false } } })
+      })
+
+      it('keeps isExternal when an admin edits other fields of an External root Location', async () => {
+        const root = await rootLocation('Shipped', true)
+
+        const res = await ctx.request(`/api/locations/${root.id}`, {
+          method: 'PUT',
+          cookie: ctx.cookies.admin,
+          json: { description: 'Outbound shipments' },
+        })
+
+        expect(res.status).toBe(200)
+        expect(await loadLocation(root.id)).toMatchObject({ isExternal: true, description: 'Outbound shipments' })
+      })
+    })
+
+    describe('effectiveIsExternal on reads', () => {
+      async function externalTree() {
+        const shipped = await rootLocation('Shipped', true)
+        const collaborator = await createTestLocation(ctx.db, { name: 'Collaborator X', parentId: shipped.id })
+        const shipment = await createTestLocation(ctx.db, { name: 'Shipment 1', parentId: collaborator.id })
+        const freezer = await rootLocation('Freezer 1')
+        const shelf = await createTestLocation(ctx.db, { name: 'Shelf 1', parentId: freezer.id })
+        return { shipped, collaborator, shipment, freezer, shelf }
+      }
+
+      it('GET /api/locations gives every descendant of an External root effectiveIsExternal: true', async () => {
+        const tree = await externalTree()
+
+        const res = await ctx.request('/api/locations')
+
+        expect(res.status).toBe(200)
+        const { locations } = (await res.json()) as { locations: Array<Record<string, unknown>> }
+        const byId = new Map(locations.map((loc) => [loc.id, loc]))
+        expect(byId.get(tree.shipped.id)).toMatchObject({ isExternal: true, effectiveIsExternal: true })
+        expect(byId.get(tree.collaborator.id)).toMatchObject({ isExternal: false, effectiveIsExternal: true })
+        expect(byId.get(tree.shipment.id)).toMatchObject({ isExternal: false, effectiveIsExternal: true })
+        expect(byId.get(tree.freezer.id)).toMatchObject({ isExternal: false, effectiveIsExternal: false })
+        expect(byId.get(tree.shelf.id)).toMatchObject({ isExternal: false, effectiveIsExternal: false })
+      })
+
+      it('GET /api/locations/:id returns effectiveIsExternal for the Location and its children', async () => {
+        const tree = await externalTree()
+
+        const res = await ctx.request(`/api/locations/${tree.collaborator.id}`)
+
+        expect(res.status).toBe(200)
+        const body = (await res.json()) as {
+          location: Record<string, unknown>
+          children: Array<Record<string, unknown>>
+        }
+        expect(body.location).toMatchObject({ isExternal: false, effectiveIsExternal: true })
+        expect(body.children).toEqual([expect.objectContaining({ id: tree.shipment.id, effectiveIsExternal: true })])
+
+        const onSite = await ctx.request(`/api/locations/${tree.freezer.id}`)
+        const onSiteBody = (await onSite.json()) as {
+          location: Record<string, unknown>
+          children: Array<Record<string, unknown>>
+        }
+        expect(onSiteBody.location).toMatchObject({ isExternal: false, effectiveIsExternal: false })
+        expect(onSiteBody.children).toEqual([expect.objectContaining({ id: tree.shelf.id, effectiveIsExternal: false })])
+      })
+
+      it('ignores the flag on a child Location whose root is on-site', async () => {
+        const freezer = await rootLocation('Freezer 1')
+        // Only direct SQL can produce this; the Data Integrity Report flags it.
+        const shelf = await createTestLocation(ctx.db, { name: 'Shelf 1', parentId: freezer.id, isExternal: true })
+
+        const res = await ctx.request(`/api/locations/${shelf.id}`)
+
+        expect(((await res.json()) as LocationBody).location).toMatchObject({ effectiveIsExternal: false })
+      })
     })
   })
 
