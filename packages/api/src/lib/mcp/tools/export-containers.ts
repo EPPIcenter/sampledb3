@@ -5,7 +5,7 @@ import { createDownloadTransfer } from '../../transfers/transfer-service'
 import {
   containerSelectionInputSchema,
   MCP_CONTAINER_CUSTODY_NOTE,
-  formatMcpExportSummary,
+  formatMcpExportSummaryWithDownload,
   mcpExportSummarySchema,
   resolveMcpContainerSelection,
   resolveMcpExportColumns,
@@ -20,7 +20,7 @@ import {
 
 export const exportContainersInputSchema = z.object({
   selection: containerSelectionInputSchema.describe(
-    'Container selection: a Study with optional filters, a Subject list (inline up to 500 entries or filterFileRef from upload_filter_file) with optional per-Subject dates and filters, or a micronix barcode list (inline up to 500 entries or filterFileRef, no filters).',
+    'Container selection: a Study, a Subject list (inline or filterFileRef), a micronix barcode list (inline or filterFileRef), a Collection (by name or barcode, with optional includeArchived and includeEmptyPositions), a Location path (covering Study and Control Specimens), Control batch names, or Control definition names.',
   ),
   format: z
     .enum(['csv', 'xlsx', 'json'])
@@ -70,7 +70,7 @@ export const exportContainersTool = defineMcpTool({
   name: 'export_containers',
   title: 'Export Containers',
   description:
-    `Run a Container export (Study, Subject list, or micronix barcode list) as CSV, XLSX, or JSON and return the Export summary, row count, columns, a short preview, and a 10-minute download link. Fetch the downloadUrl directly to disk (no auth header needed) so file contents never pass through the model. ${MCP_CONTAINER_CUSTODY_NOTE}`,
+    `Run a Container export (Study, Subject list, micronix barcode list, Collection, Location, Control batch, or Control definition) as CSV, XLSX, or JSON and return the Export summary, row count, columns, a short preview, and a 10-minute download link. Fetch the downloadUrl directly to disk (no auth header needed) so file contents never pass through the model. ${MCP_CONTAINER_CUSTODY_NOTE}`,
   access: 'read',
   inputSchema: exportContainersInputSchema,
   outputSchema: exportContainersOutputSchema,
@@ -135,7 +135,7 @@ export const exportContainersTool = defineMcpTool({
         : {}),
       preview,
       previewTruncated: preview.length < exported.rowCount,
-      summary: formatMcpExportSummary(exported.summary, resolvedSelection),
+      summary: await formatMcpExportSummaryWithDownload(exported.summary, resolvedSelection, ctx),
     }
 
     return jsonToolResult(payload)

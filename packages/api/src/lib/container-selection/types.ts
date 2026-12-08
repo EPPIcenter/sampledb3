@@ -54,6 +54,14 @@ export interface SubjectSelectionEntry {
 /** Where a Specimen comes from: a Subject or a Control batch. */
 export type SpecimenSourceType = 'subject' | 'control'
 
+/** Collection types selectable by a Collection Container selection. */
+export type SelectableCollectionType =
+  | 'micronix_plate'
+  | 'cryovial_box'
+  | 'box'
+  | 'bag'
+  | 'sheet'
+
 /** What to select from (ADR 0011). Every id is resolved by the caller; an unknown id matches nothing. */
 export type ContainerSelection =
   | { kind: 'study'; studyId: number; filters?: ContainerSelectionFilters }
@@ -65,6 +73,24 @@ export type ContainerSelection =
       filters?: ContainerSelectionFilters
     }
   | { kind: 'micronixBarcodes'; barcodes: readonly string[] }
+  | {
+      kind: 'collection'
+      collectionType: SelectableCollectionType
+      collectionId: number
+      /** When true, Archived containers whose last Collection snapshot matches this Collection are included. */
+      includeArchived?: boolean
+      filters?: ContainerSelectionFilters
+    }
+  | {
+      kind: 'controlBatches'
+      controlBatchIds: readonly number[]
+      filters?: ContainerSelectionFilters
+    }
+  | {
+      kind: 'controlDefinitions'
+      controlDefinitionIds: readonly number[]
+      filters?: ContainerSelectionFilters
+    }
   | {
       kind: 'database'
       /** Specimens of Subjects or of Control batches; omitted means both. */

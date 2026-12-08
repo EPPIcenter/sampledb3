@@ -16,7 +16,14 @@ import {
   sourceTypeCondition,
   specimenFilterConditions,
 } from './conditions'
-import { micronixBarcodeScopes, subjectListScopes, type SelectionScope } from './scopes'
+import {
+  collectionScope,
+  controlBatchScopes,
+  controlDefinitionScopes,
+  micronixBarcodeScopes,
+  subjectListScopes,
+  type SelectionScope,
+} from './scopes'
 import type {
   ContainerSelection,
   ContainerSelectionFilters,
@@ -115,6 +122,22 @@ async function selectionScopes(
         collectionDate,
         dateTolerance: selection.dateTolerance ?? 0,
       })
+      break
+    case 'collection':
+      scopes = [
+        collectionScope(database, selection.collectionType, selection.collectionId, {
+          includeArchived:
+            selection.includeArchived === true ||
+            (filters.custody !== undefined && filters.custody.includes('archived')),
+          collectionDate,
+        }),
+      ]
+      break
+    case 'controlBatches':
+      scopes = controlBatchScopes(selection.controlBatchIds, collectionDate)
+      break
+    case 'controlDefinitions':
+      scopes = controlDefinitionScopes(database, selection.controlDefinitionIds, collectionDate)
       break
     case 'database':
       scopes = [{ specimens: and(sourceTypeCondition(selection.sourceType), ...collectionDate) }]

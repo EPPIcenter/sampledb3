@@ -3,7 +3,7 @@ import { runContainerExportCount } from '../../export/container-export'
 import {
   containerSelectionInputSchema,
   MCP_CONTAINER_CUSTODY_NOTE,
-  formatMcpExportSummary,
+  formatMcpExportSummaryWithDownload,
   mcpExportSummarySchema,
   resolveMcpContainerSelection,
 } from '../container-selection-input'
@@ -11,7 +11,7 @@ import { defineMcpTool, jsonToolResult } from '../types'
 
 export const countContainersInputSchema = z.object({
   selection: containerSelectionInputSchema.describe(
-    'Container selection: a Study with optional filters, a Subject list (inline up to 500 entries or filterFileRef from upload_filter_file) with optional per-Subject dates and filters, or a micronix barcode list (inline up to 500 entries or filterFileRef, no filters).',
+    'Container selection: a Study, a Subject list (inline or filterFileRef), a micronix barcode list (inline or filterFileRef), a Collection (by name or barcode, with optional includeArchived and includeEmptyPositions), a Location path (covering Study and Control Specimens), Control batch names, or Control definition names.',
   ),
 })
 
@@ -24,7 +24,7 @@ export const countContainersTool = defineMcpTool({
   name: 'count_containers',
   title: 'Count Containers',
   description:
-    `Count matching Containers and return the Export summary for a Container selection (Study, Subject list, or micronix barcode list), with no rows. Reports Subjects or barcodes not found and Subjects with no matching Containers. ${MCP_CONTAINER_CUSTODY_NOTE}`,
+    `Count matching Containers and return the Export summary for a Container selection (Study, Subject list, micronix barcode list, Collection, Location, Control batch, or Control definition), with no rows. ${MCP_CONTAINER_CUSTODY_NOTE}`,
   access: 'read',
   inputSchema: countContainersInputSchema,
   outputSchema: countContainersOutputSchema,
@@ -44,7 +44,7 @@ export const countContainersTool = defineMcpTool({
 
     const payload: z.infer<typeof countContainersOutputSchema> = {
       count: result.count,
-      summary: formatMcpExportSummary(result.summary, resolvedSelection),
+      summary: await formatMcpExportSummaryWithDownload(result.summary, resolvedSelection, ctx),
     }
 
     return jsonToolResult(payload)

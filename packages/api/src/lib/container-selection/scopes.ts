@@ -1,11 +1,21 @@
-import { and, eq, inArray, or, type SQL } from 'drizzle-orm'
+import { and, eq, inArray, isNotNull, or, sql, type SQL } from 'drizzle-orm'
 import { addSubjectDates, type SubjectDateFilter, type SubjectDateSelection } from '@sampledb/contract'
 import type { Database } from '../../db/client'
-import { micronixTube, specimen, storageContainer, studySubject } from '../../db/schema'
+import {
+  controlBatch,
+  cryovialTube,
+  micronixTube,
+  paper,
+  sheet,
+  specimen,
+  staticWell,
+  storageContainer,
+  studySubject,
+} from '../../db/schema'
 import { shiftCalendarDate } from '../datetime'
 import { chunkArray, SQL_IN_CHUNK_SIZE } from '../sql-helpers'
 import { collectionDateConditions } from './conditions'
-import type { SubjectSelectionEntry } from './types'
+import type { SelectableCollectionType, SubjectSelectionEntry } from './types'
 
 /**
  * One bounded query's worth of a selection: the Specimens it covers and, for a barcode list,
@@ -89,6 +99,127 @@ export async function subjectListScopes(
     }
   }
   return scopes
+}
+
+/** Collection scope: active Containers in the Collection plus optional Archived containers whose last Collection was it. */
+export function collectionScope(
+  database: Database,
+  collectionType: SelectableCollectionType,
+  collectionId: number,
+  options: { includeArchived: boolean; collectionDate: SQL[] },
+): SelectionScope {
+  let activeCondition: SQL
+  let archivedCondition: SQL
+
+  switch (collectionType) {
+    case 'micronix_plate': {
+      activeCondition = sql`${storageContainer.id} IN (
+        SELECT ${micronixTube.id} FROM ${micronixTube} WHERE ${micronixTube.collectionId} = ${collectionId}
+        UNION ALL
+        SELECT ${staticWell.id} FROM ${staticWell} WHERE ${staticWell.collectionId} = ${collectionId}
+      )`
+      archivedCondition = and(
+        isNotNull(storageContainer.archivedAt),
+        eq(storageContainer.archivedFromCollectionType, 'micronix_plate'),
+        eq(storageContainer.archivedFromCollectionId, collectionId),
+      )!
+      break
+    }
+    case 'cryovial_box': {
+      activeCondition = sql`${storageContainer.id} IN (
+        SELECT ${cryovialTube.id} FROM ${cryovialTube} WHERE ${cryovialTube.collectionId} = ${collectionId}
+      )`
+      archivedCondition = and(
+        isNotNull(storageContainer.archivedAt),
+        eq(storageContainer.archivedFromCollectionType, 'cryovial_box'),
+        eq(storageContainer.archivedFromCollectionId, collectionId),
+      )!
+      break
+    }
+    case 'sheet': {
+      activeCondition = sql`${storageContainer.id} IN (
+        SELECT ${paper.id} FROM ${paper} WHERE ${paper.sheetId} = ${collectionId}
+      )`
+      archivedCondition = and(
+        isNotNull(storageContainer.archivedAt),
+        eq(storageContainer.archivedFromCollectionType, 'sheet'),
+        eq(storageContainer.archivedFromCollectionId, collectionId),
+      )!
+      break
+    }
+    case 'box': {
+      activeCondition = sql`${storageContainer.id} IN (
+        SELECT ${paper.id} FROM ${paper}
+        JOIN ${sheet} ON ${sheet.id} = ${paper.sheetId}
+        WHERE ${sheet.boxId} = ${collectionId}
+      )`
+      archivedCondition = and(
+        isNotNull(storageContainer.archivedAt),
+        eq(storageContainer.archivedFromCollectionType, 'sheet'),
+        sql`${storageContainer.archivedFromCollectionId} IN (
+          SELECT ${sheet.id} FROM ${sheet} WHERE ${sheet.boxId} = ${collectionId}
+        )`,
+      )!
+      break
+    }
+    case 'bag': {
+      activeCondition = sql`${storageContainer.id} IN (
+        SELECT ${paper.id} FROM ${paper}
+        JOIN ${sheet} ON ${sheet.id} = ${paper.sheetId}
+        WHERE ${sheet.bagId} = ${collectionId}
+      )`
+      archivedCondition = and(
+        isNotNull(storageContainer.archivedAt),
+        eq(storageContainer.archivedFromCollectionType, 'sheet'),
+        sql`${storageContainer.archivedFromCollectionId} IN (
+          SELECT ${sheet.id} FROM ${sheet} WHERE ${sheet.bagId} = ${collectionId}
+        )`,
+      )!
+      break
+    }
+  }
+
+  const containersCondition = options.includeArchived
+    ? or(activeCondition, archivedCondition)!
+    : activeCondition
+  const collectionSpecimens = database
+    .select({ id: storageContainer.specimenId })
+    .from(storageContainer)
+    .where(containersCondition)
+
+  return {
+    specimens: and(inArray(specimen.id, collectionSpecimens), ...options.collectionDate),
+    containers: containersCondition,
+  }
+}
+
+/** Control batch scopes: Specimens belonging to any of the listed Control batch ids. */
+export function controlBatchScopes(
+  controlBatchIds: readonly number[],
+  collectionDate: SQL[],
+): SelectionScope[] {
+  const unique = [...new Set(controlBatchIds)]
+  return chunkArray(unique, SQL_IN_CHUNK_SIZE).map((chunk) => ({
+    specimens: and(inArray(specimen.controlBatchId, chunk), ...collectionDate),
+  }))
+}
+
+/** Control definition scopes: Specimens belonging to any Control batch under the listed Control definition ids. */
+export function controlDefinitionScopes(
+  database: Database,
+  controlDefinitionIds: readonly number[],
+  collectionDate: SQL[],
+): SelectionScope[] {
+  const unique = [...new Set(controlDefinitionIds)]
+  return chunkArray(unique, SQL_IN_CHUNK_SIZE).map((chunk) => {
+    const batchIds = database
+      .select({ id: controlBatch.id })
+      .from(controlBatch)
+      .where(inArray(controlBatch.controlDefinitionId, chunk))
+    return {
+      specimens: and(inArray(specimen.controlBatchId, batchIds), ...collectionDate),
+    }
+  })
 }
 
 /** Collection date condition for one per-Subject date: an exact date widened by the tolerance, or a range. */

@@ -788,3 +788,28 @@ export const apiTokens = sqliteTable('api_tokens', {
   tokenHashIdx: uniqueIndex('api_tokens_token_hash_idx').on(table.tokenHash),
   createdByIdx: index('api_tokens_created_by_idx').on(table.createdBy),
 }))
+
+// Proposed MCP write change plans (propose_changes -> apply_changes).
+// Each plan is bound to the user and Connected app that proposed it, stores validated
+// typed operations, a readable diff, and a precondition snapshot for staleness checks.
+export const mcpChangePlans = sqliteTable('mcp_change_plans', {
+  id: text('id').primaryKey(),
+  userId: integer('user_id').notNull().references(() => users.id),
+  connectedAppId: text('connected_app_id').notNull().references(() => connectedApps.id),
+  status: text('status').$type<'pending' | 'approved' | 'rejected' | 'applied'>().notNull().default('pending'),
+  operationsJson: text('operations_json').notNull(),
+  diffJson: text('diff_json').notNull(),
+  preconditionsJson: text('preconditions_json').notNull(),
+  expiresAt: integer('expires_at').notNull(),
+  createdAt: text('created_at').notNull().default(sql`current_timestamp`),
+  approvedAt: text('approved_at'),
+  approvedBy: integer('approved_by').references(() => users.id),
+  rejectedAt: text('rejected_at'),
+  rejectedBy: integer('rejected_by').references(() => users.id),
+  appliedAt: text('applied_at'),
+}, (table) => ({
+  userIdIdx: index('mcp_change_plans_user_id_idx').on(table.userId),
+  connectedAppIdIdx: index('mcp_change_plans_connected_app_id_idx').on(table.connectedAppId),
+  expiresAtIdx: index('mcp_change_plans_expires_at_idx').on(table.expiresAt),
+  statusIdx: index('mcp_change_plans_status_idx').on(table.status),
+}))

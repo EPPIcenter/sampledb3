@@ -539,23 +539,41 @@ export function buildFailedSubjectEntry(
       studyShortCode?: string
       specimens: ReadonlyArray<{ rowIndex?: number }>
     }>
+    controlBatches?: ReadonlyArray<{
+      controlBatchName: string
+      specimens: ReadonlyArray<{ rowIndex?: number }>
+    }>
   },
   subjectIndex: number,
   reason: string,
 ): FailedSubjectEntry {
   const subj = request.subjects.at(subjectIndex)
-  const studyShortCode = subj
-    ? resolveSubjectStudyShortCode(request.studyShortCode, subj)
-    : undefined
-  const rows = subj
-    ? subj.specimens
-        .map((spec) => spec.rowIndex)
-        .filter((row): row is number => row !== undefined)
-    : []
+  if (subj) {
+    const studyShortCode = resolveSubjectStudyShortCode(request.studyShortCode, subj)
+    const rows = subj.specimens
+      .map((spec) => spec.rowIndex)
+      .filter((row): row is number => row !== undefined)
+    return {
+      subjectName: subj.subjectName,
+      ...(studyShortCode !== undefined ? { studyShortCode } : {}),
+      rows,
+      reason,
+    }
+  }
+  const cb = request.controlBatches?.at(subjectIndex - request.subjects.length)
+  if (cb) {
+    const rows = cb.specimens
+      .map((spec) => spec.rowIndex)
+      .filter((row): row is number => row !== undefined)
+    return {
+      subjectName: `Control batch: ${cb.controlBatchName}`,
+      rows,
+      reason,
+    }
+  }
   return {
-    subjectName: subj?.subjectName ?? `Subject #${subjectIndex + 1}`,
-    ...(studyShortCode !== undefined ? { studyShortCode } : {}),
-    rows,
+    subjectName: `Subject #${subjectIndex + 1}`,
+    rows: [],
     reason,
   }
 }
@@ -765,7 +783,10 @@ export async function validateStagedImport(
   }
 
   const validateRequest = mapped.ok ? mapped.validateRequest : mapped.partialValidateRequest
-  if (validateRequest && validateRequest.subjects.length > 0) {
+  if (
+    validateRequest &&
+    (validateRequest.subjects.length > 0 || (validateRequest.controlBatches?.length ?? 0) > 0)
+  ) {
     const serverResult = await validateBulkCombinedRequest(ctx.db, validateRequest)
     if (mapped.ok) {
       summary = serverResult.summary
@@ -818,13 +839,14 @@ export async function validateStagedImport(
   }
 
   const valid = allProblems.length === 0
-  const passingSubjectsCount = summary.subjectsCreated + summary.subjectsUpdated
+  const passingUnitsCount =
+    summary.subjectsCreated + summary.subjectsUpdated + (summary.controlBatchesImportedInto ?? 0)
   const canImport =
     stagedMeta.atomicMode === 'full_file'
       ? valid
       : mapped.ok &&
         resolvedLocations.locationNotFoundProblems.length === 0 &&
-        passingSubjectsCount > 0
+        passingUnitsCount > 0
 
   const alreadyValidated =
     transfer.validatedContentSha256 === actualSha256 &&

@@ -8,7 +8,13 @@ import { defineMcpTool, jsonToolResult } from '../types'
 const DEFAULT_SEARCH_LIMIT = 25
 const MAX_SEARCH_LIMIT = 50
 
-const COLLECTION_SUBTYPES = new Set<string>(['micronix_plate', 'cryovial_box', 'box', 'bag'])
+const COLLECTION_SUBTYPES = new Set<string>([
+  'micronix_plate',
+  'cryovial_box',
+  'box',
+  'bag',
+  'control_batch',
+])
 
 const SEARCH_TYPES = [
   'all',
@@ -21,6 +27,7 @@ const SEARCH_TYPES = [
   'cryovial_box',
   'box',
   'bag',
+  'control_batch',
 ] as const
 
 const searchInputSchema = z.object({

@@ -7,6 +7,7 @@
 import type { Database } from '../db/client'
 import {
   containerTypeUnit,
+  controlBatch,
   sheet,
   specimenType,
   study as studyTable,
@@ -14,7 +15,7 @@ import {
   unit,
   type specimen,
 } from '../db/schema'
-import { and, eq, inArray } from 'drizzle-orm'
+import { and, eq, inArray, sql } from 'drizzle-orm'
 import {
   BULK_IMPORT_BASE_TEMPLATE_COLUMNS,
   BULK_IMPORT_NEW_SUBJECTS_CAP,
@@ -76,6 +77,26 @@ export interface BulkCombinedSubjectInput {
   specimens: BulkCombinedSpecimenInput[]
 }
 
+export interface BulkCombinedControlBatchInput {
+  controlBatchName: string
+  specimens: BulkCombinedSpecimenInput[]
+}
+
+export interface OneControlBatchResult {
+  controlBatch: typeof controlBatch.$inferSelect
+  specimens: Array<{
+    specimen: typeof specimen.$inferSelect
+    containerCreated: boolean
+    containerId?: number
+    specimenCreated: boolean
+  }>
+  summary: {
+    specimensCreated: number
+    specimensReused: number
+    containersCreated: number
+  }
+}
+
 export interface WithSpecimensPayload {
   studyShortCode: string
   subjectName: string
@@ -99,6 +120,7 @@ export interface OneSubjectResult {
 export interface BulkCombinedSummary {
   subjectsCreated: number
   subjectsUpdated: number
+  controlBatchesImportedInto?: number
   specimensCreated: number
   specimensReused: number
   containersCreated: number
@@ -175,6 +197,7 @@ export function resolveSubjectStudyShortCode(
 
 interface RegisterSubjectsBatchResult {
   results: OneSubjectResult[]
+  controlBatchResults: OneControlBatchResult[]
   collectionsCreated: BulkCombinedCreatedCollection[]
   createdCollectionRefs: CreatedCollection[]
 }
@@ -240,16 +263,25 @@ async function registerSubjects(
   subjects: BulkCombinedSubjectInput[],
   userId: number | undefined,
   inputName?: string,
+  controlBatches: BulkCombinedControlBatchInput[] = [],
 ): Promise<RegisterSubjectsBatchResult> {
   const now = utcNow()
   const errors: BulkCombinedError[] = []
   const entries: RegistrationEntry[] = []
-  const entryRefs: Array<{ subjectIndex: number; specimenIndex: number; rowIndex?: number }> = []
+  const entryRefs: Array<{
+    kind: 'subject' | 'control_batch'
+    subjectIndex: number
+    batchIndex?: number
+    specimenIndex: number
+    rowIndex?: number
+  }> = []
   const registered: Array<{ subject: typeof studySubject.$inferSelect; created: boolean } | null> = []
+  const registeredBatches: Array<typeof controlBatch.$inferSelect | null> = []
   const studyIds = new Map<string, Awaited<ReturnType<typeof validateStudyShortCode>>>()
   const specimenTypeIds = new Map<string, number | null>()
   let allStudyShortCodes: string[] | null = null
   let allSpecimenTypeNames: string[] | null = null
+  let allControlBatches: Array<typeof controlBatch.$inferSelect> | null = null
 
   const getStudyShortCodes = (): string[] => {
     allStudyShortCodes ??= database.select({ shortCode: studyTable.shortCode }).from(studyTable).all().map((r) => r.shortCode)
@@ -259,6 +291,11 @@ async function registerSubjects(
   const getSpecimenTypeNames = (): string[] => {
     allSpecimenTypeNames ??= database.select({ name: specimenType.name }).from(specimenType).all().map((r) => r.name)
     return allSpecimenTypeNames
+  }
+
+  const getAllControlBatches = (): Array<typeof controlBatch.$inferSelect> => {
+    allControlBatches ??= database.select().from(controlBatch).all()
+    return allControlBatches
   }
 
   const collectionCandidatesCache = new Map<string, string[]>()
@@ -463,7 +500,83 @@ async function registerSubjects(
         collectionDate: spec.collectionDate,
         containers: spec.container ? [spec.container] : [],
       })
-      entryRefs.push({ subjectIndex, specimenIndex, rowIndex: spec.rowIndex })
+      entryRefs.push({ kind: 'subject', subjectIndex, specimenIndex, rowIndex: spec.rowIndex })
+    }
+  }
+
+  for (let batchIndex = 0; batchIndex < controlBatches.length; batchIndex++) {
+    const cb = controlBatches[batchIndex]
+    const virtualSubjectIndex = subjects.length + batchIndex
+    const trimmedName = cb.controlBatchName.trim()
+    const batchRow =
+      trimmedName.length > 0
+        ? database
+            .select()
+            .from(controlBatch)
+            .where(sql`lower(trim(${controlBatch.name})) = ${trimmedName.toLowerCase()}`)
+            .get()
+        : undefined
+
+    let controlBatchId = UNREGISTERED_SUBJECT_ID
+    if (!batchRow) {
+      hasValidationError = true
+      errors.push(
+        buildProblem(
+          { subjectIndex: virtualSubjectIndex, specimenIndex: 0, rowIndex: cb.specimens[0]?.rowIndex },
+          {
+            kind: 'unknown_control_batch',
+            column: 'control_batch_name',
+            value: cb.controlBatchName,
+            suggestions: findClosestMatches(
+              trimmedName,
+              getAllControlBatches().map((b) => b.name),
+            ),
+            message: `Control batch '${cb.controlBatchName}' not found`,
+          },
+        ),
+      )
+      registeredBatches.push(null)
+    } else {
+      registeredBatches.push(batchRow)
+      controlBatchId = batchRow.id
+    }
+
+    for (let specimenIndex = 0; specimenIndex < cb.specimens.length; specimenIndex++) {
+      const spec = cb.specimens[specimenIndex]
+      let specimenTypeId = specimenTypeIds.get(spec.specimenTypeName)
+      if (specimenTypeId === undefined) {
+        specimenTypeId = await resolveSpecimenTypeByName(database, spec.specimenTypeName)
+        specimenTypeIds.set(spec.specimenTypeName, specimenTypeId)
+      }
+      if (!specimenTypeId) {
+        hasValidationError = true
+        errors.push(
+          buildProblem(
+            { subjectIndex: virtualSubjectIndex, specimenIndex, rowIndex: spec.rowIndex },
+            {
+              kind: 'unknown_specimen_type',
+              column: SPECIMEN_TYPE_COLUMN,
+              value: spec.specimenTypeName,
+              suggestions: findClosestMatches(spec.specimenTypeName, getSpecimenTypeNames()),
+              message: `Specimen type '${spec.specimenTypeName}' not found`,
+            },
+          ),
+        )
+        continue
+      }
+      entries.push({
+        source: { controlBatchId },
+        specimenTypeId,
+        collectionDate: spec.collectionDate,
+        containers: spec.container ? [spec.container] : [],
+      })
+      entryRefs.push({
+        kind: 'control_batch',
+        subjectIndex: virtualSubjectIndex,
+        batchIndex,
+        specimenIndex,
+        rowIndex: spec.rowIndex,
+      })
     }
   }
 
@@ -477,8 +590,13 @@ async function registerSubjects(
   } catch (error) {
     if (!(error instanceof SpecimenRegistrationError)) throw error
     const mapped = error.errors
-      // A subject with no record has its own error already; registration repeats it as a missing Source.
-      .filter((e) => !(e.field === 'source' && registered[entryRefs[e.entryIndex].subjectIndex] === null))
+      // A subject or control batch with no record has its own error already; registration repeats it as a missing Source.
+      .filter((e) => {
+        if (e.field !== 'source') return true
+        const ref = entryRefs[e.entryIndex]
+        if (ref.kind === 'subject') return registered[ref.subjectIndex] !== null
+        return registeredBatches[ref.batchIndex ?? -1] !== null
+      })
       .map((e) =>
         buildProblem(entryRefs[e.entryIndex], {
           kind: e.kind ?? (error.status === 409 ? 'conflict' : 'invalid_field_value'),
@@ -516,39 +634,81 @@ async function registerSubjects(
       },
     }
   })
+  const controlBatchResults: OneControlBatchResult[] = registeredBatches.map((b) => {
+    if (!b) throw new Error('Control batch missing after a registration without errors')
+    return {
+      controlBatch: b,
+      specimens: [],
+      summary: {
+        specimensCreated: 0,
+        specimensReused: 0,
+        containersCreated: 0,
+      },
+    }
+  })
   const createdSpecimenIdsBySubject = results.map(() => new Set<number>())
   const reusedSpecimenIdsBySubject = results.map(() => new Set<number>())
+  const createdSpecimenIdsByBatch = controlBatchResults.map(() => new Set<number>())
+  const reusedSpecimenIdsByBatch = controlBatchResults.map(() => new Set<number>())
 
   registration.entries.forEach((entry, i) => {
-    const subjectIndex = entryRefs[i].subjectIndex
-    const result = results[subjectIndex]
+    const ref = entryRefs[i]
     const containerId = entry.containerIds.at(0)
-    result.specimens.push({
-      specimen: entry.specimen,
-      specimenCreated: !entry.reused,
-      containerCreated: containerId !== undefined,
-      containerId,
-    })
-    if (!entry.reused) {
-      createdSpecimenIdsBySubject[subjectIndex].add(entry.specimen.id)
-    } else if (!createdSpecimenIdsBySubject[subjectIndex].has(entry.specimen.id)) {
-      reusedSpecimenIdsBySubject[subjectIndex].add(entry.specimen.id)
+    if (ref.kind === 'subject') {
+      const subjectIndex = ref.subjectIndex
+      const result = results[subjectIndex]
+      result.specimens.push({
+        specimen: entry.specimen,
+        specimenCreated: !entry.reused,
+        containerCreated: containerId !== undefined,
+        containerId,
+      })
+      if (!entry.reused) {
+        createdSpecimenIdsBySubject[subjectIndex].add(entry.specimen.id)
+      } else if (!createdSpecimenIdsBySubject[subjectIndex].has(entry.specimen.id)) {
+        reusedSpecimenIdsBySubject[subjectIndex].add(entry.specimen.id)
+      }
+      if (containerId !== undefined) result.summary.containersCreated += 1
+    } else {
+      const bIdx = ref.batchIndex!
+      const batchResult = controlBatchResults[bIdx]
+      batchResult.specimens.push({
+        specimen: entry.specimen,
+        specimenCreated: !entry.reused,
+        containerCreated: containerId !== undefined,
+        containerId,
+      })
+      if (!entry.reused) {
+        createdSpecimenIdsByBatch[bIdx].add(entry.specimen.id)
+      } else if (!createdSpecimenIdsByBatch[bIdx].has(entry.specimen.id)) {
+        reusedSpecimenIdsByBatch[bIdx].add(entry.specimen.id)
+      }
+      if (containerId !== undefined) batchResult.summary.containersCreated += 1
     }
-    if (containerId !== undefined) result.summary.containersCreated += 1
   })
   results.forEach((result, idx) => {
     result.summary.specimensCreated = createdSpecimenIdsBySubject[idx].size
     result.summary.specimensReused = reusedSpecimenIdsBySubject[idx].size
   })
-  if (results.length === 1) {
+  controlBatchResults.forEach((batchResult, idx) => {
+    batchResult.summary.specimensCreated = createdSpecimenIdsByBatch[idx].size
+    batchResult.summary.specimensReused = reusedSpecimenIdsByBatch[idx].size
+  })
+  if (results.length === 1 && controlBatchResults.length === 0) {
     results[0].summary.collectionsCreated = collectionsCreated
   }
-  return { results, collectionsCreated, createdCollectionRefs: registration.collectionsCreated }
+  return {
+    results,
+    controlBatchResults,
+    collectionsCreated,
+    createdCollectionRefs: registration.collectionsCreated,
+  }
 }
 
 function summarizeBatches(
   results: OneSubjectResult[],
   collectionsCreated: BulkCombinedCreatedCollection[],
+  controlBatchResults: OneControlBatchResult[] = [],
 ): BulkCombinedSummary {
   const createdSpecimenIds = new Set<number>()
   const reusedSpecimenIds = new Set<number>()
@@ -569,9 +729,21 @@ function summarizeBatches(
     }
   }
 
+  for (const cb of controlBatchResults) {
+    containersCreated += cb.summary.containersCreated
+    for (const s of cb.specimens) {
+      if (s.specimenCreated) {
+        createdSpecimenIds.add(s.specimen.id)
+      } else if (!createdSpecimenIds.has(s.specimen.id)) {
+        reusedSpecimenIds.add(s.specimen.id)
+      }
+    }
+  }
+
   return {
     subjectsCreated,
     subjectsUpdated,
+    ...(controlBatchResults.length > 0 ? { controlBatchesImportedInto: controlBatchResults.length } : {}),
     specimensCreated: createdSpecimenIds.size,
     specimensReused: reusedSpecimenIds.size,
     containersCreated,
@@ -582,8 +754,9 @@ function summarizeBatches(
 function buildValidateSummary(
   results: OneSubjectResult[],
   collectionsCreated: BulkCombinedCreatedCollection[],
+  controlBatchResults: OneControlBatchResult[] = [],
 ): BulkCombinedValidateSummary {
-  const base = summarizeBatches(results, collectionsCreated)
+  const base = summarizeBatches(results, collectionsCreated, controlBatchResults)
   const newSubjectNames = results.filter((r) => r.subjectCreated).map((r) => r.subject.name)
   return {
     ...base,
@@ -598,11 +771,19 @@ function buildValidateSummary(
 function inferImportContainerType(
   subjects: readonly BulkCombinedSubjectInput[],
   explicit?: string,
+  controlBatches: readonly BulkCombinedControlBatchInput[] = [],
 ): string {
   if (explicit) return explicit
   const types = new Set<string>()
   for (const subj of subjects) {
     for (const spec of subj.specimens) {
+      if (spec.container?.containerType) {
+        types.add(spec.container.containerType)
+      }
+    }
+  }
+  for (const cb of controlBatches) {
+    for (const spec of cb.specimens) {
       if (spec.container?.containerType) {
         types.add(spec.container.containerType)
       }
@@ -724,6 +905,7 @@ export interface BulkCombinedPayload {
   /** Optional uploaded CSV file name for Activity event summaries. */
   fileName?: string
   subjects: BulkCombinedSubjectInput[]
+  controlBatches?: BulkCombinedControlBatchInput[]
 }
 
 export interface BulkCombinedImportOptions {
@@ -745,18 +927,31 @@ function finalizeBulkCombinedActivityScope(
     payload: BulkCombinedPayload
     options?: BulkCombinedImportOptions
     results: OneSubjectResult[]
+    controlBatchResults?: OneControlBatchResult[]
     summary: BulkCombinedSummary
     createdCollectionRefs: CreatedCollection[]
     failedSubjectsCount: number
   },
 ): void {
-  const { payload, options, results, summary, createdCollectionRefs, failedSubjectsCount } = params
+  const {
+    payload,
+    options,
+    results,
+    controlBatchResults = [],
+    summary,
+    createdCollectionRefs,
+    failedSubjectsCount,
+  } = params
   const studyMap = loadCommittedStudies(database, results)
   const sortedStudyShortCodes = [...studyMap.values()].sort((a, b) => a.localeCompare(b))
   const cappedStudyCodes = capStringList(sortedStudyShortCodes)
   const fileName = extractBaseFileName(options?.fileName ?? payload.fileName)
   const transferId = options?.transferId?.trim() || undefined
-  const containerType = inferImportContainerType(payload.subjects, options?.containerType)
+  const containerType = inferImportContainerType(
+    payload.subjects,
+    options?.containerType,
+    payload.controlBatches,
+  )
   const cappedCollections = capCollectionRefs(
     createdCollectionRefs.map((col) => ({
       type: col.type,
@@ -769,11 +964,16 @@ function finalizeBulkCombinedActivityScope(
   let targetId: number | null = null
   let targetLabel: string | null = fileName ?? null
 
-  if (studyMap.size === 1) {
+  if (studyMap.size === 1 && controlBatchResults.length === 0) {
     const [onlyStudyId, onlyShortCode] = [...studyMap.entries()][0]!
     targetType = 'study'
     targetId = onlyStudyId
     targetLabel = onlyShortCode
+  } else if (studyMap.size === 0 && controlBatchResults.length === 1) {
+    const onlyBatch = controlBatchResults[0]!.controlBatch
+    targetType = 'control_batch'
+    targetId = onlyBatch.id
+    targetLabel = onlyBatch.name
   } else if (studyMap.size > 1) {
     targetLabel =
       fileName ??
@@ -784,8 +984,9 @@ function finalizeBulkCombinedActivityScope(
     targetLabel = payload.studyShortCode
   }
 
+  const totalSucceededUnits = results.length + controlBatchResults.length
   scope.setOutcome(
-    failedSubjectsCount === 0 ? 'succeeded' : results.length > 0 ? 'partial' : 'failed',
+    failedSubjectsCount === 0 ? 'succeeded' : totalSucceededUnits > 0 ? 'partial' : 'failed',
   )
   scope.setTarget({ targetType, targetId, targetLabel })
   scope.setSummary({
@@ -825,10 +1026,12 @@ export async function runBulkCombinedImport(
   options?: BulkCombinedImportOptions,
 ): Promise<BulkCombinedResult> {
   const { studyShortCode, atomicMode, subjects } = payload
+  const controlBatches = payload.controlBatches ?? []
 
   if (atomicMode === 'per_subject') {
     return withActivityScope(database, { action: 'import.bulk_combined' }, async (scope) => {
       const results: OneSubjectResult[] = []
+      const controlBatchResults: OneControlBatchResult[] = []
       const collectionsCreated: BulkCombinedCreatedCollection[] = []
       const createdCollectionRefs: CreatedCollection[] = []
       const errors: Array<{ index: number; error: string }> = []
@@ -861,11 +1064,38 @@ export async function runBulkCombinedImport(
         }
       }
 
-      const summary = summarizeBatches(results, collectionsCreated)
+      for (let j = 0; j < controlBatches.length; j++) {
+        try {
+          const batch = await scope.runAtomicStep(() =>
+            withWriteTransaction(database, (tx) =>
+              registerSubjects(tx, studyShortCode, [], userId, CSV_INPUT_NAME, [controlBatches[j]]),
+            ),
+          )
+          controlBatchResults.push(...batch.controlBatchResults)
+          collectionsCreated.push(...batch.collectionsCreated)
+          createdCollectionRefs.push(...batch.createdCollectionRefs)
+          for (const cb of batch.controlBatchResults) {
+            scope.addTarget({
+              entityType: 'control_batch',
+              entityId: cb.controlBatch.id,
+              relation: 'affected',
+            })
+          }
+        } catch (error) {
+          if (!(error instanceof BulkCombinedRejected)) throw error
+          errors.push({
+            index: subjects.length + j,
+            error: `Control batch '${controlBatches[j].controlBatchName}': ${error.errors.map((e) => e.message).join('; ')}`,
+          })
+        }
+      }
+
+      const summary = summarizeBatches(results, collectionsCreated, controlBatchResults)
       finalizeBulkCombinedActivityScope(database, scope, {
         payload,
         options,
         results,
+        controlBatchResults,
         summary,
         createdCollectionRefs,
         failedSubjectsCount: errors.length,
@@ -882,7 +1112,14 @@ export async function runBulkCombinedImport(
   try {
     return await withWriteTransaction(database, (tx) =>
       withActivityScope(tx, { action: 'import.bulk_combined' }, async (scope) => {
-        const batch = await registerSubjects(tx, studyShortCode, subjects, userId, CSV_INPUT_NAME)
+        const batch = await registerSubjects(
+          tx,
+          studyShortCode,
+          subjects,
+          userId,
+          CSV_INPUT_NAME,
+          controlBatches,
+        )
         for (const r of batch.results) {
           scope.addTarget({
             entityType: 'subject',
@@ -895,11 +1132,23 @@ export async function runBulkCombinedImport(
             relation: 'study',
           })
         }
-        const summary = summarizeBatches(batch.results, batch.collectionsCreated)
+        for (const cb of batch.controlBatchResults) {
+          scope.addTarget({
+            entityType: 'control_batch',
+            entityId: cb.controlBatch.id,
+            relation: 'affected',
+          })
+        }
+        const summary = summarizeBatches(
+          batch.results,
+          batch.collectionsCreated,
+          batch.controlBatchResults,
+        )
         finalizeBulkCombinedActivityScope(tx, scope, {
           payload,
           options,
           results: batch.results,
+          controlBatchResults: batch.controlBatchResults,
           summary,
           createdCollectionRefs: batch.createdCollectionRefs,
           failedSubjectsCount: 0,
@@ -910,7 +1159,15 @@ export async function runBulkCombinedImport(
   } catch (error) {
     if (!(error instanceof BulkCombinedRejected)) throw error
     const first = error.errors.at(0)
-    const where = first ? `Subject '${subjects[first.subjectIndex].subjectName.trim()}' (index ${first.subjectIndex + 1}) failed: ` : ''
+    let where = ''
+    if (first) {
+      if (first.subjectIndex < subjects.length) {
+        where = `Subject '${subjects[first.subjectIndex].subjectName.trim()}' (index ${first.subjectIndex + 1}) failed: `
+      } else {
+        const cb = controlBatches.at(first.subjectIndex - subjects.length)
+        where = cb ? `Control batch '${cb.controlBatchName.trim()}' failed: ` : ''
+      }
+    }
     if (error.status === 409) throw new ConflictError(`${where}${error.message}`, { errors: error.errors })
     throw new ValidationError(`${where}${error.message}`, { errors: error.errors })
   }
@@ -930,25 +1187,56 @@ export async function validateBulkCombinedPayload(
   payload: BulkCombinedPayload
 ): Promise<{ valid: boolean; errors: BulkCombinedError[]; summary: BulkCombinedValidateSummary }> {
   const { studyShortCode, atomicMode, subjects } = payload
+  const controlBatches = payload.controlBatches ?? []
   return withRolledBackTransaction(database, async (tx) => {
     const errors: BulkCombinedError[] = []
     const results: OneSubjectResult[] = []
+    const controlBatchResults: OneControlBatchResult[] = []
     const collectionsCreated: BulkCombinedCreatedCollection[] = []
-    const batches = atomicMode === 'per_subject' ? subjects.map((subject, i) => ({ first: i, subjects: [subject] })) : [{ first: 0, subjects }]
-    for (const batch of batches) {
+    if (atomicMode === 'per_subject') {
+      for (let i = 0; i < subjects.length; i++) {
+        try {
+          const succeeded = await withWriteTransaction(tx, (savepoint) =>
+            registerSubjects(savepoint, studyShortCode, [subjects[i]], undefined, CSV_INPUT_NAME),
+          )
+          results.push(...succeeded.results)
+          collectionsCreated.push(...succeeded.collectionsCreated)
+        } catch (error) {
+          if (!(error instanceof BulkCombinedRejected)) throw error
+          errors.push(...error.errors.map((e) => ({ ...e, subjectIndex: i + e.subjectIndex })))
+        }
+      }
+      for (let j = 0; j < controlBatches.length; j++) {
+        try {
+          const succeeded = await withWriteTransaction(tx, (savepoint) =>
+            registerSubjects(savepoint, studyShortCode, [], undefined, CSV_INPUT_NAME, [controlBatches[j]]),
+          )
+          controlBatchResults.push(...succeeded.controlBatchResults)
+          collectionsCreated.push(...succeeded.collectionsCreated)
+        } catch (error) {
+          if (!(error instanceof BulkCombinedRejected)) throw error
+          errors.push(
+            ...error.errors.map((e) => ({ ...e, subjectIndex: subjects.length + j + e.subjectIndex })),
+          )
+        }
+      }
+    } else {
       try {
-        const succeeded = await withWriteTransaction(tx, (savepoint) => registerSubjects(savepoint, studyShortCode, batch.subjects, undefined, CSV_INPUT_NAME))
+        const succeeded = await withWriteTransaction(tx, (savepoint) =>
+          registerSubjects(savepoint, studyShortCode, subjects, undefined, CSV_INPUT_NAME, controlBatches),
+        )
         results.push(...succeeded.results)
+        controlBatchResults.push(...succeeded.controlBatchResults)
         collectionsCreated.push(...succeeded.collectionsCreated)
       } catch (error) {
         if (!(error instanceof BulkCombinedRejected)) throw error
-        errors.push(...error.errors.map((e) => ({ ...e, subjectIndex: batch.first + e.subjectIndex })))
+        errors.push(...error.errors)
       }
     }
     return {
       valid: errors.length === 0,
       errors,
-      summary: buildValidateSummary(results, collectionsCreated),
+      summary: buildValidateSummary(results, collectionsCreated, controlBatchResults),
     }
   })
 }
@@ -976,7 +1264,7 @@ export async function validateBulkCombinedRequest(
     throw parsed.error
   }
   const data = parsed.data
-  if (data.subjects.length === 0) {
+  if (data.subjects.length === 0 && (data.controlBatches?.length ?? 0) === 0) {
     throw new ValidationError('No subjects provided')
   }
   return validateBulkCombinedPayload(database, data)
@@ -993,7 +1281,7 @@ export async function executeBulkCombinedImport(
   options?: BulkCombinedImportOptions,
 ): Promise<BulkCombinedResult> {
   const data = bulkCombinedRequestSchema.parse(rawBody)
-  if (data.subjects.length === 0) {
+  if (data.subjects.length === 0 && (data.controlBatches?.length ?? 0) === 0) {
     throw new ValidationError('No subjects provided')
   }
   return runBulkCombinedImport(database, data, userId, options)

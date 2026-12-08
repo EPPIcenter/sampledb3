@@ -1,12 +1,12 @@
 import type { Database } from '../../db/client'
 import { specimen } from '../../db/schema'
 import { eq, sql } from 'drizzle-orm'
-import type { SearchResult } from './types'
+import { parseNumericIdQuery, type SearchResult } from './types'
 
 /** Search specimens by numeric id. */
 export async function searchSpecimens(database: Database, query: string): Promise<SearchResult[]> {
-  const queryNum = parseInt(query)
-  if (isNaN(queryNum)) {
+  const queryNum = parseNumericIdQuery(query)
+  if (queryNum === null) {
     return []
   }
 

@@ -24,7 +24,7 @@ export const uploadFilterFileTool = defineMcpTool({
   name: 'upload_filter_file',
   title: 'Upload Export Filter File',
   description:
-    'Issue a 30-minute transfer link for uploading an Export filter file CSV (a Subject list with optional per-Subject dates or a micronix barcode list) so large lists do not pass through the model. Upload the raw CSV bytes with HTTP PUT to uploadUrl (no auth header needed; uploading again replaces the file), then pass filterFileRef inside selection to count_containers, preview_containers, or export_containers.',
+    'Issue a 30-minute transfer link for uploading an Export filter file CSV (a Subject list with optional per-Subject dates or a micronix barcode list) or a plate-scanner CSV for reconcile_collection so large files do not pass through the model. Upload the raw CSV bytes with HTTP PUT to uploadUrl (no auth header needed; uploading again replaces the file), then pass filterFileRef inside selection to count_containers, preview_containers, or export_containers, or as scanFileRef to reconcile_collection.',
   access: 'read',
   inputSchema: uploadFilterFileInputSchema,
   outputSchema: uploadFilterFileOutputSchema,

@@ -175,6 +175,21 @@ export const ACTIVITY_ACTION_REGISTRY = {
         targetCollections: z.array(collectionRefSchema).optional(),
         targetCollectionsTotal: nonNegInt.optional(),
         targetCollectionsTruncated: z.boolean().optional(),
+        containerMoves: z
+          .array(
+            z
+              .object({
+                containerId: z.number().int().positive(),
+                barcode: z.string().min(1),
+                fromCollection: z.string().nullable(),
+                fromPosition: z.string().nullable(),
+                toCollection: z.string().min(1),
+                toPosition: z.string().min(1),
+              })
+              .strict(),
+          )
+          .optional(),
+        containerMovesTruncated: z.boolean().optional(),
       })
       .strict(),
   },

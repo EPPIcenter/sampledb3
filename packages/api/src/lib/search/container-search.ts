@@ -4,7 +4,7 @@ import { eq, sql } from 'drizzle-orm'
 import type { ContainerPlacement, KnownContainerPlacement } from '../container-placement'
 import { loadContainerReadViewsByIds, type ContainerReadView } from '../container-read-view'
 import { lastPlacementOf } from '../container-wire-mapper'
-import type { SearchResult } from './types'
+import { parseNumericIdQuery, type SearchResult } from './types'
 import { likeContains } from '../sql-like'
 
 type ContainerSearchRow = {
@@ -160,8 +160,8 @@ export async function searchContainers(database: Database, query: string): Promi
     })
   }
 
-  const queryNum = parseInt(query)
-  if (!isNaN(queryNum)) {
+  const queryNum = parseNumericIdQuery(query)
+  if (queryNum !== null && !rows.some((r) => r.id === queryNum)) {
     const micronixById = await database
       .select()
       .from(micronixTube)

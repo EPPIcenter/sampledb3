@@ -240,6 +240,10 @@ export const MCP_WRITE_TOOL_EXCEPTIONS: readonly McpWriteToolException[] = [
     tool: 'upload_filter_file',
     reason: 'Staging-only tool: creates a short-lived upload transfer link for an export filter file',
   },
+  {
+    tool: 'propose_changes',
+    reason: 'Staging-only tool: validates typed operations and persists a change plan without mutating operational data',
+  },
 ] as const
 
 function normalizeRoutePath(routePath: string): string {

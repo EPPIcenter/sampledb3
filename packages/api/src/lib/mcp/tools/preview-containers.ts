@@ -4,7 +4,7 @@ import { runContainerExportPreview } from '../../export/container-export'
 import {
   containerSelectionInputSchema,
   MCP_CONTAINER_CUSTODY_NOTE,
-  formatMcpExportSummary,
+  formatMcpExportSummaryWithDownload,
   mcpExportSummarySchema,
   resolveMcpContainerSelection,
   resolveMcpExportColumns,
@@ -16,7 +16,7 @@ export const MAX_PREVIEW_ROWS = 50
 
 export const previewContainersInputSchema = z.object({
   selection: containerSelectionInputSchema.describe(
-    'Container selection: a Study with optional filters, a Subject list (inline up to 500 entries or filterFileRef from upload_filter_file) with optional per-Subject dates and filters, or a micronix barcode list (inline up to 500 entries or filterFileRef, no filters).',
+    'Container selection: a Study, a Subject list (inline or filterFileRef), a micronix barcode list (inline or filterFileRef), a Collection (by name or barcode, with optional includeArchived and includeEmptyPositions), a Location path (covering Study and Control Specimens), Control batch names, or Control definition names.',
   ),
   limit: z
     .number()
@@ -117,7 +117,7 @@ export const previewContainersTool = defineMcpTool({
         ? { configurationName: resolvedColumns.configurationName }
         : {}),
       rows,
-      summary: formatMcpExportSummary(result.summary, resolvedSelection),
+      summary: await formatMcpExportSummaryWithDownload(result.summary, resolvedSelection, ctx),
     }
 
     return jsonToolResult(payload)

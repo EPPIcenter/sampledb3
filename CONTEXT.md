@@ -292,8 +292,20 @@ The HTTP address under the API path prefix (`/api/mcp`) where the SampleDB insta
 _Avoid_: Local MCP server (the tools live on the instance, not on the user's laptop)
 
 **Transfer link**:
-A short-lived, single-file HTTP address bound to one user and one **Connected app** for uploading an import CSV or **Export filter file**, or downloading an export file, without passing bulk file contents through an AI model.
+A short-lived, single-file HTTP address bound to one user and one **Connected app** for uploading an import CSV, plate-scanner CSV, or **Export filter file**, or downloading an export, reconciliation, or query-result file, without passing bulk file contents through an AI model.
 _Avoid_: Signed URL, temp link, presigned link
+
+**Change plan**:
+A short-lived, server-validated batch of typed MCP write operations (`archive_containers`, `move_containers`, `update_containers`, `create_control_batch`) created by `propose_changes` and bound to one user and **Connected app**. Reviewing its grouped diff and calling `apply_changes(planId)` executes all operations atomically in one transaction with **Activity events** only if every precondition still matches current database state.
+_Avoid_: Draft, transaction token, arbitrary SQL mutation
+
+**Reconciliation**:
+Comparing a physical plate or cryovial box scanner CSV against SampleDB's recorded **Container placement** and **Custody status** (`reconcile_collection`) without modifying data, classifying tubes into matched, missing from scan, not in database, placed elsewhere, archived in scan, and previously archived from the Collection.
+_Avoid_: Scan move (a reconciliation is read-only; a **Scan move** mutates placement)
+
+**Curated views**:
+The nine non-sensitive, read-only SQLite views (`v_locations`, `v_collections`, `v_studies`, `v_subjects`, `v_control_definitions`, `v_control_batches`, `v_specimens`, `v_containers`, `v_activity`) exposed through MCP `query_views`. They omit credentials, tokens, sessions, and admin-only Activity categories while exposing human-readable names for analytical queries.
+_Avoid_: Base tables, raw SQL access to `users`/`sessions`/`activity_events`
 
 **Integration API**:
 The versioned, read-only server-to-server HTTP API (`/api/integrations/v1`) through which external lab systems — such as EPPIcenter Commander — verify user credentials, check user status, resolve **Containers** from plate-map identifiers, and look up **Provenance hierarchy** records without writing to SampleDB. Authenticated with an admin-minted **Service token** and, on data requests, an acting-user header checked against an active, approved account on every call.

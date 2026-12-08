@@ -211,7 +211,7 @@ export function describeBulkImportFormat(options?: {
       baseColumns: [...BULK_IMPORT_BASE_TEMPLATE_COLUMNS],
       headerAliases: { ...BULK_IMPORT_HEADER_ALIASES },
       defaultStudyNote:
-        'study_short_code is required on every row unless a default Study is supplied; a non-blank per-row study_short_code overrides the default so one file can span multiple Studies.',
+        'study_short_code is required on every Subject row unless a default Study is supplied; a non-blank per-row study_short_code overrides the default so one file can span multiple Studies. To import Control Specimens instead of Subject Specimens, include a control_batch_name column (mutually exclusive with study_short_code and subject_name on each row).',
       dateFormats:
         'collection_date is optional. Accepts YYYY-MM-DD (preferred), YYYY/MM/DD, M/D/YYYY, or ISO timestamp (date part kept). Future dates are rejected.',
       locationNote:

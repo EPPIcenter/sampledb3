@@ -10,14 +10,13 @@ import {
 } from '../../db/schema'
 import { eq, or } from 'drizzle-orm'
 import { formatLocationPath } from '../container-enrichment'
-import type { SearchResult } from './types'
+import { parseNumericIdQuery, type SearchResult } from './types'
 import { likeContains } from '../sql-like'
 
 /** Search collections and control batches by name, barcode, or numeric id. */
 export async function searchCollections(database: Database, query: string): Promise<SearchResult[]> {
   const results: SearchResult[] = []
-  const queryNum = parseInt(query)
-  const isNumeric = !isNaN(queryNum)
+  const queryNum = parseNumericIdQuery(query)
 
   const micronixPlates = await database
     .select({
@@ -31,8 +30,12 @@ export async function searchCollections(database: Database, query: string): Prom
     .from(micronixPlate)
     .leftJoin(location, eq(micronixPlate.locationId, location.id))
     .where(
-      isNumeric
-        ? eq(micronixPlate.id, queryNum)
+      queryNum !== null
+        ? or(
+            eq(micronixPlate.id, queryNum),
+            likeContains(micronixPlate.name, query),
+            likeContains(micronixPlate.barcode, query),
+          )!
         : or(likeContains(micronixPlate.name, query), likeContains(micronixPlate.barcode, query))!,
     )
     .limit(10)
@@ -67,8 +70,12 @@ export async function searchCollections(database: Database, query: string): Prom
     .from(cryovialBox)
     .leftJoin(location, eq(cryovialBox.locationId, location.id))
     .where(
-      isNumeric
-        ? eq(cryovialBox.id, queryNum)
+      queryNum !== null
+        ? or(
+            eq(cryovialBox.id, queryNum),
+            likeContains(cryovialBox.name, query),
+            likeContains(cryovialBox.barcode, query),
+          )!
         : or(likeContains(cryovialBox.name, query), likeContains(cryovialBox.barcode, query))!,
     )
     .limit(10)
@@ -101,7 +108,7 @@ export async function searchCollections(database: Database, query: string): Prom
     })
     .from(box)
     .leftJoin(location, eq(box.locationId, location.id))
-    .where(isNumeric ? eq(box.id, queryNum) : likeContains(box.name, query))
+    .where(queryNum !== null ? or(eq(box.id, queryNum), likeContains(box.name, query))! : likeContains(box.name, query))
     .limit(10)
 
   for (const paperBox of boxes) {
@@ -127,7 +134,7 @@ export async function searchCollections(database: Database, query: string): Prom
     })
     .from(bag)
     .leftJoin(location, eq(bag.locationId, location.id))
-    .where(isNumeric ? eq(bag.id, queryNum) : likeContains(bag.name, query))
+    .where(queryNum !== null ? or(eq(bag.id, queryNum), likeContains(bag.name, query))! : likeContains(bag.name, query))
     .limit(10)
 
   for (const paperBag of bags) {
@@ -152,8 +159,12 @@ export async function searchCollections(database: Database, query: string): Prom
     .from(controlBatch)
     .leftJoin(controlDefinition, eq(controlBatch.controlDefinitionId, controlDefinition.id))
     .where(
-      isNumeric
-        ? eq(controlBatch.id, queryNum)
+      queryNum !== null
+        ? or(
+            eq(controlBatch.id, queryNum),
+            likeContains(controlBatch.name, query),
+            likeContains(controlDefinition.name, query),
+          )!
         : or(likeContains(controlBatch.name, query), likeContains(controlDefinition.name, query))!,
     )
     .limit(10)

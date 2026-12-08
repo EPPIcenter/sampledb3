@@ -6,6 +6,8 @@ import {
   activityEvents,
   bag,
   box,
+  controlBatch,
+  controlDefinition,
   cryovialBox,
   cryovialTube,
   location,
@@ -19,6 +21,7 @@ import {
   users,
 } from '../../db/schema'
 import { ACTIVITY_ACTION_REGISTRY } from '../activity/actions'
+import { ValidationError } from '../error-handler'
 import { normalizeLocationPath } from '../locations/location-path'
 import { findClosestMatches } from '../closest-matches'
 
@@ -34,6 +37,8 @@ export type ResolvableEntityKind =
   | 'collection'
   | 'container_barcode'
   | 'activity_action'
+  | 'control_batch'
+  | 'control_definition'
 
 const ENTITY_LABELS: Record<ResolvableEntityKind, string> = {
   study: 'Study short code',
@@ -47,6 +52,8 @@ const ENTITY_LABELS: Record<ResolvableEntityKind, string> = {
   collection: 'Collection',
   container_barcode: 'Container barcode',
   activity_action: 'activity action',
+  control_batch: 'Control batch',
+  control_definition: 'Control definition',
 }
 
 export interface UnknownNameErrorPayload {
@@ -704,4 +711,315 @@ export function resolvePublicActivityAction(action: string): string {
   }
 
   throw new UnknownNameError('activity_action', action, findClosestMatches(trimmed, publicActions))
+}
+
+export interface ResolvedLiveCollection {
+  type: ResolvableCollectionType
+  id: number
+  name: string
+  barcode?: string
+  locationPath?: string
+}
+
+/**
+ * Resolve a single live Collection by name and/or barcode (optionally narrowed by collectionType).
+ * Throws UnknownNameError with closest matches when not found, or ValidationError when ambiguous
+ * across Collection types (or sheets with the same name).
+ */
+export async function resolveLiveCollection(
+  db: Database,
+  input: {
+    name?: string
+    barcode?: string
+    collectionType?: ResolvableCollectionType
+  },
+): Promise<ResolvedLiveCollection> {
+  const trimmedName = input.name?.trim() || undefined
+  const trimmedBarcode = input.barcode?.trim() || undefined
+  if (!trimmedName && !trimmedBarcode) {
+    throw new ValidationError('Specify at least a Collection name or barcode.')
+  }
+
+  const typesToSearch: readonly ResolvableCollectionType[] = input.collectionType
+    ? [input.collectionType]
+    : ['micronix_plate', 'cryovial_box', 'box', 'bag', 'sheet']
+
+  type Candidate = ResolvedLiveCollection & { parentLabel?: string }
+  const all: Candidate[] = []
+  const queries: Array<Promise<void>> = []
+
+  if (typesToSearch.includes('micronix_plate')) {
+    queries.push(
+      db
+        .select({
+          id: micronixPlate.id,
+          name: micronixPlate.name,
+          barcode: micronixPlate.barcode,
+          locationPath: location.path,
+          locationName: location.name,
+        })
+        .from(micronixPlate)
+        .leftJoin(location, eq(micronixPlate.locationId, location.id))
+        .then((rows) => {
+          for (const r of rows) {
+            all.push({
+              type: 'micronix_plate',
+              id: r.id,
+              name: r.name,
+              ...(r.barcode ? { barcode: r.barcode } : {}),
+              ...(r.locationPath ?? r.locationName
+                ? { locationPath: r.locationPath ?? r.locationName ?? undefined }
+                : {}),
+            })
+          }
+        }),
+    )
+  }
+  if (typesToSearch.includes('cryovial_box')) {
+    queries.push(
+      db
+        .select({
+          id: cryovialBox.id,
+          name: cryovialBox.name,
+          barcode: cryovialBox.barcode,
+          locationPath: location.path,
+          locationName: location.name,
+        })
+        .from(cryovialBox)
+        .leftJoin(location, eq(cryovialBox.locationId, location.id))
+        .then((rows) => {
+          for (const r of rows) {
+            all.push({
+              type: 'cryovial_box',
+              id: r.id,
+              name: r.name,
+              ...(r.barcode ? { barcode: r.barcode } : {}),
+              ...(r.locationPath ?? r.locationName
+                ? { locationPath: r.locationPath ?? r.locationName ?? undefined }
+                : {}),
+            })
+          }
+        }),
+    )
+  }
+  if (typesToSearch.includes('box') && !trimmedBarcode) {
+    queries.push(
+      db
+        .select({
+          id: box.id,
+          name: box.name,
+          locationPath: location.path,
+          locationName: location.name,
+        })
+        .from(box)
+        .leftJoin(location, eq(box.locationId, location.id))
+        .then((rows) => {
+          for (const r of rows) {
+            all.push({
+              type: 'box',
+              id: r.id,
+              name: r.name,
+              ...(r.locationPath ?? r.locationName
+                ? { locationPath: r.locationPath ?? r.locationName ?? undefined }
+                : {}),
+            })
+          }
+        }),
+    )
+  }
+  if (typesToSearch.includes('bag') && !trimmedBarcode) {
+    queries.push(
+      db
+        .select({
+          id: bag.id,
+          name: bag.name,
+          locationPath: location.path,
+          locationName: location.name,
+        })
+        .from(bag)
+        .leftJoin(location, eq(bag.locationId, location.id))
+        .then((rows) => {
+          for (const r of rows) {
+            all.push({
+              type: 'bag',
+              id: r.id,
+              name: r.name,
+              ...(r.locationPath ?? r.locationName
+                ? { locationPath: r.locationPath ?? r.locationName ?? undefined }
+                : {}),
+            })
+          }
+        }),
+    )
+  }
+  if (typesToSearch.includes('sheet') && !trimmedBarcode) {
+    queries.push(
+      db
+        .select({
+          id: sheet.id,
+          name: sheet.name,
+          boxName: box.name,
+          bagName: bag.name,
+          boxLocationPath: location.path,
+        })
+        .from(sheet)
+        .leftJoin(box, eq(sheet.boxId, box.id))
+        .leftJoin(bag, eq(sheet.bagId, bag.id))
+        .leftJoin(location, eq(sql`COALESCE(${box.locationId}, ${bag.locationId})`, location.id))
+        .then((rows) => {
+          for (const r of rows) {
+            all.push({
+              type: 'sheet',
+              id: r.id,
+              name: r.name,
+              ...(r.boxLocationPath ? { locationPath: r.boxLocationPath } : {}),
+              ...(r.boxName ? { parentLabel: `box "${r.boxName}"` } : r.bagName ? { parentLabel: `bag "${r.bagName}"` } : {}),
+            })
+          }
+        }),
+    )
+  }
+
+  await Promise.all(queries)
+
+  const matchesExact = all.filter((c) => {
+    const nameOk = !trimmedName || c.name === trimmedName
+    const barcodeOk = !trimmedBarcode || c.barcode === trimmedBarcode
+    return nameOk && barcodeOk
+  })
+
+  const loweredName = trimmedName?.toLowerCase()
+  const loweredBarcode = trimmedBarcode?.toLowerCase()
+  const matches =
+    matchesExact.length > 0
+      ? matchesExact
+      : all.filter((c) => {
+          const nameOk = !loweredName || c.name.toLowerCase() === loweredName
+          const barcodeOk = !loweredBarcode || (c.barcode?.toLowerCase() ?? '') === loweredBarcode
+          return nameOk && barcodeOk
+        })
+
+  if (matches.length === 1) {
+    const { parentLabel: _unused, ...resolved } = matches[0]
+    return resolved
+  }
+
+  if (matches.length > 1) {
+    const descriptions = matches.map((m) =>
+      m.parentLabel ? `${m.type} "${m.name}" (in ${m.parentLabel})` : `${m.type} "${m.name}"`,
+    )
+    throw new ValidationError(
+      `Multiple Collections match "${trimmedName ?? trimmedBarcode}": ${descriptions.join(', ')}. Specify collectionType to disambiguate.`,
+    )
+  }
+
+  const queryLabel = trimmedName ?? trimmedBarcode!
+  const candidates = new Set<string>()
+  for (const c of all) {
+    if (trimmedName) candidates.add(c.name)
+    if (trimmedBarcode && c.barcode) candidates.add(c.barcode)
+  }
+  throw new UnknownNameError('collection', queryLabel, findClosestMatches(queryLabel, [...candidates]))
+}
+
+export interface ResolvedControlBatch {
+  id: number
+  name: string
+  controlDefinitionId: number
+  definitionName?: string
+  controlType?: string
+  productionDate: string | null
+}
+
+/**
+ * Resolve one or more Control batches by name (case-insensitive, trimmed).
+ * Throws UnknownNameError with closest Control batch names when not found.
+ */
+export async function resolveControlBatchesByName(
+  db: Database,
+  names: readonly string[],
+): Promise<ResolvedControlBatch[]> {
+  if (names.length === 0) return []
+  const rows = await db
+    .select({
+      id: controlBatch.id,
+      name: controlBatch.name,
+      controlDefinitionId: controlBatch.controlDefinitionId,
+      productionDate: controlBatch.productionDate,
+      definitionName: controlDefinition.name,
+      controlType: controlDefinition.controlType,
+    })
+    .from(controlBatch)
+    .leftJoin(controlDefinition, eq(controlBatch.controlDefinitionId, controlDefinition.id))
+
+  const candidates = rows.map((r) => r.name)
+  return names.map((raw) => {
+    const trimmed = raw.trim()
+    if (trimmed.length > 0) {
+      const match = findByExactOrCaseInsensitive(rows, (r) => r.name, trimmed)
+      if (match) {
+        return {
+          id: match.id,
+          name: match.name,
+          controlDefinitionId: match.controlDefinitionId,
+          ...(match.definitionName ? { definitionName: match.definitionName } : {}),
+          ...(match.controlType ? { controlType: match.controlType } : {}),
+          productionDate: match.productionDate ?? null,
+        }
+      }
+    }
+    throw new UnknownNameError('control_batch', raw, findClosestMatches(trimmed, candidates))
+  })
+}
+
+export async function resolveControlBatchByName(
+  db: Database,
+  name: string,
+): Promise<ResolvedControlBatch> {
+  const [resolved] = await resolveControlBatchesByName(db, [name])
+  return resolved
+}
+
+export interface ResolvedControlDefinition {
+  id: number
+  name: string
+  controlType: string
+  properties: unknown
+}
+
+/**
+ * Resolve one or more Control definitions by name (case-insensitive, trimmed).
+ * Throws UnknownNameError with closest Control definition names when not found.
+ */
+export async function resolveControlDefinitionsByName(
+  db: Database,
+  names: readonly string[],
+): Promise<ResolvedControlDefinition[]> {
+  if (names.length === 0) return []
+  const rows = await db
+    .select({
+      id: controlDefinition.id,
+      name: controlDefinition.name,
+      controlType: controlDefinition.controlType,
+      properties: controlDefinition.properties,
+    })
+    .from(controlDefinition)
+
+  const candidates = rows.map((r) => r.name)
+  return names.map((raw) => {
+    const trimmed = raw.trim()
+    if (trimmed.length > 0) {
+      const match = findByExactOrCaseInsensitive(rows, (r) => r.name, trimmed)
+      if (match) return match
+    }
+    throw new UnknownNameError('control_definition', raw, findClosestMatches(trimmed, candidates))
+  })
+}
+
+export async function resolveControlDefinitionByName(
+  db: Database,
+  name: string,
+): Promise<ResolvedControlDefinition> {
+  const [resolved] = await resolveControlDefinitionsByName(db, [name])
+  return resolved
 }

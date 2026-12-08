@@ -14,6 +14,54 @@ function isUniqueConstraintError(error: unknown): boolean {
   return err.message.includes('UNIQUE constraint') || err.code === 'SQLITE_CONSTRAINT_UNIQUE'
 }
 
+export interface InsertControlBatchInTxInput {
+  controlDefinitionId: number
+  definitionName: string
+  name: string
+  productionDate: string | null
+  properties: Record<string, unknown> | null
+  userId?: number
+}
+
+/**
+ * Insert a validated Control batch row inside an active write transaction and record its Activity event.
+ * Shared by both the web `createBloodControlBatch` endpoint and MCP `apply_changes`.
+ */
+export async function insertControlBatchInTx(
+  tx: Database,
+  input: InsertControlBatchInTxInput,
+) {
+  const inserted = await tx
+    .insert(controlBatch)
+    .values({
+      controlDefinitionId: input.controlDefinitionId,
+      name: input.name,
+      productionDate: input.productionDate,
+      properties: input.properties,
+      createdBy: input.userId,
+      updatedBy: input.userId,
+    })
+    .returning()
+  const newBatch = insertedRow(inserted, 'control batch')
+
+  await recordActivity(tx, {
+    action: 'control_batch.created',
+    targetType: 'control_batch',
+    targetId: newBatch.id,
+    targetLabel: newBatch.name,
+    summary: {
+      controlDefinitionName: input.definitionName,
+      productionDate: newBatch.productionDate ?? null,
+    },
+    targets: [
+      { entityType: 'control_batch', entityId: newBatch.id, relation: 'created' },
+      { entityType: 'control_definition', entityId: input.controlDefinitionId, relation: 'parent' },
+    ],
+  })
+
+  return newBatch
+}
+
 /** Create an empty blood control batch for a definition. */
 export async function createBloodControlBatch(
   database: Database,
@@ -49,35 +97,14 @@ export async function createBloodControlBatch(
 
   try {
     return await withWriteTransaction(database, async (tx) => {
-      const inserted = await tx
-        .insert(controlBatch)
-        .values({
-          controlDefinitionId: definitionId,
-          name: batchName,
-          productionDate: input.productionDate || null,
-          properties: input.properties ?? null,
-          createdBy: userId,
-          updatedBy: userId,
-        })
-        .returning()
-      const newBatch = insertedRow(inserted, 'control batch')
-
-      await recordActivity(tx, {
-        action: 'control_batch.created',
-        targetType: 'control_batch',
-        targetId: newBatch.id,
-        targetLabel: newBatch.name,
-        summary: {
-          controlDefinitionName: definition.name,
-          productionDate: newBatch.productionDate ?? null,
-        },
-        targets: [
-          { entityType: 'control_batch', entityId: newBatch.id, relation: 'created' },
-          { entityType: 'control_definition', entityId: definitionId, relation: 'parent' },
-        ],
+      return insertControlBatchInTx(tx, {
+        controlDefinitionId: definitionId,
+        definitionName: definition.name,
+        name: batchName,
+        productionDate: input.productionDate || null,
+        properties: input.properties ?? null,
+        userId,
       })
-
-      return newBatch
     })
   } catch (error) {
     if (isUniqueConstraintError(error)) {

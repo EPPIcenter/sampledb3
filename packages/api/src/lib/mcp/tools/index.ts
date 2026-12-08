@@ -18,6 +18,7 @@ import {
 } from '../../activity/guard'
 import { UnknownNameError } from '../name-resolvers'
 import type { McpConnectionContext, McpToolDefinition } from '../types'
+import { applyChangesTool } from './apply-changes'
 import { countContainersTool } from './count-containers'
 import { createLocationTool } from './create-location'
 import { describeImportFormatTool } from './describe-import-format'
@@ -25,13 +26,19 @@ import { exportContainersTool } from './export-containers'
 import { exportInventoryTool } from './export-inventory'
 import { exportSpecimensTool } from './export-specimens'
 import { findCollectionsTool } from './find-collections'
+import { findControlBatchesTool } from './find-control-batches'
+import { getContainerTool } from './get-container'
 import { importTool } from './import'
 import { listActivityTool } from './list-activity'
+import { listControlDefinitionsTool } from './list-control-definitions'
 import { listExportColumnsTool } from './list-export-columns'
 import { listLocationsTool } from './list-locations'
 import { listReferenceDataTool } from './list-reference-data'
 import { listStudiesTool } from './list-studies'
 import { previewContainersTool } from './preview-containers'
+import { proposeChangesTool } from './propose-changes'
+import { queryViewsTool } from './query-views'
+import { reconcileCollectionTool } from './reconcile-collection'
 import { searchTool } from './search'
 import { startImportTool } from './start-import'
 import { uploadFilterFileTool } from './upload-filter-file'
@@ -48,11 +55,16 @@ export function getDefaultMcpTools(): readonly McpToolDefinition[] {
     listReferenceDataTool,
     listLocationsTool,
     findCollectionsTool,
+    findControlBatchesTool,
+    listControlDefinitionsTool,
+    getContainerTool,
     searchTool,
     listActivityTool,
     listExportColumnsTool,
     countContainersTool,
     previewContainersTool,
+    reconcileCollectionTool,
+    queryViewsTool,
     uploadFilterFileTool,
     exportContainersTool,
     exportSpecimensTool,
@@ -62,6 +74,8 @@ export function getDefaultMcpTools(): readonly McpToolDefinition[] {
     validateImportTool,
     importTool,
     createLocationTool,
+    proposeChangesTool,
+    applyChangesTool,
   ]
 }
 

@@ -38,8 +38,12 @@ export type TransferPurpose =
   | 'export_specimens'
   | 'export_inventory'
   | 'export_filter'
+  | 'export_summary'
   | 'bulk_import'
   | 'bulk_import_failed_subjects'
+  | 'plate_scan'
+  | 'reconcile_collection'
+  | 'query_results'
 
 export interface TransferRecord {
   id: string

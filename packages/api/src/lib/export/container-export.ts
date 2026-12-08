@@ -1,15 +1,17 @@
 import {
   addSubjectDates,
   DEFAULT_EXPORT_COLUMN_KEYS,
+  gridCellKeys,
+  gridPositionKey,
   serializeCsv,
   subjectDateSelections,
   type ContainerExportData,
   type SubjectDateFilter,
   type SubjectDateSelection,
 } from '@sampledb/contract'
-import { eq } from 'drizzle-orm'
+import { eq, inArray } from 'drizzle-orm'
 import type { Database } from '../../db/client'
-import { location } from '../../db/schema'
+import { controlBatch, cryovialTube, location, micronixTube, staticWell } from '../../db/schema'
 import {
   containerTypesFilter,
   selectContainers,
@@ -658,6 +660,163 @@ async function executeContainerExportSelection(
         summary: { kind: 'micronix_barcodes', ...selected.summary },
       }
     }
+    case 'collection': {
+      await requireLocationExists(database, selection.filters.location_id)
+      const includeArchived =
+        selection.includeArchived === true ||
+        (selection.filters.custody !== undefined && selection.filters.custody.includes('archived'))
+      const defaultCustody: readonly CustodyStatus[] = includeArchived
+        ? ['on_site', 'off_site', 'archived']
+        : ['on_site', 'off_site']
+      const selected = await selectContainers(database, {
+        kind: 'collection',
+        collectionType: selection.collectionType,
+        collectionId: selection.collectionId,
+        includeArchived,
+        filters: {
+          ...exportSelectionFilters(selection.filters),
+          custody: selection.filters.custody ?? defaultCustody,
+        },
+      })
+
+      let emptyPositions: string[] | undefined
+      if (
+        selection.includeEmptyPositions &&
+        (selection.collectionType === 'micronix_plate' || selection.collectionType === 'cryovial_box')
+      ) {
+        const occupied = new Set<string>()
+        if (selection.collectionType === 'micronix_plate') {
+          const [tubes, wells] = await Promise.all([
+            database
+              .select({ position: micronixTube.position })
+              .from(micronixTube)
+              .where(eq(micronixTube.collectionId, selection.collectionId)),
+            database
+              .select({ position: staticWell.position })
+              .from(staticWell)
+              .where(eq(staticWell.collectionId, selection.collectionId)),
+          ])
+          for (const row of [...tubes, ...wells]) {
+            const key = gridPositionKey(row.position, 'micronix_plate')
+            if (key) occupied.add(key)
+          }
+          emptyPositions = gridCellKeys('micronix_plate').filter((cell) => !occupied.has(cell))
+        } else {
+          const tubes = await database
+            .select({ position: cryovialTube.position })
+            .from(cryovialTube)
+            .where(eq(cryovialTube.collectionId, selection.collectionId))
+          for (const row of tubes) {
+            const key = gridPositionKey(row.position, 'cryovial_box')
+            if (key) occupied.add(key)
+          }
+          emptyPositions = gridCellKeys('cryovial_box').filter((cell) => !occupied.has(cell))
+        }
+      }
+
+      return {
+        containers: selected.containers,
+        summary: {
+          kind: 'collection',
+          total_containers: selected.containers.length,
+          archived_count: selected.containers.filter((c) => c.archivedAt != null).length,
+          collection_type: selection.collectionType,
+          collection_name: selection.collectionName,
+          ...(selection.collectionBarcode ? { collection_barcode: selection.collectionBarcode } : {}),
+          ...(selection.locationPath ? { location_path: selection.locationPath } : {}),
+          ...(emptyPositions !== undefined
+            ? { empty_positions: emptyPositions, empty_position_count: emptyPositions.length }
+            : {}),
+        },
+      }
+    }
+    case 'location': {
+      await requireLocationExists(database, selection.locationId)
+      const selected = await selectContainers(database, {
+        kind: 'database',
+        filters: {
+          ...exportSelectionFilters({
+            ...selection.filters,
+            location_id: selection.locationId,
+          }),
+          custody: selection.filters.custody ?? ['on_site', 'off_site'],
+        },
+      })
+      return {
+        containers: selected.containers,
+        summary: {
+          kind: 'location',
+          total_containers: selected.containers.length,
+          location_path: selection.locationPath,
+        },
+      }
+    }
+    case 'control_batch': {
+      await requireLocationExists(database, selection.filters.location_id)
+      const batchIds = selection.batches.map((b) => b.id)
+      const selected = await selectContainers(database, {
+        kind: 'controlBatches',
+        controlBatchIds: batchIds,
+        filters: exportSelectionFilters(selection.filters),
+      })
+      const specimensById = new Map(selected.specimens.map((s) => [s.id, s]))
+      const countByBatchId = new Map<number, number>()
+      for (const c of selected.containers) {
+        const batchId = specimensById.get(c.specimenId)?.controlBatchId
+        if (batchId != null) {
+          countByBatchId.set(batchId, (countByBatchId.get(batchId) ?? 0) + 1)
+        }
+      }
+      return {
+        containers: selected.containers,
+        summary: {
+          kind: 'control_batch',
+          total_containers: selected.containers.length,
+          control_batches: selection.batches.map((b) => ({
+            name: b.name,
+            ...(b.definitionName ? { definition_name: b.definitionName } : {}),
+            containers: countByBatchId.get(b.id) ?? 0,
+          })),
+        },
+      }
+    }
+    case 'control_definition': {
+      await requireLocationExists(database, selection.filters.location_id)
+      const defIds = selection.definitions.map((d) => d.id)
+      const selected = await selectContainers(database, {
+        kind: 'controlDefinitions',
+        controlDefinitionIds: defIds,
+        filters: exportSelectionFilters(selection.filters),
+      })
+      const batches =
+        defIds.length > 0
+          ? await database
+              .select({ id: controlBatch.id, definitionId: controlBatch.controlDefinitionId })
+              .from(controlBatch)
+              .where(inArray(controlBatch.controlDefinitionId, defIds))
+          : []
+      const defIdByBatchId = new Map(batches.map((b) => [b.id, b.definitionId]))
+      const specimensById = new Map(selected.specimens.map((s) => [s.id, s]))
+      const countByDefId = new Map<number, number>()
+      for (const c of selected.containers) {
+        const batchId = specimensById.get(c.specimenId)?.controlBatchId
+        const defId = batchId != null ? defIdByBatchId.get(batchId) : undefined
+        if (defId != null) {
+          countByDefId.set(defId, (countByDefId.get(defId) ?? 0) + 1)
+        }
+      }
+      return {
+        containers: selected.containers,
+        summary: {
+          kind: 'control_definition',
+          total_containers: selected.containers.length,
+          control_definitions: selection.definitions.map((d) => ({
+            name: d.name,
+            containers: countByDefId.get(d.id) ?? 0,
+          })),
+        },
+      }
+    }
   }
 }
 
@@ -789,12 +948,21 @@ export async function runContainerExportFile(
       : []
 
   const timestamp = formatExportTimestamp(now)
+  const sanitizeFilePart = (raw: string) => raw.replace(/[^A-Za-z0-9_-]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 60) || 'export'
   const filenameBase =
     selection.kind === 'study'
       ? `study_${studyRecord?.shortCode ?? selection.studyCode}_export_${timestamp}`
       : selection.kind === 'subjects'
         ? `multi_study_export_${timestamp}`
-        : `barcode_export_${timestamp}`
+        : selection.kind === 'collection'
+          ? `collection_${sanitizeFilePart(selection.collectionName)}_export_${timestamp}`
+          : selection.kind === 'location'
+            ? `location_${sanitizeFilePart(selection.locationPath)}_export_${timestamp}`
+            : selection.kind === 'control_batch'
+              ? `control_batch_export_${timestamp}`
+              : selection.kind === 'control_definition'
+                ? `control_definition_export_${timestamp}`
+                : `barcode_export_${timestamp}`
 
   const metadata: JsonExportMetadata =
     selection.kind === 'study' && studyRecord

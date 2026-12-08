@@ -14,8 +14,11 @@ declare module 'bun:sqlite' {
   }
 
   export interface Statement {
+    readonly columnNames: string[]
+    readonly paramsCount: number
     get(...params: any[]): any
     all(...params: any[]): any[]
+    iterate(...params: any[]): IterableIterator<any>
     run(...params: any[]): { changes: number; lastInsertRowid: number }
   }
 }

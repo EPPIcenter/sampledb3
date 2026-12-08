@@ -17,9 +17,13 @@ import type {
   ContainerExportSelectionSummary,
   MultiStudyExportEntry,
 } from '../export/types'
-import { readOwnedUploadTransfer } from '../transfers/transfer-service'
+import { createDownloadTransfer, readOwnedUploadTransfer } from '../transfers/transfer-service'
+import type { McpConnectionContext } from './types'
 import { findClosestMatches } from '../closest-matches'
 import {
+  resolveControlBatchesByName,
+  resolveControlDefinitionsByName,
+  resolveLiveCollection,
   resolveLocationByPath,
   resolveSpecimenTypesByName,
   resolveStudyByShortCode,
@@ -44,7 +48,7 @@ export const mcpCustodyStatusSchema = z.enum(MCP_CUSTODY_STATUSES)
 
 /** Custody behaviour shared by the count, preview, and export Container tool descriptions. */
 export const MCP_CONTAINER_CUSTODY_NOTE =
-  'Study and Subject list selections include on-site Containers only unless filters.custody lists "off_site" or "archived" (summary.custody names the statuses applied). A micronix barcode list includes off-site and Archived containers and reports Archived ones in summary.archivedCount; Archived rows have status "Archived", and the custody_status column reads On-site, Off-site or Archived.'
+  'Study, Subject list, Control batch, and Control definition selections include on-site Containers only unless filters.custody lists "off_site" or "archived". Collection selections include active Containers on that Collection (on-site or off-site) and also include Archived containers whose last Collection was that Collection when includeArchived=true (or filters.custody includes "archived"). Location selections include on-site and off-site Containers under that Location (covering both Study and Control Specimens). A micronix barcode list includes off-site and Archived containers and reports Archived ones in summary.archivedCount.'
 
 export const containerSelectionFiltersInputSchema = z
   .strictObject({
@@ -134,10 +138,17 @@ export const subjectSelectionEntryInputSchema = z.strictObject({
     ),
 })
 
+export const mcpCollectionTypeSchema = z.enum([
+  'micronix_plate',
+  'cryovial_box',
+  'box',
+  'bag',
+  'sheet',
+])
+
 /**
  * Shared MCP Container selection input schema (reused by count_containers, preview_containers,
- * and export_containers). Supports the three Container export selection kinds from ADR 0011
- * (study, subjects, micronix_barcodes); the statistics-only whole-database kind is omitted.
+ * and export_containers).
  */
 export const containerSelectionInputSchema = z.discriminatedUnion('kind', [
   z.strictObject({
@@ -193,6 +204,65 @@ export const containerSelectionInputSchema = z.discriminatedUnion('kind', [
         'Reference returned by upload_filter_file after uploading a barcode Export filter CSV (mutually exclusive with barcodes; takes no filters; no 500-entry cap).',
       ),
   }),
+  z.strictObject({
+    kind: z.literal('collection'),
+    name: z
+      .string()
+      .min(1)
+      .optional()
+      .describe('Collection name (resolved case-insensitively). Provide name, barcode, or both.'),
+    barcode: z
+      .string()
+      .min(1)
+      .optional()
+      .describe('Collection barcode (micronix_plate or cryovial_box). Provide name, barcode, or both.'),
+    collectionType: mcpCollectionTypeSchema
+      .optional()
+      .describe('Optional Collection type to disambiguate when two Collection types share a name.'),
+    includeArchived: z
+      .boolean()
+      .optional()
+      .describe(
+        'When true, also include Archived containers whose last-known Collection snapshot is this Collection.',
+      ),
+    includeEmptyPositions: z
+      .boolean()
+      .optional()
+      .describe(
+        'When true on a grid Collection (micronix_plate A01–H12 or cryovial_box A01–J10), return unoccupied Grid positions in summary.emptyPositions.',
+      ),
+    filters: containerSelectionFiltersInputSchema.optional(),
+  }),
+  z.strictObject({
+    kind: z.literal('location'),
+    locationPath: z
+      .string()
+      .min(1)
+      .describe(
+        'Full Location path (e.g. "Ruth → Shelf 3 → Controls"; also accepts "->", "/", ">"). Matches Study and Control Containers in that Location or any descendant Location.',
+      ),
+    filters: containerSelectionFiltersInputSchema.optional(),
+  }),
+  z.strictObject({
+    kind: z.literal('control_batch'),
+    names: z
+      .array(z.string().min(1))
+      .min(1)
+      .max(MAX_INLINE_SELECTION_ENTRIES)
+      .describe('One or more Control batch names (resolved case-insensitively; fails with closest matches if unknown).'),
+    filters: containerSelectionFiltersInputSchema.optional(),
+  }),
+  z.strictObject({
+    kind: z.literal('control_definition'),
+    names: z
+      .array(z.string().min(1))
+      .min(1)
+      .max(MAX_INLINE_SELECTION_ENTRIES)
+      .describe(
+        'One or more Control definition names (resolved case-insensitively; fails with closest matches if unknown).',
+      ),
+    filters: containerSelectionFiltersInputSchema.optional(),
+  }),
 ])
 
 export type ContainerSelectionInput = z.infer<typeof containerSelectionInputSchema>
@@ -247,6 +317,42 @@ export const mcpExportSummarySchema = z.object({
   barcodesNotFound: z.array(z.string()).optional(),
   barcodesNotFoundCount: z.number().int().optional(),
   barcodesNotFoundTruncated: z.boolean().optional(),
+  collection: z
+    .object({
+      type: mcpCollectionTypeSchema,
+      name: z.string(),
+      barcode: z.string().optional(),
+      locationPath: z.string().optional(),
+    })
+    .optional(),
+  emptyPositions: z.array(z.string()).optional(),
+  emptyPositionCount: z.number().int().optional(),
+  locationPath: z.string().optional(),
+  controlBatches: z
+    .array(
+      z.object({
+        name: z.string(),
+        definitionName: z.string().optional(),
+        containers: z.number().int(),
+      }),
+    )
+    .optional(),
+  controlDefinitions: z
+    .array(
+      z.object({
+        name: z.string(),
+        containers: z.number().int(),
+      }),
+    )
+    .optional(),
+  summaryDownloadUrl: z
+    .string()
+    .optional()
+    .describe(
+      'Short-lived Transfer link to download the full untruncated JSON summary (complete barcodesFound/barcodesNotFound or Subject lists) whenever inline summary lists are truncated.',
+    ),
+  summaryFileName: z.string().optional(),
+  summaryExpiresAt: z.string().optional(),
 })
 
 export type McpExportSummary = z.infer<typeof mcpExportSummarySchema>
@@ -326,16 +432,141 @@ export function formatMcpExportSummary(
         barcodesNotFoundTruncated: notFound.truncated,
       }
     }
+    case 'collection':
+      return {
+        totalContainers: summary.total_containers,
+        ...custodyField,
+        archivedCount: summary.archived_count,
+        collection: {
+          type: summary.collection_type,
+          name: summary.collection_name,
+          ...(summary.collection_barcode ? { barcode: summary.collection_barcode } : {}),
+          ...(summary.location_path ? { locationPath: summary.location_path } : {}),
+        },
+        ...(summary.empty_positions !== undefined
+          ? {
+              emptyPositions: summary.empty_positions,
+              emptyPositionCount: summary.empty_position_count ?? summary.empty_positions.length,
+            }
+          : {}),
+      }
+    case 'location':
+      return {
+        totalContainers: summary.total_containers,
+        ...custodyField,
+        locationPath: summary.location_path,
+      }
+    case 'control_batch':
+      return {
+        totalContainers: summary.total_containers,
+        ...custodyField,
+        controlBatches: summary.control_batches.map((b) => ({
+          name: b.name,
+          ...(b.definition_name ? { definitionName: b.definition_name } : {}),
+          containers: b.containers,
+        })),
+      }
+    case 'control_definition':
+      return {
+        totalContainers: summary.total_containers,
+        ...custodyField,
+        controlDefinitions: summary.control_definitions.map((d) => ({
+          name: d.name,
+          containers: d.containers,
+        })),
+      }
+  }
+}
+
+function hasTruncatedSummaryLists(formatted: McpExportSummary): boolean {
+  if (formatted.barcodesFoundTruncated || formatted.barcodesNotFoundTruncated) {
+    return true
+  }
+  if (formatted.studies) {
+    return formatted.studies.some(
+      (s) =>
+        s.subjectsWithResultsTruncated ||
+        s.subjectsNoResultsTruncated ||
+        s.subjectsNotFoundTruncated,
+    )
+  }
+  return false
+}
+
+/**
+ * Format an Export summary for MCP and, when inline barcode or Subject lists are truncated
+ * and a publicOrigin is configured, attach a short-lived Transfer link containing the full
+ * untruncated lists.
+ */
+export async function formatMcpExportSummaryWithDownload(
+  summary: ContainerExportSelectionSummary,
+  selection: ContainerExportSelection,
+  ctx: McpConnectionContext,
+): Promise<McpExportSummary> {
+  const formatted = formatMcpExportSummary(summary, selection)
+  if (!hasTruncatedSummaryLists(formatted) || !ctx.publicOrigin) {
+    return formatted
+  }
+
+  let fullPayload: Record<string, unknown>
+  let fileName: string
+  if (summary.kind === 'micronix_barcodes') {
+    fullPayload = {
+      kind: 'micronix_barcodes',
+      totalContainers: summary.total_containers,
+      archivedCount: summary.archived_count,
+      barcodesFound: summary.barcodes_found,
+      barcodesNotFound: summary.barcodes_not_found,
+    }
+    fileName = 'barcode-summary.json'
+  } else if (summary.kind === 'subjects') {
+    fullPayload = {
+      kind: 'subjects',
+      totalContainers: summary.total_containers,
+      studies: summary.studies.map((s) => ({
+        studyShortCode: s.study_code,
+        studyTitle: s.study_title,
+        studyLeadPerson: s.study_lead_person,
+        containers: s.containers,
+        subjectsWithResults: s.subjects_with_results,
+        subjectsNoResults: s.subjects_no_results,
+        subjectsNotFound: s.subjects_not_found,
+      })),
+    }
+    fileName = 'subject-summary.json'
+  } else {
+    return formatted
+  }
+
+  const transfer = await createDownloadTransfer(ctx.db, {
+    stagingDir: ctx.stagingDir,
+    publicOrigin: ctx.publicOrigin,
+    userId: ctx.user.id,
+    connectedAppId: ctx.connection.id,
+    purpose: 'export_summary',
+    fileName,
+    contentType: 'application/json; charset=utf-8',
+    content: JSON.stringify(fullPayload, null, 2),
+    now: ctx.now(),
+    requestId: ctx.requestId,
+  })
+
+  return {
+    ...formatted,
+    summaryDownloadUrl: transfer.url,
+    summaryFileName: transfer.fileName,
+    summaryExpiresAt: transfer.expiresAt,
   }
 }
 
 async function resolveMcpSelectionFilters(
   db: Database,
   filters: ContainerSelectionFiltersInput | undefined,
+  defaultCustody: readonly CustodyStatus[] = DEFAULT_EXPORT_CUSTODY,
 ): Promise<ContainerExportSelectionFilters> {
   // Naming the default keeps the custody a selection applied visible to its summary.
   const resolved: ContainerExportSelectionFilters = {
-    custody: [...new Set(filters?.custody ?? DEFAULT_EXPORT_CUSTODY)],
+    custody: [...new Set(filters?.custody ?? defaultCustody)],
   }
   if (!filters) return resolved
 
@@ -611,6 +842,76 @@ export async function resolveMcpContainerSelection(
       return {
         kind: 'micronix_barcodes',
         barcodes,
+      }
+    }
+
+    case 'collection': {
+      const resolved = await resolveLiveCollection(db, {
+        name: input.name,
+        barcode: input.barcode,
+        collectionType: input.collectionType,
+      })
+      const includeArchived =
+        input.includeArchived === true ||
+        (input.filters?.custody !== undefined && input.filters.custody.includes('archived'))
+      const defaultCustody: readonly CustodyStatus[] = includeArchived
+        ? ['on_site', 'off_site', 'archived']
+        : ['on_site', 'off_site']
+      const filters = await resolveMcpSelectionFilters(db, input.filters, defaultCustody)
+      if (input.includeArchived === true && filters.custody && !filters.custody.includes('archived')) {
+        filters.custody = [...filters.custody, 'archived']
+      }
+      return {
+        kind: 'collection',
+        collectionType: resolved.type,
+        collectionId: resolved.id,
+        collectionName: resolved.name,
+        ...(resolved.barcode ? { collectionBarcode: resolved.barcode } : {}),
+        ...(resolved.locationPath ? { locationPath: resolved.locationPath } : {}),
+        includeArchived,
+        ...(input.includeEmptyPositions ? { includeEmptyPositions: true } : {}),
+        filters,
+      }
+    }
+
+    case 'location': {
+      const resolved = await resolveLocationByPath(db, input.locationPath)
+      const filters = await resolveMcpSelectionFilters(db, input.filters, ['on_site', 'off_site'])
+      return {
+        kind: 'location',
+        locationId: resolved.id,
+        locationPath: resolved.path,
+        filters,
+      }
+    }
+
+    case 'control_batch': {
+      const resolvedBatches = await resolveControlBatchesByName(db, input.names)
+      const uniqueBatches = [
+        ...new Map(resolvedBatches.map((b) => [b.id, b])).values(),
+      ]
+      const filters = await resolveMcpSelectionFilters(db, input.filters)
+      return {
+        kind: 'control_batch',
+        batches: uniqueBatches.map((b) => ({
+          id: b.id,
+          name: b.name,
+          ...(b.definitionName ? { definitionName: b.definitionName } : {}),
+        })),
+        filters,
+      }
+    }
+
+    case 'control_definition': {
+      const resolvedDefs = await resolveControlDefinitionsByName(db, input.names)
+      const uniqueDefs = [
+        ...new Map(resolvedDefs.map((d) => [d.id, d])).values(),
+      ]
+      const filters = await resolveMcpSelectionFilters(db, input.filters)
+      return {
+        kind: 'control_definition',
+        definitions: uniqueDefs.map((d) => ({ id: d.id, name: d.name })),
+        filters,
       }
     }
   }

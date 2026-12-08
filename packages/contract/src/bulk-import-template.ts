@@ -19,6 +19,7 @@ export type BulkImportCollectionType = 'micronix_plate' | 'cryovial_box' | 'box'
 export type BulkImportColumnName =
   | 'study_short_code'
   | 'subject_name'
+  | 'control_batch_name'
   | 'specimen_type_name'
   | 'collection_date'
   | 'plate_name'
@@ -78,7 +79,7 @@ export const BULK_IMPORT_CONTAINER_TEMPLATES: Readonly<
     templateColumns: [],
     requiredFields: [],
     optionalFields: [],
-    acceptedExtraColumns: [],
+    acceptedExtraColumns: ['control_batch_name'],
     collectionTypes: [],
     collectionNameColumn: null,
   },
@@ -87,7 +88,7 @@ export const BULK_IMPORT_CONTAINER_TEMPLATES: Readonly<
     templateColumns: ['plate_name', 'barcode', 'position', 'comment'],
     requiredFields: ['plate_name', 'barcode', 'position'],
     optionalFields: ['comment'],
-    acceptedExtraColumns: ['collection_barcode'],
+    acceptedExtraColumns: ['collection_barcode', 'control_batch_name'],
     collectionTypes: ['micronix_plate'],
     collectionNameColumn: 'plate_name',
   },
@@ -96,7 +97,7 @@ export const BULK_IMPORT_CONTAINER_TEMPLATES: Readonly<
     templateColumns: ['box_name', 'barcode', 'position', 'comment'],
     requiredFields: ['box_name', 'position'],
     optionalFields: ['barcode', 'comment'],
-    acceptedExtraColumns: ['collection_barcode'],
+    acceptedExtraColumns: ['collection_barcode', 'control_batch_name'],
     collectionTypes: ['cryovial_box'],
     collectionNameColumn: 'box_name',
   },
@@ -105,7 +106,7 @@ export const BULK_IMPORT_CONTAINER_TEMPLATES: Readonly<
     templateColumns: ['box_name', 'bag_name', 'sheet_name', 'sublabel', 'comment'],
     requiredFields: ['box_name or bag_name', 'sheet_name'],
     optionalFields: ['sublabel', 'comment'],
-    acceptedExtraColumns: [],
+    acceptedExtraColumns: ['control_batch_name'],
     collectionTypes: ['box', 'bag'],
     collectionNameColumn: null,
   },
@@ -114,7 +115,7 @@ export const BULK_IMPORT_CONTAINER_TEMPLATES: Readonly<
     templateColumns: ['plate_name', 'position', 'comment'],
     requiredFields: ['plate_name', 'position'],
     optionalFields: ['comment'],
-    acceptedExtraColumns: ['collection_barcode'],
+    acceptedExtraColumns: ['collection_barcode', 'control_batch_name'],
     collectionTypes: ['micronix_plate'],
     collectionNameColumn: 'plate_name',
   },
@@ -284,6 +285,18 @@ export function toBulkCombinedImportRequest(
         ...(container ? { container } : {}),
       })),
     })),
+    ...(payload.controlBatches && payload.controlBatches.length > 0
+      ? {
+          controlBatches: payload.controlBatches.map(({ controlBatchName, specimens }) => ({
+            controlBatchName,
+            specimens: specimens.map(({ specimenTypeName, collectionDate, container }) => ({
+              specimenTypeName,
+              ...(collectionDate ? { collectionDate } : {}),
+              ...(container ? { container } : {}),
+            })),
+          })),
+        }
+      : {}),
   }
 }
 
@@ -436,6 +449,10 @@ export function mapBulkImportTemplateCsv(
   }
 
   const subjectMap = new Map<string, BulkCombinedValidateRequest['subjects'][number]>()
+  const controlBatchMap = new Map<
+    string,
+    NonNullable<BulkCombinedValidateRequest['controlBatches']>[number]
+  >()
 
   for (const { row, fileRow } of parsed.rows) {
     let rowHasError = false
@@ -455,16 +472,37 @@ export function mapBulkImportTemplateCsv(
       })
     }
 
-    const studyShortCode = trimCell(row.study_short_code) || defaultStudy
+    const controlBatchName = trimCell(row.control_batch_name) || undefined
+    const explicitStudyShortCode = trimCell(row.study_short_code) || undefined
+    const studyShortCode = explicitStudyShortCode || defaultStudy
     const subjectName = trimCell(row.subject_name)
     const specimenTypeName = trimCell(row.specimen_type_name)
     const collectionDate = trimCell(row.collection_date) || undefined
 
-    if (!studyShortCode) {
-      addRowError('missing_required_value', 'Missing required value: study_short_code', 'study_short_code')
-    }
-    if (!subjectName) {
-      addRowError('missing_required_value', 'Missing required value: subject_name', 'subject_name')
+    if (controlBatchName) {
+      if (explicitStudyShortCode) {
+        addRowError(
+          'invalid_field_value',
+          'Row cannot combine control_batch_name with study_short_code',
+          'control_batch_name',
+          controlBatchName,
+        )
+      }
+      if (subjectName) {
+        addRowError(
+          'invalid_field_value',
+          'Row cannot combine control_batch_name with subject_name',
+          'control_batch_name',
+          controlBatchName,
+        )
+      }
+    } else {
+      if (!studyShortCode) {
+        addRowError('missing_required_value', 'Missing required value: study_short_code', 'study_short_code')
+      }
+      if (!subjectName) {
+        addRowError('missing_required_value', 'Missing required value: subject_name', 'subject_name')
+      }
     }
     if (!specimenTypeName) {
       addRowError('missing_required_value', 'Missing required value: specimen_type_name', 'specimen_type_name')
@@ -545,7 +583,25 @@ export function mapBulkImportTemplateCsv(
       }
     }
 
-    if (rowHasError || !studyShortCode || !subjectName || !specimenTypeName) continue
+    if (rowHasError || !specimenTypeName) continue
+
+    if (controlBatchName) {
+      const batchKey = controlBatchName.toLowerCase()
+      let batchEntry = controlBatchMap.get(batchKey)
+      if (!batchEntry) {
+        batchEntry = { controlBatchName, specimens: [] }
+        controlBatchMap.set(batchKey, batchEntry)
+      }
+      batchEntry.specimens.push({
+        specimenTypeName,
+        ...(collectionDate ? { collectionDate } : {}),
+        ...(container ? { container } : {}),
+        rowIndex: fileRow,
+      })
+      continue
+    }
+
+    if (!studyShortCode || !subjectName) continue
 
     const key = JSON.stringify([studyShortCode, subjectName])
     let subject = subjectMap.get(key)
@@ -563,12 +619,14 @@ export function mapBulkImportTemplateCsv(
   }
 
   const mappedSubjects = Array.from(subjectMap.values())
+  const mappedControlBatches = Array.from(controlBatchMap.values())
   const validateRequest: BulkCombinedValidateRequest | undefined =
-    mappedSubjects.length > 0
+    mappedSubjects.length > 0 || mappedControlBatches.length > 0
       ? {
           ...(defaultStudy ? { studyShortCode: defaultStudy } : {}),
           atomicMode,
           subjects: mappedSubjects,
+          ...(mappedControlBatches.length > 0 ? { controlBatches: mappedControlBatches } : {}),
         }
       : undefined
 

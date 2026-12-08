@@ -5,6 +5,7 @@
 export type BulkImportCombinedSummary = {
   subjectsCreated: number
   subjectsUpdated: number
+  controlBatchesImportedInto?: number
   specimensCreated: number
   containersCreated: number
 }
@@ -27,6 +28,7 @@ function combinedHasNoMeaningfulProgress(s: BulkImportCombinedSummary): boolean 
   return (
     s.subjectsCreated === 0 &&
     s.subjectsUpdated === 0 &&
+    (s.controlBatchesImportedInto ?? 0) === 0 &&
     s.specimensCreated === 0 &&
     s.containersCreated === 0
   )
@@ -48,12 +50,23 @@ function formatCreatedPartsList(parts: string[]): string {
 }
 
 function matchExistingSubjectsLine(s: BulkImportCombinedSummary): string {
-  if (s.subjectsUpdated <= 0) {
-    return ''
+  const parts: string[] = []
+  if (s.subjectsUpdated > 0) {
+    parts.push(
+      s.subjectsUpdated === 1
+        ? '1 existing subject was matched.'
+        : `${s.subjectsUpdated} existing subjects were matched.`,
+    )
   }
-  return s.subjectsUpdated === 1
-    ? '1 existing subject was matched.'
-    : `${s.subjectsUpdated} existing subjects were matched.`
+  if ((s.controlBatchesImportedInto ?? 0) > 0) {
+    const n = s.controlBatchesImportedInto!
+    parts.push(
+      n === 1
+        ? '1 existing control batch was imported into.'
+        : `${n} existing control batches were imported into.`,
+    )
+  }
+  return parts.join(' ')
 }
 
 function formatCombinedSummary(s: BulkImportCombinedSummary): string {

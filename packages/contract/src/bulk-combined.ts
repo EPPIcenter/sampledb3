@@ -54,6 +54,11 @@ export const bulkCombinedSubjectSchema = z.object({
   specimens: z.array(bulkCombinedSubjectSpecimenSchema),
 })
 
+export const bulkCombinedControlBatchSchema = z.object({
+  controlBatchName: z.string().min(1),
+  specimens: z.array(bulkCombinedSubjectSpecimenSchema),
+})
+
 /** Every subject needs a study, either its own or the request-level default. */
 function refineEverySubjectHasStudy(
   val: { studyShortCode?: string; subjects: Array<{ studyShortCode?: string }> },
@@ -78,6 +83,7 @@ const bulkCombinedRequestObjectSchema = z.object({
   /** Optional uploaded CSV file name for Activity event summaries. */
   fileName: z.string().min(1).optional(),
   subjects: z.array(bulkCombinedSubjectSchema),
+  controlBatches: z.array(bulkCombinedControlBatchSchema).optional(),
 })
 
 /** POST /imports/bulk-combined request body */
@@ -97,12 +103,24 @@ export const bulkCombinedValidateRequestSchema = bulkCombinedRequestObjectSchema
         ),
       }),
     ),
+    controlBatches: z
+      .array(
+        bulkCombinedControlBatchSchema.extend({
+          specimens: z.array(
+            bulkCombinedSubjectSpecimenSchema.extend({
+              rowIndex: z.number().int().optional(),
+            }),
+          ),
+        }),
+      )
+      .optional(),
   })
   .superRefine(refineEverySubjectHasStudy)
 
 export type BulkCombinedContainer = z.infer<typeof bulkCombinedContainerSchema>
 export type BulkCombinedSubjectSpecimen = z.infer<typeof bulkCombinedSubjectSpecimenSchema>
 export type BulkCombinedSubject = z.infer<typeof bulkCombinedSubjectSchema>
+export type BulkCombinedControlBatch = z.infer<typeof bulkCombinedControlBatchSchema>
 export type BulkCombinedRequest = z.infer<typeof bulkCombinedRequestSchema>
 export type BulkCombinedValidateRequest = z.infer<typeof bulkCombinedValidateRequestSchema>
 
@@ -148,6 +166,7 @@ export const optionalContainerInputSchema = z
 export const BULK_IMPORT_PROBLEM_KINDS = [
   'missing_required_value',
   'unknown_study',
+  'unknown_control_batch',
   'invalid_subject_name',
   'subject_name_conflict',
   'unknown_specimen_type',
@@ -217,6 +236,7 @@ export const bulkCombinedValidateErrorSchema = z.object({
 export const bulkCombinedImportSummarySchema = z.object({
   subjectsCreated: z.number().int(),
   subjectsUpdated: z.number().int(),
+  controlBatchesImportedInto: z.number().int().optional(),
   specimensCreated: z.number().int(),
   specimensReused: z.number().int().optional(),
   containersCreated: z.number().int(),

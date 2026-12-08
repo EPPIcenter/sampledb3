@@ -52,6 +52,32 @@ export interface BarcodeExportSummary {
   barcodes_not_found: string[]
 }
 
+export interface CollectionExportSummary {
+  total_containers: number
+  archived_count: number
+  collection_type: 'micronix_plate' | 'cryovial_box' | 'box' | 'bag' | 'sheet'
+  collection_name: string
+  collection_barcode?: string
+  location_path?: string
+  empty_positions?: string[]
+  empty_position_count?: number
+}
+
+export interface LocationExportSummary {
+  total_containers: number
+  location_path: string
+}
+
+export interface ControlBatchExportSummary {
+  total_containers: number
+  control_batches: Array<{ name: string; definition_name?: string; containers: number }>
+}
+
+export interface ControlDefinitionExportSummary {
+  total_containers: number
+  control_definitions: Array<{ name: string; containers: number }>
+}
+
 export type ContainerExportSelectionFilters = Omit<
   import('@sampledb/contract').ExportFilters,
   'study' | 'subject_ids' | 'subject_dates'
@@ -73,8 +99,39 @@ export type ContainerExportSelection =
       kind: 'micronix_barcodes'
       barcodes: string[]
     }
+  | {
+      kind: 'collection'
+      collectionType: 'micronix_plate' | 'cryovial_box' | 'box' | 'bag' | 'sheet'
+      collectionId: number
+      collectionName: string
+      collectionBarcode?: string
+      locationPath?: string
+      includeArchived?: boolean
+      includeEmptyPositions?: boolean
+      filters: ContainerExportSelectionFilters
+    }
+  | {
+      kind: 'location'
+      locationId: number
+      locationPath: string
+      filters: ContainerExportSelectionFilters
+    }
+  | {
+      kind: 'control_batch'
+      batches: Array<{ id: number; name: string; definitionName?: string }>
+      filters: ContainerExportSelectionFilters
+    }
+  | {
+      kind: 'control_definition'
+      definitions: Array<{ id: number; name: string }>
+      filters: ContainerExportSelectionFilters
+    }
 
 export type ContainerExportSelectionSummary =
   | ({ kind: 'study' } & StudyExportSummary)
   | ({ kind: 'subjects' } & MultiStudyExportSummary)
   | ({ kind: 'micronix_barcodes' } & BarcodeExportSummary)
+  | ({ kind: 'collection' } & CollectionExportSummary)
+  | ({ kind: 'location' } & LocationExportSummary)
+  | ({ kind: 'control_batch' } & ControlBatchExportSummary)
+  | ({ kind: 'control_definition' } & ControlDefinitionExportSummary)
