@@ -448,6 +448,16 @@ export const ACTIVITY_ACTION_REGISTRY = {
       })
       .strict(),
   },
+  'collection.updated': {
+    category: 'data',
+    freeTextFields: [],
+    summarySchema: z
+      .object({
+        collectionType: z.string().min(1),
+        changes: z.record(z.string(), fieldChangeSchema),
+      })
+      .strict(),
+  },
   'collection.deleted_with_contents': {
     category: 'delete',
     freeTextFields: [],

@@ -33,6 +33,7 @@ These writes change records that Collection grids, Specimen lists, study and Sub
 | Delete a Specimen from a Control batch | `useDeleteControlBatchSpecimen` | `specimenKeys.detail`, `specimenKeys.containers` |
 | Delete a Control batch | `ControlBatchDetail` | — (the page navigates away) |
 | Reference data create, update, delete | `invalidateAfterReferenceDataWrite` (Reference Data page and the `useReferenceData` mutation hooks) | the item's detail key and, for a specimen type, its container types |
+| Collection rename or barcode edit | `useUpdateCollection` | — |
 | Collection delete with contents | `useDeleteCollectionWithContents` | `collectionKeys.detail` |
 | Study delete | `StudyDetail` | — (removes `studyKeys.detail` first) |
 | Bulk import, derivations import, Control batch wizard, scan move, paper move, Collection move | the workflow hooks and pages | — |

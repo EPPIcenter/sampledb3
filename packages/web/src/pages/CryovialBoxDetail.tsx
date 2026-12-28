@@ -22,6 +22,7 @@ import EmptyCollectionDeleteDialog from '../components/EmptyCollectionDeleteDial
 import UnplacedContainersSection from '../components/UnplacedContainersSection'
 import { gridAxes } from '@sampledb/contract'
 import CollectionDeleteButton from '../components/CollectionDeleteButton'
+import CollectionEditButton from '../components/CollectionEditButton'
 import CollectionBulkArchiveActions from '../components/CollectionBulkArchiveActions'
 import { useUser } from '../contexts/UserContext'
 import { getCollectionKindLabel } from '../lib/collections-browse'
@@ -215,6 +216,9 @@ export default function CryovialBoxDetail() {
               unplacedCount={unplaced.length}
               selectedContainerIds={viewMode === 'table' ? selectedContainerIds : []}
               onArchived={() => setSelectedIds(new Set())}
+            />
+            <CollectionEditButton
+              collection={{ type: 'cryovial_box', id: box.id, name: String(box.name), barcode: box.barcode }}
             />
             <CollectionDeleteButton isEmpty={isEmpty} onClick={() => setDeleteMode(isEmpty ? 'empty' : 'cascade')} />
           </div>

@@ -1509,6 +1509,206 @@ describe('Collections API', () => {
     })
   })
 
+  describe('PATCH /api/collections/:collectionType/:id', () => {
+    const tables = { micronix_plate: micronixPlate, cryovial_box: cryovialBox, box, bag, sheet }
+    type Kind = keyof typeof tables
+
+    async function seedLocation() {
+      const storageType = await createTestStorageType(ctx.db, { name: 'EditStorage' })
+      return createTestLocation(ctx.db, {
+        name: 'EditLoc',
+        storageTypeId: String(storageType.id),
+        canContainCollections: true,
+      })
+    }
+
+    async function seedOneOfEach(suffix = '1', locationId?: number) {
+      const locId = locationId ?? (await seedLocation()).id
+      const boxRec = await createTestBox(ctx.db, { name: `Box-${suffix}`, locationId: locId })
+      return {
+        locationId: locId,
+        ids: {
+          micronix_plate: (await createTestMicronixPlate(ctx.db, { name: `Plate-${suffix}`, locationId: locId })).id,
+          cryovial_box: (await createTestCryovialBox(ctx.db, { name: `Cryo-${suffix}`, locationId: locId })).id,
+          box: boxRec.id,
+          bag: (await createTestBag(ctx.db, { name: `Bag-${suffix}`, locationId: locId })).id,
+          sheet: (await createTestSheet(ctx.db, { name: `Sheet-${suffix}`, boxId: boxRec.id })).id,
+        } satisfies Record<Kind, number>,
+      }
+    }
+
+    const patch = (type: string, id: number | string, json: unknown, cookie: string | null | undefined = ctx.cookies.member) =>
+      ctx.request(`/api/collections/${type}/${id}`, { method: 'PATCH', json, cookie })
+
+    const row = (type: Kind, id: number) =>
+      ctx.db.select().from(tables[type]).where(eq(tables[type].id, id)).get()
+
+    const updateEvents = () =>
+      ctx.db.select().from(activityEvents).where(eq(activityEvents.action, 'collection.updated')).all()
+
+    for (const type of Object.keys(tables) as Kind[]) {
+      it(`lets a member rename a ${type}, recording who changed it and the old and new name`, async () => {
+        const { ids } = await seedOneOfEach()
+        const before = (await row(type, ids[type]))!
+
+        const res = await patch(type, ids[type], { name: '  Renamed  ' })
+        expect(res.status).toBe(200)
+        const body = (await res.json()) as { collection: Record<string, unknown> }
+        expect(body.collection).toMatchObject({ id: ids[type], collectionType: type, name: 'Renamed' })
+
+        const member = await ctx.db.select().from(users).where(eq(users.email, 'member@test.com')).get()
+        expect(await row(type, ids[type])).toMatchObject({ name: 'Renamed', updatedBy: member!.id })
+
+        const events = await updateEvents()
+        expect(events).toHaveLength(1)
+        expect(events[0]).toMatchObject({
+          category: 'data',
+          targetType: type,
+          targetId: String(ids[type]),
+          targetLabel: 'Renamed',
+          summary: { collectionType: type, changes: { name: { from: before.name, to: 'Renamed' } } },
+        })
+        const targets = await ctx.db
+          .select()
+          .from(activityEventTargets)
+          .where(eq(activityEventTargets.eventId, events[0]!.id))
+          .all()
+        expect(targets).toEqual([
+          expect.objectContaining({ entityType: type, entityId: String(ids[type]), relation: 'updated' }),
+        ])
+      })
+
+      it(`refuses a ${type} name another one has, exactly or differing only by case or spaces, with 409`, async () => {
+        const first = await seedOneOfEach('1')
+        const taken = (await row(type, first.ids[type]))!.name
+        const secondId =
+          type === 'sheet'
+            ? (await createTestSheet(ctx.db, { name: 'Sheet-2', boxId: first.ids.box })).id
+            : (await seedOneOfEach('2', first.locationId)).ids[type]
+        const original = (await row(type, secondId))!
+
+        const exact = await patch(type, secondId, { name: taken })
+        expect(exact.status).toBe(409)
+        expect(((await exact.json()) as { error: string }).error).toContain(`named "${taken}" already exists`)
+
+        const variant = await patch(type, secondId, { name: ` ${taken.toUpperCase()} ` })
+        expect(variant.status).toBe(409)
+        expect(((await variant.json()) as { error: string }).error).toContain('differs only by case or spaces')
+
+        expect(await row(type, secondId)).toEqual(original)
+        expect(await updateEvents()).toHaveLength(0)
+      })
+    }
+
+    it('keeps the Containers and Location of a renamed plate', async () => {
+      const { ids, locationId } = await seedOneOfEach()
+      const specType = await createTestSpecimenType(ctx.db, { name: 'Blood-edit' })
+      const unit = await createTestUnit(ctx.db, { symbol: 'uL-edit', name: 'uL edit', category: 'volume' })
+      const study = await createTestStudy(ctx.db, { title: 'Edit', shortCode: 'EDIT', leadPerson: 'Lead' })
+      const subject = await createTestStudySubject(ctx.db, { studyId: study.id, name: 'Sub-edit' })
+      const spec = await createTestSpecimen(ctx.db, specType.id, { studySubjectId: subject.id })
+      const container = await createTestStorageContainer(ctx.db, { specimenId: spec.id, unitId: unit.id })
+      await createTestMicronixTube(ctx.db, {
+        containerId: container.id,
+        collectionId: ids.micronix_plate,
+        barcode: 'MT-EDIT',
+        position: 'A01',
+      })
+
+      expect((await patch('micronix_plate', ids.micronix_plate, { name: 'Renamed' })).status).toBe(200)
+
+      const detail = (await (await ctx.request(`/api/collections/plates/micronix/${ids.micronix_plate}`)).json()) as {
+        plate: { name: string; locationId: number }
+        wells: Record<string, { barcode: string }>
+      }
+      expect(detail.plate).toMatchObject({ name: 'Renamed', locationId })
+      expect(detail.wells.A01?.barcode).toBe('MT-EDIT')
+    })
+
+    it('changes only the case of a name', async () => {
+      const { ids } = await seedOneOfEach()
+      expect((await patch('micronix_plate', ids.micronix_plate, { name: 'PLATE-1' })).status).toBe(200)
+      expect((await row('micronix_plate', ids.micronix_plate))!.name).toBe('PLATE-1')
+    })
+
+    it('allows the same name on another type, and the same Sheet name in another box', async () => {
+      const { ids, locationId } = await seedOneOfEach()
+      const otherBox = await createTestBox(ctx.db, { name: 'Box-other', locationId })
+      const otherSheet = await createTestSheet(ctx.db, { name: 'Sheet-other', boxId: otherBox.id })
+
+      expect((await patch('bag', ids.bag, { name: 'Box-1' })).status).toBe(200)
+      expect((await patch('sheet', otherSheet.id, { name: 'Sheet-1' })).status).toBe(200)
+    })
+
+    it('refuses a Sheet name already used in the same bag', async () => {
+      const { ids } = await seedOneOfEach()
+      await createTestSheet(ctx.db, { name: 'In-bag', bagId: ids.bag })
+      const second = await createTestSheet(ctx.db, { name: 'In-bag-2', bagId: ids.bag })
+      expect((await patch('sheet', second.id, { name: 'In-bag' })).status).toBe(409)
+    })
+
+    for (const type of ['micronix_plate', 'cryovial_box'] as const) {
+      it(`sets, changes and clears a ${type} barcode, and refuses one in use`, async () => {
+        const first = await seedOneOfEach('1')
+        const second = await seedOneOfEach('2', first.locationId)
+
+        expect((await patch(type, first.ids[type], { barcode: ' BC-1 ' })).status).toBe(200)
+        expect(await row(type, first.ids[type])).toMatchObject({ barcode: 'BC-1' })
+
+        const taken = await patch(type, second.ids[type], { barcode: 'BC-1' })
+        expect(taken.status).toBe(409)
+        expect(((await taken.json()) as { error: string }).error).toMatch(/Barcode "BC-1" is already used by/)
+
+        expect((await patch(type, first.ids[type], { barcode: '' })).status).toBe(200)
+        expect(await row(type, first.ids[type])).toMatchObject({ barcode: null })
+        expect((await updateEvents()).map((e) => (e.summary as { changes: unknown }).changes)).toEqual([
+          { barcode: { from: null, to: 'BC-1' } },
+          { barcode: { from: 'BC-1', to: null } },
+        ])
+      })
+    }
+
+    it('edits the barcode of a plate whose legacy name clashes with another', async () => {
+      const { ids, locationId } = await seedOneOfEach()
+      await createTestMicronixPlate(ctx.db, { name: 'plate-1', locationId })
+      const res = await patch('micronix_plate', ids.micronix_plate, { name: 'Plate-1', barcode: 'BC-9' })
+      expect(res.status).toBe(200)
+      expect(await row('micronix_plate', ids.micronix_plate)).toMatchObject({ name: 'Plate-1', barcode: 'BC-9' })
+    })
+
+    it('writes and records nothing when no field changes', async () => {
+      const { ids } = await seedOneOfEach()
+      const before = await row('micronix_plate', ids.micronix_plate)
+      expect((await patch('micronix_plate', ids.micronix_plate, { name: 'Plate-1' })).status).toBe(200)
+      expect((await patch('micronix_plate', ids.micronix_plate, {})).status).toBe(200)
+      expect(await row('micronix_plate', ids.micronix_plate)).toEqual(before)
+      expect(await updateEvents()).toHaveLength(0)
+    })
+
+    it('returns 400 for a blank name, an unknown field, a barcode on a box, an invalid type or an invalid id', async () => {
+      const { ids } = await seedOneOfEach()
+      expect((await patch('micronix_plate', ids.micronix_plate, { name: '   ' })).status).toBe(400)
+      expect((await patch('micronix_plate', ids.micronix_plate, { name: 'x'.repeat(256) })).status).toBe(400)
+      expect((await patch('micronix_plate', ids.micronix_plate, { locationId: 1 })).status).toBe(400)
+      expect((await patch('box', ids.box, { barcode: 'BC-1' })).status).toBe(400)
+      expect((await patch('rack', 1, { name: 'X' })).status).toBe(400)
+      expect((await patch('box', 'abc', { name: 'X' })).status).toBe(400)
+    })
+
+    it('returns 404 for a Collection that does not exist', async () => {
+      for (const type of Object.keys(tables)) {
+        expect((await patch(type, 99999, { name: 'X' })).status).toBe(404)
+      }
+    })
+
+    it('refuses a viewer with 403 and an anonymous request with 401', async () => {
+      const { ids } = await seedOneOfEach()
+      expect((await patch('micronix_plate', ids.micronix_plate, { name: 'X' }, ctx.cookies.viewer)).status).toBe(403)
+      expect((await patch('micronix_plate', ids.micronix_plate, { name: 'X' }, null)).status).toBe(401)
+      expect((await row('micronix_plate', ids.micronix_plate))!.name).toBe('Plate-1')
+    })
+  })
+
   describe('DELETE /api/collections/:collectionType/:id (empty collection delete)', () => {
     async function createCollectionLocation(name: string) {
       const storageType = await createTestStorageType(ctx.db, { name: `St-${name}` })

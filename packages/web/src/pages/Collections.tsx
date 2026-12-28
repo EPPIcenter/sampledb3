@@ -2,6 +2,7 @@ import { useState, useMemo, useCallback, useRef } from 'react'
 import { Tabs } from '@eppicenter/ui/react'
 import { Link, useSearchParams, useNavigate } from 'react-router-dom'
 import DataTable, { Column } from '../components/DataTable'
+import CollectionEditModal from '../components/CollectionEditModal'
 import EmptyCollectionDeleteDialog from '../components/EmptyCollectionDeleteDialog'
 import { useUser } from '../contexts/UserContext'
 import {
@@ -57,6 +58,7 @@ export default function Collections() {
   const emptyOnly = searchParams.get('empty') === '1'
   const [page, setPage] = useState(1)
   const [collectionToDelete, setCollectionToDelete] = useState<CollectionListItem | null>(null)
+  const [collectionToEdit, setCollectionToEdit] = useState<CollectionListItem | null>(null)
   const prevTabRef = useRef(tabFromUrl)
   const prevEmptyRef = useRef(emptyOnly)
 
@@ -158,20 +160,34 @@ export default function Collections() {
           {
             key: 'actions',
             label: 'Actions',
-            render: (_: unknown, row: CollectionListItem) =>
-              row.itemCount === 0 ? (
+            render: (_: unknown, row: CollectionListItem) => (
+              <div className="flex items-center gap-2">
                 <button
                   type="button"
                   onClick={(e) => {
                     e.stopPropagation()
-                    setCollectionToDelete(row)
+                    setCollectionToEdit(row)
                   }}
-                  aria-label={`Delete ${getCollectionKindLabel(row.type)} ${row.name}`}
-                  className="px-2 py-1 text-xs rounded border text-app-danger-text border-app-trend-down/50 hover:bg-app-trend-down/10"
+                  aria-label={`Edit ${getCollectionKindLabel(row.type)} ${row.name}`}
+                  className="px-2 py-1 text-xs rounded border border-app-border hover:bg-app-surface"
                 >
-                  Delete
+                  Edit
                 </button>
-              ) : null,
+                {row.itemCount === 0 && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      setCollectionToDelete(row)
+                    }}
+                    aria-label={`Delete ${getCollectionKindLabel(row.type)} ${row.name}`}
+                    className="px-2 py-1 text-xs rounded border text-app-danger-text border-app-trend-down/50 hover:bg-app-trend-down/10"
+                  >
+                    Delete
+                  </button>
+                )}
+              </div>
+            ),
           } satisfies Column<CollectionListItem>,
         ]
       : []),
@@ -292,6 +308,13 @@ export default function Collections() {
           </p>
         )}
       </div>
+      {collectionToEdit && (
+        <CollectionEditModal
+          isOpen
+          onClose={() => setCollectionToEdit(null)}
+          collection={collectionToEdit}
+        />
+      )}
       {collectionToDelete && (
         <EmptyCollectionDeleteDialog
           isOpen

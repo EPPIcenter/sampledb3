@@ -293,11 +293,47 @@ describe('Collections page', () => {
     })
   })
 
-  it('hides delete buttons from viewers', async () => {
+  it('lets a member rename any collection from the table, empty or not, without navigating', async () => {
+    signInAs('member')
+    vi.mocked(collectionsApi.update).mockResolvedValue({
+      collection: { id: 1, collectionType: 'micronix_plate', name: 'Plate Omega', barcode: null },
+    })
+    const user = userEvent.setup()
+    await render(
+      <Routes>
+        <Route path="/collections" element={<Collections />} />
+        <Route path="/collections/micronix-plates/:id" element={<h1>Plate Detail Page</h1>} />
+      </Routes>,
+      { initialEntries: ['/collections'] },
+    )
+    await screen.findByRole('link', { name: 'Plate Alpha' })
+    expect(screen.getByRole('button', { name: 'Edit Box Generic Box Gamma' })).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Edit Micronix plate Plate Alpha' }))
+    const name = await screen.findByRole('textbox', { name: 'Name' })
+    expect(name).toHaveValue('Plate Alpha')
+    expect(screen.getByRole('textbox', { name: /Barcode/ })).toHaveValue('PLT-001')
+    await user.clear(name)
+    await user.type(name, 'Plate Omega')
+    vi.mocked(collectionsApi.listAllCollections).mockResolvedValue({
+      collections: mockCollections.map((c) => (c.id === 1 ? { ...c, name: 'Plate Omega' } : c)),
+    })
+    await user.click(screen.getByRole('button', { name: 'Save changes' }))
+
+    expect(await screen.findByRole('link', { name: 'Plate Omega' })).toBeInTheDocument()
+    expect(collectionsApi.update).toHaveBeenCalledWith({
+      collectionType: 'micronix_plate',
+      id: 1,
+      data: { name: 'Plate Omega' },
+    })
+    expect(screen.queryByRole('heading', { name: 'Plate Detail Page' })).not.toBeInTheDocument()
+  })
+
+  it('hides edit and delete buttons from viewers', async () => {
     signInAs('viewer')
     await render(<Collections />, { initialEntries: ['/collections'] })
     await screen.findByRole('link', { name: 'Generic Box Gamma' })
 
-    expect(screen.queryByRole('button', { name: /^Delete / })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^(Edit|Delete) / })).not.toBeInTheDocument()
   })
 })

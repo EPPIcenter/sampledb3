@@ -262,6 +262,20 @@ export const collectionsApi = {
       '/collections/move',
       data
     ),
+  /** Rename a Collection or change its barcode (plates and cryovial boxes only; null clears it). Members and admins. */
+  update: ({ collectionType, id, data }: {
+    collectionType: 'micronix_plate' | 'cryovial_box' | 'box' | 'bag' | 'sheet'
+    id: number
+    data: { name?: string; barcode?: string | null }
+  }) =>
+    api.patch<{
+      collection: {
+        id: number
+        collectionType: 'micronix_plate' | 'cryovial_box' | 'box' | 'bag' | 'sheet'
+        name: string
+        barcode: string | null
+      }
+    }>(`/collections/${collectionType}/${id}`, data),
   /** Delete a Collection only when it is empty (no containers or sheets). Allowed for members and admins. */
   deleteEmpty: (data: {
     collectionType: 'micronix_plate' | 'cryovial_box' | 'box' | 'bag'

@@ -132,6 +132,19 @@ Open **Browse Data → Collections**. Tabs: **All**, **Micronix Plates**, **Cryo
 
 Micronix plate and cryovial box pages include a grid of occupied and empty cells. The grid always shows the whole plate (A–H, 1–12) or box (A–J, 1–10). Tubes that belong to the plate or box but have no position, or a stored position that is not a cell of the grid, appear below the grid in an **Unplaced** section, labelled with the stored value. Box and bag pages list sheets. Every collection detail page (plate, cryovial box, box, bag, and sheet) shows who created and last updated it in the header, and displays an **Off-site** badge when the collection is stored under an [External Location](/docs/guides/workflows/locations/#external--off-site-locations). Every collection type has a **Table** view and **Export CSV**, which downloads the rows currently shown; on plates and boxes this includes unplaced tubes after the grid rows.
 
+## Rename a collection or change its barcode
+
+Members and administrators can edit any collection, whether or not it holds anything. Open its detail page and click **Edit…**, or click **Edit** on its row in **Browse Data → Collections**. Sheets are not in that table, so edit a sheet from its own page.
+
+- **Name.** Every collection type has one. Containers, positions, and location stay the same.
+- **Barcode.** Micronix plates and cryovial boxes only. Clear the field to remove the barcode.
+
+A new name must differ from the other collections of the same type by more than letter case or surrounding spaces. For a sheet, only the other sheets in the same box or bag count. Two plates, or two cryovial boxes, cannot share a barcode.
+
+The old name stops working once you save. An import file that still uses it no longer matches the collection, and can create a new one with the old name. **History** on the detail page lists the old and new values. An [archived container](#archiving-containers) keeps the collection name it had when it was archived.
+
+To change where a collection is stored, use [Move collections](/docs/guides/features/collection-move/).
+
 ## Delete a collection
 
 ### Empty collections

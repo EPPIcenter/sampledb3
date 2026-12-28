@@ -22,6 +22,7 @@ import EmptyCollectionDeleteDialog from '../components/EmptyCollectionDeleteDial
 import UnplacedContainersSection from '../components/UnplacedContainersSection'
 import { gridAxes } from '@sampledb/contract'
 import CollectionDeleteButton from '../components/CollectionDeleteButton'
+import CollectionEditButton from '../components/CollectionEditButton'
 import CollectionBulkArchiveActions from '../components/CollectionBulkArchiveActions'
 import { useUser } from '../contexts/UserContext'
 import { getCollectionKindLabel } from '../lib/collections-browse'
@@ -221,6 +222,9 @@ export default function MicronixPlateDetail() {
               unplacedCount={unplaced.length}
               selectedContainerIds={viewMode === 'table' ? selectedContainerIds : []}
               onArchived={() => setSelectedIds(new Set())}
+            />
+            <CollectionEditButton
+              collection={{ type: 'micronix_plate', id: plate.id, name: String(plate.name), barcode: plate.barcode }}
             />
             <CollectionDeleteButton isEmpty={isEmpty} onClick={() => setDeleteMode(isEmpty ? 'empty' : 'cascade')} />
           </div>
