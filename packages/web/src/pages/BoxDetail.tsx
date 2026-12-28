@@ -19,6 +19,7 @@ import { useCollectionSheets } from '../hooks/useCollectionSheets'
 import CollectionDeleteDialog from '../components/CollectionDeleteDialog'
 import EmptyCollectionDeleteDialog from '../components/EmptyCollectionDeleteDialog'
 import CollectionDeleteButton from '../components/CollectionDeleteButton'
+import CollectionEditButton from '../components/CollectionEditButton'
 import { getCollectionKindLabel } from '../lib/collections-browse'
 import '../styles/storage.css'
 
@@ -145,10 +146,13 @@ export default function BoxDetail() {
           <OffSiteBadge offSite={box.location?.effectiveIsExternal} />
         </div>
           </div>
-          <CollectionDeleteButton
-            isEmpty={sheets.length === 0}
-            onClick={() => setDeleteMode(sheets.length === 0 ? 'empty' : 'cascade')}
-          />
+          <div className="flex flex-wrap items-center gap-2 sm:justify-end">
+            <CollectionEditButton collection={{ type: 'box', id: box.id, name: String(box.name) }} />
+            <CollectionDeleteButton
+              isEmpty={sheets.length === 0}
+              onClick={() => setDeleteMode(sheets.length === 0 ? 'empty' : 'cascade')}
+            />
+          </div>
         </div>
         {box.locationPath && (
           <p className="mt-1 text-xs font-mono" style={{ color: 'rgb(var(--app-text-muted))' }}>{box.locationPath}</p>

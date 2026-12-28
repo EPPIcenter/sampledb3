@@ -42,7 +42,7 @@ The table shows:
 - **Barcode.** If present.
 - **Location.** Full path of the collection's location.
 - **Items.** Number of items (tubes, wells, or sheets) in the collection.
-- **Actions** (members and administrators). Empty collections (`0` items) show a **Delete** button to permanently remove the empty collection after confirmation.
+- **Actions** (members and administrators). **Edit** changes the collection's name and, for a plate or cryovial box, its barcode. See [Rename a collection](/docs/guides/workflows/containers/#rename-a-collection-or-change-its-barcode). Empty collections (`0` items) show a **Delete** button to permanently remove the empty collection after confirmation.
 
 You can also click anywhere on a row to open that collection’s detail page. Sorting is available on the Name, Type, and Items columns.
 

@@ -26,6 +26,7 @@ import {
   CollectionLocationNotAllowedError,
   CollectionNameExistsError,
 } from '../lib/collections/collection-create'
+import { updateCollection, updateCollectionBodySchema } from '../lib/collections/collection-update'
 import { listAllCollections, listCollectionsByType } from '../lib/collections/collection-list'
 import {
   checkCollectionsExist,
@@ -77,6 +78,10 @@ function moveResultResponse(
 const deleteEmptyCollectionParamsSchema = z.object({
   collectionType: z.enum(['micronix_plate', 'cryovial_box', 'box', 'bag']),
   id: z.string().regex(/^\d+$/, 'Invalid collection ID').transform(Number).pipe(z.number().int().positive()),
+})
+
+const updateCollectionParamsSchema = deleteEmptyCollectionParamsSchema.extend({
+  collectionType: z.enum(['micronix_plate', 'cryovial_box', 'box', 'bag', 'sheet']),
 })
 
 /**
@@ -338,6 +343,25 @@ export function createCollectionsRoutes(database: Database): Hono {
       })
       return moveResultResponse(c, moveResult)
     } catch (error: unknown) {
+      return handleRouteError(error, c)
+    }
+  })
+
+  // Member or admin: renaming a Collection is an ordinary edit (CONTEXT.md, Roles).
+  collections.patch('/:collectionType/:id', memberMiddleware, async (c) => {
+    try {
+      const { collectionType, id } = updateCollectionParamsSchema.parse({
+        collectionType: requireParam(c, 'collectionType'),
+        id: requireParam(c, 'id'),
+      })
+      const input = updateCollectionBodySchema.parse(await c.req.json())
+      const collection = await updateCollection(
+        database,
+        { type: collectionType, id, userId: c.get('user')?.id },
+        input,
+      )
+      return c.json({ collection })
+    } catch (error) {
       return handleRouteError(error, c)
     }
   })

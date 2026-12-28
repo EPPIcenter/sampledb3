@@ -148,6 +148,18 @@ describe('activity-sentences', () => {
     ).toBe('Updated Location Shipped (external / off-site no → yes)')
   })
 
+  it('names the Collection type and the old and new name when a Collection is renamed', () => {
+    expect(
+      formatActivitySentence(
+        makeEvent({
+          action: 'collection.updated',
+          target: { type: 'micronix_plate', id: '4', label: 'PLATE-B' },
+          summary: { collectionType: 'micronix_plate', changes: { name: { from: 'PLATE-A', to: 'PLATE-B' } } },
+        }),
+      ),
+    ).toBe('Updated micronix plate PLATE-B (name PLATE-A → PLATE-B)')
+  })
+
   it('falls back gracefully for unknown future actions', () => {
     const sentence = formatActivitySentence(
       makeEvent({

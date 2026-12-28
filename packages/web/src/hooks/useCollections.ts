@@ -6,6 +6,9 @@ import { invalidateAfterBulkWrite } from '../lib/query-client'
 /** A Collection that delete-with-contents can remove. */
 export type DeletableCollectionType = 'micronix_plate' | 'cryovial_box' | 'box' | 'bag'
 
+/** A Collection whose name can be edited: every type, Sheets included. */
+export type EditableCollectionType = DeletableCollectionType | 'sheet'
+
 export const collectionKeys = {
   all: ['collections'] as const,
   listAll: () => [...collectionKeys.all, 'list-all'] as const,
@@ -104,6 +107,25 @@ export function useCollectionDeletePreflight(type: DeletableCollectionType, id: 
     enabled: enabled && Number.isFinite(id) && id > 0,
     staleTime: 0,
     gcTime: 0,
+  })
+}
+
+/**
+ * Rename a Collection or change its barcode (member or admin). Its name shows on Containers, Locations,
+ * search, Activity and the integrity report, so every query is invalidated, `dashboardKeys` included.
+ * Shows no toast; the caller reports the outcome.
+ */
+export function useUpdateCollection() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (input: {
+      collectionType: EditableCollectionType
+      id: number
+      data: { name?: string; barcode?: string | null }
+    }) => collectionsApi.update(input),
+    onSuccess: () => {
+      void invalidateAfterBulkWrite(queryClient)
+    },
   })
 }
 

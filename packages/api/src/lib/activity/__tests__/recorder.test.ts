@@ -633,6 +633,7 @@ describe('activity recorder and action registry', () => {
         'container.tag_added',
         'container.tag_removed',
         'collection.created',
+        'collection.updated',
         'collection.deleted_with_contents',
         'collection.deleted_empty',
         'derivation.created',

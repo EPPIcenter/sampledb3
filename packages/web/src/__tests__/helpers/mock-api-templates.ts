@@ -240,6 +240,7 @@ export function collectionsPageMock(): MockApiOverrides {
     collectionsApi: {
       listAllCollections: vi.fn(),
       deleteEmpty: vi.fn(),
+      update: vi.fn(),
     },
   }
 }

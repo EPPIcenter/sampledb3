@@ -4,7 +4,7 @@
 
 export type CollectionListType = 'micronix_plate' | 'cryovial_box' | 'box' | 'bag'
 
-export function getCollectionKindLabel(type: CollectionListType): string {
+export function getCollectionKindLabel(type: CollectionListType | 'sheet'): string {
   switch (type) {
     case 'micronix_plate':
       return 'Micronix plate'
@@ -14,6 +14,8 @@ export function getCollectionKindLabel(type: CollectionListType): string {
       return 'Box'
     case 'bag':
       return 'Bag'
+    case 'sheet':
+      return 'Sheet'
   }
 }
 

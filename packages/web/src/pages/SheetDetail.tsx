@@ -19,6 +19,7 @@ import { Link } from 'react-router-dom'
 import '../styles/storage.css'
 import { EMPTY_LIST } from '../lib/empty-list'
 import CollectionBulkArchiveActions from '../components/CollectionBulkArchiveActions'
+import CollectionEditButton from '../components/CollectionEditButton'
 import { useUser } from '../contexts/UserContext'
 
 export default function SheetDetail() {
@@ -145,12 +146,15 @@ export default function SheetDetail() {
           <OffSiteBadge offSite={sheet.location?.effectiveIsExternal} />
         </div>
           </div>
-          <CollectionBulkArchiveActions
-            collection={{ type: 'sheet', id: sheet.id, name: String(sheet.name) }}
-            containerCount={papers.length}
-            selectedContainerIds={viewMode === 'table' ? paperIds.filter((paperId) => selectedIds.has(paperId)) : []}
-            onArchived={() => setSelectedIds(new Set())}
-          />
+          <div className="flex flex-wrap items-center gap-2 sm:justify-end">
+            <CollectionBulkArchiveActions
+              collection={{ type: 'sheet', id: sheet.id, name: String(sheet.name) }}
+              containerCount={papers.length}
+              selectedContainerIds={viewMode === 'table' ? paperIds.filter((paperId) => selectedIds.has(paperId)) : []}
+              onArchived={() => setSelectedIds(new Set())}
+            />
+            <CollectionEditButton collection={{ type: 'sheet', id: sheet.id, name: String(sheet.name) }} />
+          </div>
         </div>
         {sheet.locationPath && (
           <p className="mt-1 text-sm font-mono" style={{ color: 'rgb(var(--app-text-muted))' }}>{sheet.locationPath}</p>
